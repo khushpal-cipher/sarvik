@@ -65,6 +65,7 @@
       </div>
       <p id="total" aria-live="polite">This chat: no requests yet.</p>
       <label class="check"><input type="checkbox" id="docs"> Answer from ingested documents</label>
+      <label class="check" title="Pick a model first: Auto is always buffered, because the quality gate needs the whole answer before it can choose to escalate"><input type="checkbox" id="stream" disabled> Stream token by token (pinned model, no quality gate)</label>
       <button type="button" class="quiet" id="new">New chat</button>
     </div>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
@@ -76,7 +77,8 @@
   </div>
   <p id="status" role="status"></p>
 </main>
-<script>
+<script type="module">
+import { request, readReply, isAuto } from '/assets/chat-send.js';
 const $ = id => document.getElementById(id);
 const usd = n => '$' + Number(n).toFixed(6);
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages;
@@ -106,7 +108,11 @@ function add(cls, text, meta, turn) {
   body.append(cls === 'assistant' ? inline(text) : text); li.append(body);
   if (meta) li.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: meta }));
   $('log').append(li); li.scrollIntoView({ block: 'nearest' });
+  return li;
 }
+// Streaming is offered only for a pinned model; Auto stays buffered.
+const syncStream = () => { const auto = isAuto($('model').value); $('stream').disabled = auto; if (auto) $('stream').checked = false; };
+$('model').addEventListener('change', syncStream);
 // The gateway withdrew an earlier reply because a document it was built from has been replaced: say so on that reply.
 function markWithdrawn(list) {
   for (const w of list) {
@@ -132,26 +138,31 @@ $('send').addEventListener('submit', async e => {
   messages.push({ role: 'user', content: text }); add('user', text); $('msg').value = '';
   $('go').disabled = true; status('Waiting for the gateway…');
   try {
-    const r = await fetch('/v1/chat/completions', { method: 'POST',
-      headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json',
-        'x-kif-tags': 'feature=' + chatId, 'x-kif-data-version': 'chat', ...($('docs').checked && { 'x-kif-sources': '*' }) },
-      body: JSON.stringify({ model: $('model').value, messages }) });
-    const h = n => r.headers.get(n), body = await r.json().catch(() => ({}));
-    const cost = h('x-kif-cost-usd');
+    const q = request({ key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked });
+    const r = await fetch('/v1/chat/completions', q.init);
+    const h = n => r.headers.get(n);
+    let byTag = JSON.parse(h('x-kif-cost-by-tag') || '{}');
     if (!r.ok) {
+      const body = await r.json().catch(() => ({})), cost = h('x-kif-cost-usd');
       messages.pop();
       if (r.status === 401) { sessionStorage.removeItem('kif_key'); key = ''; open(); status('The gateway rejected that key: ' + (body.error?.message || '401') + '. Enter a team API key.', true); return; }
       add('error', body.error?.message || 'Request failed (' + r.status + ').', cost ? 'Cost ' + usd(cost) + ' for the attempts made.' : '');
     } else {
-      const answer = body.choices?.[0]?.message?.content ?? '';
-      const src = JSON.parse(h('x-kif-sources-used') || '[]');
-      markWithdrawn(JSON.parse(h('x-kif-withdrawn') || '[]'));
-      messages.push({ role: 'assistant', content: answer, ...(src.length && { kif_sources: src.map(s => s.doc) }) });
-      const cache = h('x-kif-cache') === 'hit' ? `from cache (${h('x-kif-cache-kind')}), ` : '';
-      const used = src.map(s => `${s.title} (${s.source}, version ${s.version})`);
-      add('assistant', answer, `Answered by ${h('x-kif-model')}, ${cache}cost ${usd(cost)}.` + (used.length ? ` Sources: ${used.join('; ')}.` : ''), messages.length - 1);
+      // a raw stream fills this reply as the deltas arrive; a buffered one fills it once
+      let live = null;
+      if (q.raw) { status('Streaming…'); live = add('assistant', '', 'Streaming token by token…', messages.length); }
+      const rep = await readReply(r, (d, text) => { live.querySelector('.text').textContent = text; });
+      byTag = rep.costByTag;
+      markWithdrawn(rep.withdrawn);
+      const used = rep.sources.map(s => `${s.title} (${s.source}, version ${s.version})`);
+      const how = rep.mode === 'raw' ? 'streamed token by token, no quality gate' : 'buffered: the quality gate checked the whole answer first';
+      const meta = (rep.error ? `Stopped mid-stream: ${rep.error}. ` : '') + `Answered by ${rep.model}, ${rep.cache ? `from cache (${rep.cache}), ` : ''}${how}, cost ${usd(rep.cost)}.`
+        + (used.length ? ` Sources: ${used.join('; ')}.` : '');
+      messages.push({ role: 'assistant', content: rep.text, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
+      if (live) { live.querySelector('.text').replaceChildren(inline(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }
+      else add('assistant', rep.text, meta, messages.length - 1);
     }
-    const t = JSON.parse(h('x-kif-cost-by-tag') || '{}')['feature=' + chatId];
+    const t = byTag['feature=' + chatId];
     if (t) $('total').textContent = `This chat: ${t.requests} request${t.requests === 1 ? '' : 's'}, ${usd(t.cost_usd)} from the ledger.`;
     status('');
   } catch { messages.pop(); status('Could not reach the gateway.', true); }
@@ -160,6 +171,7 @@ $('send').addEventListener('submit', async e => {
 
 fetch('/api/config').then(r => r.json()).then(c => {
   for (const m of c.models.filter(m => m.live)) $('model').append(new Option(m.id.replace(/^[^/]+\//, ''), m.id));
+  syncStream();
 }).catch(() => status('Model list unavailable; Auto still works.', true));
 reset(); open();
 </script>

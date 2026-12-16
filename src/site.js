@@ -72,7 +72,7 @@ export function renderPage(file, md) {
 }
 
 // Static files under public/assets: fonts, the stylesheet, licences. Nothing outside that folder.
-const TYPES = { '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
+const TYPES = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
 export function asset(pathname) {
   const rel = decodeURIComponent(pathname.slice('/assets/'.length));
   const type = TYPES[/\.[a-z0-9]+$/.exec(rel)?.[0]];

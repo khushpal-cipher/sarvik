@@ -15,6 +15,7 @@ import { jiraStatus } from './connectors/jira.js';
 import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
 import { handle as mcpHandle } from './mcp.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
+import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
 
 const MAX_BODY = 10 * 1024 * 1024;
@@ -316,6 +317,12 @@ export const routes = {
     const r = ingestUpload({ ...await readJson(req), team: a.team });
     send(res, 200, r);
   },
+  // Saved chats, per team (src/chats.js): list, open one, save one (created on its first save)
+  'GET /api/chats': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no); send(res, 200, { data: listChats(a.team) }); },
+  'GET /api/chats/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+    send(res, 200, getChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)))); },
+  'PUT /api/chats/*': async (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+    send(res, 200, saveChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)), await readJson(req))); },
   'GET /api/config': (req, res) => send(res, 200, publicConfig()),
   'GET /api/settings': (req, res) => send(res, 200, settings()),
   'GET /api/connectors/github/status': async (req, res) => send(res, 200, await githubStatus(connectorCwd(req))),
@@ -401,7 +408,8 @@ export function createApp() {
     try {
       const key = `${req.method} ${url.pathname}`;
       const handler = routes[key] || (req.method === 'GET' && url.pathname.startsWith('/v1/models/') && routes['GET /v1/models/*'])
-        || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*']);
+        || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
+        || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`]);
       if (!handler) return fail(res, 404, 'not found');
       await handler(req, res, url);
     } catch (e) {

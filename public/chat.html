@@ -39,6 +39,12 @@
   #log li.error { border-color:var(--error); color:var(--error); }
   .meta { display:block; margin-top:6px; font-size:.8rem; color:var(--muted); white-space:normal; font-variant-numeric:tabular-nums; }
   #log li.note { align-self:center; font-size:.85rem; color:var(--muted); background:none; border:1px dashed var(--line); }
+  #history { padding:8px 0; border-bottom:1px solid var(--line); }
+  #history summary { cursor:pointer; font-size:.9rem; }
+  #chats { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; max-height:12rem; overflow:auto; }
+  #chats button { width:100%; text-align:left; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+  #chats button.current { border-color:var(--accent); }
+  #chats .empty { color:var(--muted); font-size:.85rem; }
   .attach { flex-basis:100%; flex-wrap:wrap; }
   .attach span { flex-basis:100%; color:var(--muted); font-size:.85rem; }
   .empty { color:var(--muted); }
@@ -71,6 +77,7 @@
       <label class="check" title="Pick a model first: Auto is always buffered, because the quality gate needs the whole answer before it can choose to escalate"><input type="checkbox" id="stream" disabled> Stream token by token (pinned model, no quality gate)</label>
       <button type="button" class="quiet" id="new">New chat</button>
     </div>
+    <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
     <form id="send">
       <label for="msg" class="label" style="flex-basis:100%">Message</label>
@@ -83,7 +90,7 @@
   <p id="status" role="status"></p>
 </main>
 <script type="module">
-import { request, readReply, isAuto, attach } from '/assets/chat-send.js';
+import { request, readReply, isAuto, attach, saveChat, listChats, openChat } from '/assets/chat-send.js';
 const $ = id => document.getElementById(id);
 const usd = n => '$' + Number(n).toFixed(6);
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files;
@@ -115,6 +122,26 @@ function add(cls, text, meta, turn) {
   $('log').append(li); li.scrollIntoView({ block: 'nearest' });
   return li;
 }
+const showTotal = t => { $('total').textContent = t.requests ? `This chat: ${t.requests} request${t.requests === 1 ? '' : 's'}, ${usd(t.cost_usd)} from the ledger.` : 'This chat: no requests yet.'; };
+// The saved chats list: newest first, each with its cost from the ledger. Opening one restores its messages, files and total.
+async function refresh() {
+  const r = await listChats({ key });
+  if (r.error) return;
+  const items = r.data.map(c => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button'; b.className = 'quiet' + (c.id === chatId ? ' current' : ''); b.dataset.chat = c.id;
+    b.textContent = `${c.title} · ${c.requests} request${c.requests === 1 ? '' : 's'}, ${usd(c.cost_usd)}`;
+    b.addEventListener('click', () => reopen(c.id)); li.append(b); return li;
+  });
+  $('chats').replaceChildren(...(items.length ? items : [Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No saved chats yet.' })]));
+}
+async function reopen(id) {
+  const c = await openChat({ key, chatId: id });
+  if (c.error) return status('Could not open that chat: ' + c.error, true);
+  reset(); chatId = c.id; messages = c.messages; files = c.files;
+  messages.forEach((m, i) => add(m.role === 'user' ? 'user' : 'assistant', m.content, m.meta, m.role === 'assistant' ? i : null));
+  showTotal(c); status(''); refresh();
+}
 // Streaming is offered only for a pinned model; Auto stays buffered.
 const syncStream = () => { const auto = isAuto($('model').value); $('stream').disabled = auto; if (auto) $('stream').checked = false; };
 $('model').addEventListener('change', syncStream);
@@ -140,11 +167,11 @@ function markWithdrawn(list) {
 }
 function open() {
   $('login').hidden = !!key; $('app').hidden = !key;
-  if (key) $('msg').focus();
+  if (key) { $('msg').focus(); refresh(); }
 }
 
 $('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); sessionStorage.setItem('kif_key', key); open(); });
-$('new').addEventListener('click', () => { reset(); status(''); $('msg').focus(); });
+$('new').addEventListener('click', () => { reset(); status(''); refresh(); $('msg').focus(); });
 $('msg').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('send').requestSubmit(); } });
 
 $('send').addEventListener('submit', async e => {
@@ -173,13 +200,14 @@ $('send').addEventListener('submit', async e => {
       const how = rep.mode === 'raw' ? 'streamed token by token, no quality gate' : 'buffered: the quality gate checked the whole answer first';
       const meta = (rep.error ? `Stopped mid-stream: ${rep.error}. ` : '') + `Answered by ${rep.model}, ${rep.cache ? `from cache (${rep.cache}), ` : ''}${how}, cost ${usd(rep.cost)}.`
         + (used.length ? ` Sources: ${used.join('; ')}.` : '');
-      messages.push({ role: 'assistant', content: rep.text, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
+      messages.push({ role: 'assistant', content: rep.text, meta, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
       if (live) { live.querySelector('.text').replaceChildren(inline(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }
       else add('assistant', rep.text, meta, messages.length - 1);
     }
     const t = byTag['feature=' + chatId];
-    if (t) $('total').textContent = `This chat: ${t.requests} request${t.requests === 1 ? '' : 's'}, ${usd(t.cost_usd)} from the ledger.`;
-    status('');
+    if (t) showTotal(t);
+    if (r.ok) { const s = await saveChat({ key, chatId, messages, files }); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } }
+    else status('');
   } catch { messages.pop(); status('Could not reach the gateway.', true); }
   finally { $('go').disabled = false; $('msg').focus(); }
 });

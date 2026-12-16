@@ -30,6 +30,9 @@ create index if not exists documents_current on documents (source, ext_id) where
 create table if not exists reservations (id integer primary key autoincrement, person_id text not null, amount_usd real not null, created integer not null);
 create table if not exists idempotency (team text, key text, hash text not null, result text, created integer not null,
   primary key (team, key));
+create table if not exists chats (id text primary key, team text not null, title text not null, created integer not null,
+  updated integer not null, messages text not null, files text not null);
+create index if not exists chats_team on chats (team, updated);
 `);
 // Columns added after v1: added in place so an existing ledger file needs no migration step.
 const has = (t, c) => db.prepare(`pragma table_info(${t})`).all().some(x => x.name === c);

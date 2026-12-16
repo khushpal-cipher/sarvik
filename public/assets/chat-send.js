@@ -10,7 +10,8 @@ export function request({ key, model, messages, chatId, docs = false, stream = f
   return { raw, init: { method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', 'x-kif-tags': 'feature=' + chatId,
       'x-kif-data-version': 'chat', ...(sources && { 'x-kif-sources': sources }), ...(raw && { 'x-kif-gate': 'off' }) },
-    body: JSON.stringify({ model, messages, ...(raw && { stream: true }) }) } };
+    // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model
+    body: JSON.stringify({ model, messages: messages.map(({ meta, ...m }) => m), ...(raw && { stream: true }) }) } };
 }
 
 // Reads a successful reply either way. Buffered: one JSON body. Raw: the model's own deltas, handed to onDelta as they
@@ -55,3 +56,13 @@ export async function attach({ key, chatId, name, bytes, base = '' }) {
   const j = await r.json().catch(() => ({}));
   return r.ok ? j : { error: j.error?.message ?? `upload failed (${r.status})`, status: r.status };
 }
+
+// Saved chats (one row per chat in the ledger file). save() creates the chat on its first call and updates it after.
+const api = async (key, path, init = {}, base = '') => {
+  const r = await fetch(base + path, { ...init, headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', ...init.headers } });
+  const j = await r.json().catch(() => ({}));
+  return r.ok ? j : { error: j.error?.message ?? `request failed (${r.status})`, status: r.status };
+};
+export const saveChat = ({ key, chatId, messages, files = [], base }) => api(key, '/api/chats/' + encodeURIComponent(chatId), { method: 'PUT', body: JSON.stringify({ messages, files }) }, base);
+export const listChats = ({ key, base }) => api(key, '/api/chats', {}, base);
+export const openChat = ({ key, chatId, base }) => api(key, '/api/chats/' + encodeURIComponent(chatId), {}, base);

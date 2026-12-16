@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
-import { source, sync, allOf } from './sources.js';
+import { source, sync, allOf, readable } from './sources.js';
 
 // Files attached in the chat. Each file is its own source, upload/<team>/<chat>/<file name>, so it goes through ingest()
 // with the same version and supersede rules as every other source: the same name uploaded again in the same chat
@@ -65,13 +65,15 @@ export async function ingestUpload({ team, chat, name, data }) {
 }
 
 // The documents a request gets from its x-kif-sources header. Files attached in the chat are always sent, current
-// version only (the upload adapter's retrieve). Every other source named, and "*" (every ingested source except
-// uploads), is searched by meaning as before. An upload source is used only if the adapter allows it for the
-// caller's team; another team naming it gets nothing.
-export function sourcesFor(want, team, question, retrieve) {
+// version only (the upload adapter's retrieve), and only to the team that uploaded them. Every other source named, and
+// "*" (every ingested source except uploads), is searched by meaning, but only the sources whose owner says this
+// person ({ team, person }) may read them; a source name with no recorded owner is denied. Each retrieved document
+// is checked against that list again by the source it came from.
+export async function sourcesFor(want, who, question, retrieve) {
   const asked = String(want ?? '').split(',').map(s => s.trim()).filter(Boolean);
-  const files = asked.filter(s => uploads.allowed(s, { team })).flatMap(s => uploads.retrieve(s));
+  const files = asked.filter(s => uploads.allowed(s, who)).flatMap(s => uploads.retrieve(s));
   const search = new Set(asked.filter(s => s !== '*' && !s.startsWith('upload/')));
   if (asked.includes('*')) for (const { source } of db.prepare("select distinct source from documents where superseded is null and source not like 'upload/%'").all()) search.add(source);
-  return [...files, ...(search.size ? retrieve(question, { sources: [...search].join(',') }) : [])];
+  const ok = new Set(await readable([...search], who));
+  return [...files, ...(ok.size ? retrieve(question, { sources: [...ok].join(',') }).filter(d => ok.has(d.source)) : [])];
 }

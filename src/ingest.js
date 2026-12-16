@@ -14,6 +14,19 @@ const add = db.prepare(`insert into documents (source, ext_id, version, hash, ti
   values (?,?,?,?,?,?,?,?,?)`);
 const docText = d => `${d.title ?? ''}\n${d.content}`;
 
+// Ownership: every sync records which source type owns the source name and its access list from the config,
+// so the gateway can ask that source, per person, whether a document may be read. A name with no row has no owner.
+const ACCESS_KEYS = ['teams', 'people'];
+export function claim(name, type, access) {
+  if (access != null && (typeof access !== 'object' || Array.isArray(access) || Object.keys(access).some(k => !ACCESS_KEYS.includes(k))
+    || (access.teams != null && !(Array.isArray(access.teams) && access.teams.every(t => typeof t === 'string')))
+    || (access.people != null && !(Array.isArray(access.people) && access.people.every(p => typeof p?.team === 'string' && typeof p?.person === 'string')))))
+    throw new Error(`source "${name}": "access" must be { "teams": ["<team>"], "people": [{ "team": "<team>", "person": "<name>" }] }`);
+  db.prepare('insert into sources (name, type, access, updated) values (?,?,?,?) on conflict(name) do update set type=excluded.type, access=excluded.access, updated=excluded.updated')
+    .run(name, type, access == null ? null : JSON.stringify(access), Date.now());
+}
+export const ownerRow = name => db.prepare('select name, type, access from sources where name=?').get(name) ?? null;
+
 // docs: [{ ext_id, title, content, version? }] is the full current set of one source. A connector that saw the
 // same version as currentVersions() sends { ext_id, unchanged: true } instead of the text: kept as is, not refetched.
 export function ingest(source, docs, now = Date.now()) {
@@ -129,5 +142,7 @@ export function load(src) {
   if (!NORMALISE[src.type]) throw new Error(`unknown source type "${src.type}" (use ${Object.keys(NORMALISE).join(', ')})`);
   if (!src.fixture) throw new Error(NEEDS[src.type] ? `the real ${src.type} connector for "${src.name}" needs ${NEEDS[src.type]}, which is not installed; give a fixture instead`
     : `the ${src.type} source "${src.name}" has a real connector: sync it with syncSource() in src/sync.js, or give a fixture`);
-  return NORMALISE[src.type](JSON.parse(readFileSync(src.fixture, 'utf8')));
+  const docs = NORMALISE[src.type](JSON.parse(readFileSync(src.fixture, 'utf8')));
+  if (src.name != null) claim(src.name, src.type, src.access); // the fixture path owns its source too
+  return docs;
 }

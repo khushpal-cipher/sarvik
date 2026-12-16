@@ -198,7 +198,7 @@ async function gateway(req, res, door, toChat, onErr) {
   }
   // Retrieval runs before any budget hold, so every hold's maximum covers the retrieved text too.
   const { body: fresh, withdrawn } = withdrawStale(toChat(body));
-  const want = h(req, 'x-kif-sources'), docs = want ? sourcesFor(want, a.team, lastUser(fresh) ?? '', retrieve) : [];
+  const want = h(req, 'x-kif-sources'), docs = want ? await sourcesFor(want, { team: a.team, person: a.person }, lastUser(fresh) ?? '', retrieve) : [];
   const chat = withSources(fresh, docs), used = trace(docs);
   const { budget, holds, refuse } = personBudget(a, chat);
   if (refuse) return onErr(...refuse);

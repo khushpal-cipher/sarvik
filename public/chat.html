@@ -6,64 +6,57 @@
 <title>{{NAME}} chat</title>
 <meta name="description" content="Chat with any model through the {{NAME}} gateway. Each reply shows the model that answered and its cost; the chat total is read from the same cost ledger the API writes to.">
 <link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
 <style>
-  :root { --text:#141413; --bg:#faf9f5; --accent:#d97757; --line:#e3e0d5; --muted:#5f5d56; --surface:#fff; --error:#b3261e; }
-  * { box-sizing: border-box; }
-  [hidden] { display:none !important; }
-  html, body { overflow-x: clip; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 Lora, Georgia, serif; }
-  h1, button, select, .label { font-family: Poppins, system-ui, sans-serif; }
-  main { max-width:820px; margin:0 auto; padding:24px 16px 48px; display:flex; flex-direction:column; min-height:100dvh; }
-  h1 { font-size:1.6rem; margin:0 0 4px; }
-  h1 span { color:var(--accent); }
-  .sub { color:var(--muted); margin:0 0 16px; }
-  form { display:flex; flex-wrap:wrap; gap:8px; align-items:end; }
-  label { display:block; font-size:.85rem; color:var(--muted); }
-  input, select, textarea { font:inherit; padding:8px 10px; border:1px solid var(--text); border-radius:6px; background:var(--surface); color:var(--text); }
-  input { min-width:240px; }
-  .check { display:flex; gap:6px; align-items:center; font-size:.9rem; color:var(--text); }
-  .check input { min-width:0; }
-  #log li.withdrawn > .text { opacity:.55; text-decoration:line-through; }
-  #log .note { color:var(--text); font-style:italic; }
-  textarea { flex:1 1 300px; min-width:0; resize:vertical; min-height:3.2em; }
-  button { background:var(--accent); color:var(--text); border:0; padding:10px 18px; border-radius:6px; font-weight:500; cursor:pointer; }
-  button.quiet { background:transparent; border:1px solid var(--text); }
-  button:disabled { opacity:.6; cursor:progress; }
-  :focus-visible { outline:3px solid var(--text); outline-offset:2px; }
-  .bar { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:end; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--line); }
-  #total { font-variant-numeric:tabular-nums; }
-  #log { flex:1; list-style:none; margin:0; padding:16px 0; display:flex; flex-direction:column; gap:12px; }
-  #log li { max-width:85%; padding:10px 14px; border-radius:8px; border:1px solid var(--line); background:var(--surface); white-space:pre-wrap; overflow-wrap:anywhere; }
-  #log li.user { align-self:flex-end; background:#f1efe6; }
-  #log code { font-family:ui-monospace, Menlo, monospace; font-size:.9em; background:var(--bg); padding:0 3px; border-radius:3px; }
-  #log li.error { border-color:var(--error); color:var(--error); }
-  .meta { display:block; margin-top:6px; font-size:.8rem; color:var(--muted); white-space:normal; font-variant-numeric:tabular-nums; }
-  #log li.note { align-self:center; font-size:.85rem; color:var(--muted); background:none; border:1px dashed var(--line); }
-  #history { padding:8px 0; border-bottom:1px solid var(--line); }
-  #history summary { cursor:pointer; font-size:.9rem; }
-  #chats { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; max-height:12rem; overflow:auto; }
-  #chats button { width:100%; text-align:left; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-  #chats button.current { border-color:var(--accent); }
-  #chats .empty { color:var(--muted); font-size:.85rem; }
-  .attach { flex-basis:100%; flex-wrap:wrap; }
-  .attach span { flex-basis:100%; color:var(--muted); font-size:.85rem; }
-  .empty { color:var(--muted); }
-  #status { min-height:1.5em; color:var(--muted); margin:4px 0 0; }
-  #status.error { color:var(--error); }
-  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+  .app { display: flex; flex-direction: column; min-height: calc(100dvh - var(--header-h)); padding-bottom: var(--space-xl); }
+  .app .page-head { padding: var(--space-xl) var(--gutter); margin-bottom: 0; }
+  .app .page-head h1 { font-size: var(--text-section); }
+  .chat { width: 100%; max-width: 860px; margin-inline: auto; display: flex; flex-direction: column; flex: 1; }
+  .app form { margin-bottom: 0; }
+  .check { display: flex; gap: var(--space-xs); align-items: center; font-size: var(--text-sm); color: var(--color-ink); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-lg); align-items: end; justify-content: space-between; padding: var(--space-lg) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
+  .bar label.check { margin: 0; }
+  .bar > div { min-width: 0; max-width: 100%; }
+  #total { font-variant-numeric: tabular-nums; font-size: var(--text-sm); color: var(--color-ink-2); }
+  #history { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
+  #history summary { cursor: pointer; font-family: var(--font-mono); font-size: var(--text-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-muted); }
+  #chats { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); max-height: 12rem; overflow: auto; }
+  #chats button { width: 100%; justify-content: flex-start; text-align: left; font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #chats button.current { border-color: var(--color-ink); }
+  #chats .empty { font-size: var(--text-sm); }
+  #log { flex: 1; list-style: none; margin: 0; padding: var(--space-lg) 0; display: flex; flex-direction: column; gap: var(--space-md); }
+  #log li { max-width: 85%; padding: var(--space-md) 20px; border-radius: var(--radius-card); border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #log li.user { align-self: flex-end; background: var(--color-panel); }
+  #log li.empty { border-style: dashed; color: var(--color-muted); }
+  #log code { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-paper-3); padding: 0 3px; border-radius: 3px; }
+  #log li.error { border-color: var(--color-error); color: var(--color-error); }
+  #log li.withdrawn > .text { opacity: 0.55; text-decoration: line-through; }
+  #log .note { color: var(--color-ink); font-style: italic; }
+  #log li.note { align-self: center; font-size: var(--text-sm); color: var(--color-muted); background: none; border-style: dashed; }
+  .meta { display: block; margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); white-space: normal; font-variant-numeric: tabular-nums; }
+  #send { padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); }
+  #send .label { flex-basis: 100%; margin-bottom: 0; }
+  textarea { flex: 1 1 300px; resize: vertical; min-height: 3.2em; }
+  .attach { flex-basis: 100%; flex-wrap: wrap; }
+  .attach span { flex-basis: 100%; color: var(--color-muted); font-size: var(--text-xs); }
 </style>
 </head>
 <body>
-<main>
-  <h1>{{NAME}} <span aria-hidden="true">/</span> chat</h1>
-  <p class="sub">Every message goes through the gateway: same routing, cache and cost ledger as the API. Costs are estimated at list prices.</p>
+{{HEADER}}
+<main id="main" class="container app">
+  <header class="page-head">
+    <p class="label">Team key required</p>
+    <h1>{{NAME}} chat</h1>
+    <p class="lede">Every message goes through the gateway: same routing, cache and cost ledger as the API. Costs are estimated at list prices.</p>
+  </header>
+  <div class="chat">
 
   <form id="login" hidden>
     <div>
       <label for="key">Team API key</label>
       <input id="key" type="password" autocomplete="off" required>
     </div>
-    <button type="submit">Open chat</button>
+    <button type="submit" class="primary">Open chat</button>
   </form>
 
   <div id="app" hidden>
@@ -80,14 +73,15 @@
     <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
     <form id="send">
-      <label for="msg" class="label" style="flex-basis:100%">Message</label>
+      <label for="msg" class="label">Message</label>
       <textarea id="msg" required></textarea>
-      <button type="submit" id="go">Send</button>
+      <button type="submit" id="go" class="primary">Send</button>
       <label class="check attach"><span>Attach a text file (.txt .md .csv .json .html and similar, up to 256 KB): it becomes a source for this chat</span>
         <input type="file" id="file" accept=".txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.xml,.yaml,.yml,.log"></label>
     </form>
   </div>
   <p id="status" role="status"></p>
+  </div>
 </main>
 <script type="module">
 import { request, readReply, isAuto, attach, saveChat, listChats, openChat, useSlug } from '/assets/chat-send.js';

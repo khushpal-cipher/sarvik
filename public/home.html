@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{NAME}}: the AI cost gateway that shows the bill</title>
 <meta name="description" content="A self-hosted AI cost gateway. It routes each request to the cheapest open model that passes a quality check, caches repeats and records what every result cost.">
-<link rel="preload" href="/assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/inter-tight-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/fonts.css">
 <link rel="stylesheet" href="/assets/site.css">
 </head>
@@ -14,20 +14,120 @@
 <main id="main">
 
   <section class="hero container" aria-labelledby="hero-title">
-    <div class="split">
-      <div class="text">
-        <h1 id="hero-title">{{NAME}} sends each AI request to the cheapest model that passes a quality check, and shows the bill per result.</h1>
-        <p class="lede">One endpoint. Each request goes to the cheapest open model that passes a quality check, repeats come from cache, and every pull request and ticket gets its cost.</p>
-        <div class="actions">
-          <a class="btn btn-primary" href="/setup">Run it locally</a>
-          <a class="btn btn-quiet" href="/benchmark">See the benchmark</a>
+    <ul class="tiles" aria-label="Model providers it routes to">
+      <li class="bk">Groq<span>your key</span></li>
+      <li class="bk">OpenRouter<span>your key</span></li>
+      <li class="bk">Ollama<span>local</span></li>
+      <li class="bk">Pollinations<span>keyless</span></li>
+    </ul>
+    <h1 id="hero-title">{{NAME}} <span class="ln" data-from="-179">sends each request to the cheapest model that passes,</span> <span class="ln" data-from="179">and shows the bill per result.</span></h1>
+    <p class="subline">POST /v1/chat/completions, self-hosted, open models first</p>
+    <div class="actions bk">
+      <a class="btn btn-primary" href="/setup">Run it locally</a>
+      <a class="btn btn-quiet" href="/benchmark">See the benchmark</a>
+    </div>
+  </section>
+
+  <section class="tour" aria-labelledby="tour-title">
+    <div class="container split">
+      <div class="steps-col">
+        <div class="band-head" data-reveal>
+          <h2 id="tour-title">The dashboard, on a measured day of work</h2>
         </div>
+        <div class="step" data-reveal><h3>Totals first</h3><p>Saving, cache hits and escalations for the period, read from the ledger. Nothing is estimated except list-price savings, and the page says so.</p></div>
+        <div class="step" data-reveal><h3>Then by task</h3><p>Each request carries the task, ticket and pull request it came from, so the bill splits the way your work does.</p></div>
+        <div class="step" data-reveal><h3>Every row has a reason</h3><p>Which rule picked the model, whether the cache answered and what the gate decided. Open the dashboard on your own gateway for your own numbers.</p><p><a href="/dashboard">Open the dashboard</a></p></div>
       </div>
-      <div class="show">
-<!-- if:bench -->
+      <div class="stage">
+        <!-- if:bench --><figure class="mock" aria-label="The dashboard layout, filled with the benchmark run of {{bench.date}}" style="margin:0">
+          <div class="mock-bar"><b>{{NAME}} cost dashboard</b><span>benchmark run, {{bench.date}}</span></div>
+          <div class="strip">
+            <div class="main"><div class="k">Saving, estimated at list prices</div><div class="v" data-count>{{bench.overall.savings}}</div></div>
+            <div><div class="k">Cache hit</div><div class="v" data-count>{{bench.overall.cache}}</div></div>
+            <div><div class="k">Escalation</div><div class="v" data-count>{{bench.overall.escalation}}</div></div>
+            <div><div class="k">Requests</div><div class="v" data-count>{{bench.overall.requests}}</div></div>
+            <div><div class="k">Actual cost</div><div class="v" data-count>{{bench.overall.actual}}</div></div>
+          </div>
+          <div class="scroll"><table>
+            <thead><tr><th scope="col">task</th><th scope="col">requests</th><th scope="col">cache</th><th scope="col">actual</th><th scope="col">list</th></tr></thead>
+            <tbody>
+              <tr><td>support.answer</td><td>{{bench.support_answer.requests}}</td><td>{{bench.support_answer.cache}}</td><td>{{bench.support_answer.actual}}</td><td>{{bench.support_answer.list}}</td></tr>
+              <tr><td>dev.review</td><td>{{bench.dev_review.requests}}</td><td>{{bench.dev_review.cache}}</td><td>{{bench.dev_review.actual}}</td><td>{{bench.dev_review.list}}</td></tr>
+              <tr><td>docs.summarise</td><td>{{bench.docs_summarise.requests}}</td><td>{{bench.docs_summarise.cache}}</td><td>{{bench.docs_summarise.actual}}</td><td>{{bench.docs_summarise.list}}</td></tr>
+              <tr><td>overall</td><td>{{bench.overall.requests}}</td><td>{{bench.overall.cache}}</td><td>{{bench.overall.actual}}</td><td>{{bench.overall.list}}</td></tr>
+            </tbody>
+          </table></div>
+        </figure><!-- /if:bench --><!-- if:nobench --><div class="mock"><div class="mock-bar"><b>{{NAME}} cost dashboard</b></div><p style="padding:24px">Run <code>npm run bench</code> and this panel fills with a measured day of work.</p></div><!-- /if:nobench -->
+      </div>
+    </div>
+  </section>
+
+  <section class="trust" aria-label="What is true of every install">
+    <div class="marquee">
+      <ul>
+        <li>Self-hosted</li><li>No account and no card</li><li>Node 24, nothing from npm</li><li>Open models first</li><li>The ledger never stores a prompt</li><li>Local-only mode</li><li>Every saving labelled as an estimate</li><li>Failures listed, never hidden</li>
+        <li aria-hidden="true">Self-hosted</li><li aria-hidden="true">No account and no card</li><li aria-hidden="true">Node 24, nothing from npm</li><li aria-hidden="true">Open models first</li><li aria-hidden="true">The ledger never stores a prompt</li><li aria-hidden="true">Local-only mode</li><li aria-hidden="true">Every saving labelled as an estimate</li><li aria-hidden="true">Failures listed, never hidden</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="container" aria-labelledby="caps-title">
+    <div class="band-head" data-reveal>
+      <h2 id="caps-title">Four things it does on every request</h2>
+      <p>Point your harness at one endpoint. A configured key comes first, then a local Ollama, then a free keyless tier as the last resort.</p>
+    </div>
+    <div class="caps">
+      <article class="panel bk wide cap" data-reveal>
+        <svg class="ill" viewBox="0 0 280 120" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><rect x="8" y="48" width="44" height="24"/><path d="M52 60h36M88 60c20 0 20-36 40-36h28M88 60h68M88 60c20 0 20 36 40 36h28"/><rect x="156" y="12" width="56" height="24"/><rect x="156" y="48" width="56" height="24" fill="currentColor" fill-opacity=".08"/><rect x="156" y="84" width="56" height="24"/><path d="M212 60h28"/><rect x="240" y="48" width="32" height="24"/><path d="M226 54l6 6-6 6"/></svg>
+        <h3>It picks the model, and says why</h3>
+        <p>Each response carries a small block: the rule that picked the model, who served it, whether the cache answered and the cost next to the baseline. The values below are an example; the fields are the real ones.</p>
+        <div style="margin-top:24px"><div class="term" role="region" aria-label="Example response metadata">
+<pre><span class="prompt">"{{SLUG}}": {</span>
+  "gateway": "{{NAME}}",
+  "routing_mode": "auto",
+  "rule": "task support.answer uses tier 0; gate passed",
+  "served_by": { "model": "gpt-oss-20b", "lane": "groq" },
+  "cache": { "hit": false },
+  "gate": { "passed": true, "escalations": 0 },
+  "cost_usd": <span class="hl">0.00021</span>,
+  "baseline_model_id": "claude-sonnet-5-5",
+  "saved_usd": <span class="hl">0.00412</span>
+<span class="prompt">}</span>  <span class="prompt">(example)</span></pre>
+        </div></div>
+        <ul class="models" id="live-models" aria-live="polite"><li><a href="/models">See which models are live on this gateway</a></li></ul>
+      </article>
+      <article class="panel cream bk narrow cap" data-reveal>
+        <svg class="ill" viewBox="0 0 280 120" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M40 30l50-18 50 18-50 18z"/><path d="M40 30v20l50 18 50-18V30"/><path d="M40 50v20l50 18 50-18V50"/><path d="M40 70v20l50 18 50-18V70"/><path d="M160 60h64" stroke-dasharray="4 4"/><path d="M216 54l8 6-8 6"/><rect x="232" y="44" width="40" height="32"/><path d="M240 56h24M240 64h16"/></svg>
+        <h3>The cache answers without a model</h3>
+        <p>A question already answered, or one worded differently, is served from cache when you send a data version. No model call, no cost, never shared between customers.</p>
+        <!-- if:bench --><p class="figure" data-count>{{bench.support_answer.cache}}</p><p class="figure-label">of support answers came from cache in the benchmark</p><!-- /if:bench -->
+      </article>
+      <article class="panel cream bk narrow cap" data-reveal>
+        <svg class="ill" viewBox="0 0 280 120" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M8 84h96"/><rect x="104" y="28" width="12" height="72"/><rect x="164" y="28" width="12" height="72"/><path d="M104 28h72"/><path d="M116 64h48" stroke-dasharray="3 4"/><path d="M176 84h40M216 84c16 0 16-48 32-48h24"/><path d="M262 30l8 6-8 6"/><rect x="24" y="72" width="24" height="24"/><path d="M30 84l5 5 8-10"/></svg>
+        <h3>The gate escalates</h3>
+        <p>Every answer is checked: valid JSON, code that compiles, no truncation, no refusal. A failed check goes up a tier instead of reaching you broken.</p>
+        <!-- if:bench --><p class="figure" data-count>{{bench.dev_review.escalation}}</p><p class="figure-label">of answered code reviews were escalated</p><!-- /if:bench -->
+      </article>
+      <article class="panel bk wide cap" data-reveal>
+        <svg class="ill" viewBox="0 0 280 120" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M20 20h120v28a12 12 0 0 0 0 24v28H20V72a12 12 0 0 0 0-24z"/><path d="M44 40h60M44 56h40M44 80h52"/><path d="M160 60h40" stroke-dasharray="4 4"/><path d="M192 54l8 6-8 6"/><rect x="212" y="28" width="56" height="64"/><path d="M224 44h32M224 56h32M224 68h20"/><path d="M224 80h32" stroke-width="2"/></svg>
+        <h3>Cost per result, not per token</h3>
+        <p>Requests are tagged with the ticket, pull request and branch they came from, read from git. The dashboard adds them up per result.</p>
+        <!-- if:bench --><div class="strip" style="border:1px solid var(--color-rule);margin-top:24px;grid-template-columns:repeat(2,minmax(0,1fr))"><div><div class="k">Per ticket</div><div class="v" data-count>{{bench.overall.per_ticket}}</div></div><div><div class="k">Per pull request</div><div class="v" data-count>{{bench.overall.per_pr}}</div></div></div><!-- /if:bench -->
+      </article>
+    </div>
+  </section>
+
+  <section class="container" aria-labelledby="bench-title">
+    <div class="band-head" data-reveal>
+      <h2 id="bench-title">The benchmark, line by line</h2>
+      <p>A day of work sent through the gateway on live calls. Repeated support questions came from cache; code reviews needed the stronger models.</p>
+    </div>
+    <div class="split">
+      <div class="text" data-reveal>
+        <!-- if:bench -->
         <article class="receipt" aria-labelledby="receipt-title">
           <h2 id="receipt-title">{{bench.overall.requests}} live requests on {{bench.provider}}</h2>
-          <p class="sub">Run on {{bench.date}}, before the later hardening: a first measurement, not a final one.</p>
+          <p class="sub-line">Run on {{bench.date}}, before the later hardening: a first measurement, not a final one.</p>
           <dl>
             <dt>Answered</dt><dd>{{bench.overall.answered}}</dd>
             <dt>Failed, every one listed</dt><dd>{{bench.overall.failed}}</dd>
@@ -42,34 +142,12 @@
         <!-- /if:bench --><!-- if:nobench -->
         <article class="receipt" aria-labelledby="receipt-title">
           <h2 id="receipt-title">No benchmark run yet</h2>
-          <p class="sub">Run <code>npm run bench</code> to measure this gateway on a working day of requests. The figures land here.</p>
+          <p class="sub-line">Run <code>npm run bench</code> to measure this gateway on a working day of requests. The figures land here.</p>
         </article>
         <!-- /if:nobench -->
       </div>
-    </div>
-  </section>
-
-  <section class="container" aria-labelledby="endpoint-title">
-    <div class="band-head">
-      <h2 id="endpoint-title"><span class="lead">One endpoint</span>for every model you can run</h2>
-      <p>Point your harness at it. It picks the model, checks the answer and writes down what the answer cost. A configured key comes first, then a local Ollama, then a free keyless tier as the last resort.</p>
-    </div>
-    <ul class="models" id="live-models" aria-live="polite">
-      <li><a href="/models">See which models are live on this gateway</a></li>
-    </ul>
-  </section>
-
-  <!-- if:bench --><section class="container" aria-labelledby="terminal-title">
-    <div class="split">
-      <div class="text">
-        <div class="band-head">
-          <h2 id="terminal-title"><span class="lead">In your terminal</span>the bill, task by task</h2>
-          <p>The same day of work, split by task. Repeated support questions came from cache; code reviews needed the stronger models.</p>
-          <p class="note">Rows of the fast benchmark run on {{bench.date}}: {{bench.overall.answered}} answered, {{bench.overall.failed}} failed. Savings estimated at list prices.</p>
-        </div>
-      </div>
-      <div class="show">
-        <div class="term" role="region" aria-label="Benchmark output by task">
+      <div class="show" data-reveal>
+        <!-- if:bench --><div class="term" role="region" aria-label="Benchmark output by task">
           <span class="prompt">$</span> KIF_BENCH_MODE=fast npm run bench
           <table>
             <thead><tr><th scope="col">task</th><th scope="col">requests</th><th scope="col">cache</th><th scope="col">escalated</th><th scope="col">saving, est.</th></tr></thead>
@@ -83,86 +161,34 @@
               <tr><td>overall</td><td>{{bench.overall.requests}}</td><td>{{bench.overall.cache}}</td><td>{{bench.overall.escalation}}</td><td class="hl">{{bench.overall.savings}}</td></tr>
             </tbody>
           </table>
-        </div>
-      </div>
-    </div>
-  </section><!-- /if:bench -->
-
-  <section class="container" aria-labelledby="router-title">
-    <div class="split">
-      <div class="text">
-        <div class="band-head">
-          <h2 id="router-title"><span class="lead">A router you can check</span>every answer says why</h2>
-          <p>Each response carries a small block: the rule that picked the model, who served it, whether the cache answered, what the gate decided, and the cost next to the baseline.</p>
-          <p class="example">The values in this block are an example. The fields are the real ones.</p>
-        </div>
-      </div>
-      <div class="show">
-        <div class="term" role="region" aria-label="Example response metadata">
-<pre><span class="prompt">"{{SLUG}}": {</span>
-  "gateway": "{{NAME}}",
-  "routing_mode": "auto",
-  "rule": "task support.answer uses tier 0; gate passed",
-  "served_by": { "model": "gpt-oss-20b", "lane": "groq" },
-  "cache": { "hit": false },
-  "gate": { "passed": true, "escalations": 0 },
-  "cost_usd": <span class="hl">0.00021</span>,
-  "baseline_model_id": "claude-sonnet-5-5",
-  "saved_usd": <span class="hl">0.00412</span>
-<span class="prompt">}</span>  <span class="prompt">(example)</span></pre>
-        </div>
+        </div><!-- /if:bench -->
       </div>
     </div>
   </section>
 
-  <section class="container" aria-labelledby="keeps-title">
-    <div class="band-head">
-      <h2 id="keeps-title"><span class="lead">Two things it never trades away</span>a cache that skips the model, a gate that escalates</h2>
+  <section class="container" aria-labelledby="use-title">
+    <div class="band-head" data-reveal>
+      <h2 id="use-title">Where it saves, and where it does not</h2>
+      <p>Savings by kind of work in the benchmark, estimated at list prices. Support repeats itself and code review does not.</p>
     </div>
-    <div class="pair">
-      <article class="card">
-        <!-- if:bench --><p class="figure">{{bench.support_answer.cache}}</p>
-        <p class="figure-label">of support answers in the benchmark came from cache</p><!-- /if:bench -->
-        <h3>The cache answers without a model</h3>
-        <p>When you send a data version, a question already answered, or one worded differently, is served from the cache. No model call, no cost. The cache is kept per customer and never crosses between them.</p>
-      </article>
-      <article class="card">
-        <!-- if:bench --><p class="figure">{{bench.dev_review.escalation}}</p>
-        <p class="figure-label">of answered code reviews in the benchmark were escalated</p><!-- /if:bench -->
-        <h3>The gate escalates</h3>
-        <p>Every answer is checked: valid JSON, code that compiles, no truncation, no refusal. When the cheap model fails the check, the request goes up a tier instead of reaching you broken.</p>
-      </article>
-    </div>
+    <ul class="list" data-reveal>
+      <li><strong>Support answers</strong><span>Repeats come from cache, so most answers never reach a model. <!-- if:bench -->Saving in the benchmark: <b class="num">{{bench.support_answer.savings}}</b>.<!-- /if:bench --></span></li>
+      <li><strong>Explaining code</strong><span>Small models handle most questions, and the gate sends the rest up a tier. <!-- if:bench -->Saving: <b class="num">{{bench.dev_explain.savings}}</b>.<!-- /if:bench --></span></li>
+      <li><strong>Summarising documents</strong><span>Long inputs, short outputs: the cheap tier passes the check more often than not. <!-- if:bench -->Saving: <b class="num">{{bench.docs_summarise.savings}}</b>.<!-- /if:bench --></span></li>
+      <li><strong>Code review</strong><span>The hardest task here: every answered review was escalated, so the saving is the smallest. <!-- if:bench -->Saving: <b class="num">{{bench.dev_review.savings}}</b>.<!-- /if:bench --></span></li>
+    </ul>
   </section>
-
-  <!-- if:bench --><section class="container" aria-labelledby="result-title">
-    <div class="band-head">
-      <h2 id="result-title"><span class="lead">Cost per result</span>not a token count you cannot read</h2>
-      <p>Requests are tagged with the ticket, pull request and branch they came from, read from git. The dashboard adds them up per result.</p>
-    </div>
-    <div class="pair">
-      <div class="card">
-        <p class="figure">{{bench.overall.per_ticket}}</p>
-        <p class="figure-label">per ticket in the fast benchmark</p>
-      </div>
-      <div class="card">
-        <p class="figure">{{bench.overall.per_pr}}</p>
-        <p class="figure-label">per pull request in the fast benchmark</p>
-      </div>
-    </div>
-    <p class="note" style="margin-top: var(--space-md)">Estimated at list prices from measured tokens, run on {{bench.date}}: {{bench.overall.answered}} answered, {{bench.overall.failed}} failed. <a href="/dashboard">Open the dashboard</a> for your own.</p>
-  </section><!-- /if:bench -->
 
   <section class="container" aria-labelledby="setup-title">
     <div class="split">
-      <div class="text">
+      <div class="text" data-reveal>
         <div class="band-head">
-          <h2 id="setup-title"><span class="lead">No change to your setup</span>two lines for Claude Code</h2>
+          <h2 id="setup-title">No change to your setup</h2>
           <p>Keep the harness you use. Point it at the gateway, or add the MCP server to any client that speaks MCP.</p>
-          <p><a href="/setup">The full setup</a></p>
+          <p class="actions bk" style="justify-content:start;margin-top:0"><a class="btn btn-quiet" href="/setup">The full setup</a><a class="btn btn-ghost" href="/docs">Read the docs</a></p>
         </div>
       </div>
-      <div class="show">
+      <div class="show" data-reveal>
         <div class="term" role="region" aria-label="Claude Code and MCP configuration">
 <pre><span class="prompt"># Claude Code</span>
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
@@ -177,31 +203,30 @@ export ANTHROPIC_AUTH_TOKEN={{SLUG}}_...
   </section>
 
   <section class="container" aria-labelledby="data-title">
-    <div class="band-head">
-      <h2 id="data-title"><span class="lead">Where your data goes</span>only where you send it</h2>
+    <div class="band-head" data-reveal>
+      <h2 id="data-title">What it keeps, and what it costs</h2>
+      <p>It runs on your machine. Your data goes only where you send it, and there is no bill from us.</p>
     </div>
-    <ul class="points">
-      <li><strong>Provider order</strong><span>A key you configure, then a local Ollama if it is running, then the keyless tier. The keyless tier is a free third-party endpoint and can be down.</span></li>
-      <li><strong>Local-only mode</strong><span>Set <code>KIF_OFFLINE=1</code> and nothing is cached and nothing leaves the machine. Only a local model answers.</span></li>
-      <li><strong>The ledger</strong><span>Cost, tokens, tags and hashed ids. Never the text of a prompt or an answer, never a key, never a customer’s name.</span></li>
-    </ul>
-  </section>
-
-  <section class="container" aria-labelledby="price-title">
-    <div class="band-head">
-      <h2 id="price-title"><span class="lead">Pricing</span>there is no bill from us</h2>
-    </div>
-    <div class="price">
-      <p class="figure">Free</p>
-      <p>Self-hosted, with no account and no card. You pay your model provider directly, or nothing on free tiers and local models. <a href="/models">Prices per model</a></p>
+    <div class="caps">
+      <ul class="list wide" data-reveal>
+        <li><strong>Provider order</strong><span>A key you configure, then a local Ollama if it is running, then the keyless tier. The keyless tier is a free third-party endpoint and can be down.</span></li>
+        <li><strong>Local-only mode</strong><span>Set <code>KIF_OFFLINE=1</code> and nothing is cached and nothing leaves the machine. Only a local model answers.</span></li>
+        <li><strong>The ledger</strong><span>Cost, tokens, tags and hashed ids. Never the text of a prompt or an answer, never a key, never a customer’s name.</span></li>
+      </ul>
+      <div class="panel cream bk narrow" data-reveal>
+        <h3 class="sub">Pricing</h3>
+        <p class="figure" style="font-size:clamp(3rem,4vw + 1rem,5rem)">Free</p>
+        <p style="margin-top:16px;color:var(--color-ink-2)">Self-hosted, with no account and no card. You pay your model provider directly, or nothing on free tiers and local models.</p>
+        <p style="margin-top:16px"><a href="/models">Prices per model</a></p>
+      </div>
     </div>
   </section>
 
   <section class="container" aria-labelledby="faq-title">
-    <div class="band-head">
-      <h2 id="faq-title"><span class="lead">Questions</span>asked plainly</h2>
+    <div class="band-head" data-reveal>
+      <h2 id="faq-title">Questions, asked plainly</h2>
     </div>
-    <div class="faq">
+    <div class="faq" data-reveal>
       <details>
         <summary>What do I need to run it?</summary>
         <p>Node 24. Nothing to install from npm. With no key and no local model it uses a free keyless tier, which is fine for a first look and not for real work: add a free Groq key or run Ollama.</p>
@@ -242,5 +267,6 @@ fetch('/api/config').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(
   }));
 }).catch(() => {});
 </script>
+<script type="module" src="/assets/motion.js"></script>
 </body>
 </html>

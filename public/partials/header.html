@@ -1,14 +1,18 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="container">
-    <a class="wordmark" href="/">{{NAME}}</a>
-    <nav class="site-nav" aria-label="Main">
+    <a class="brand" href="/" aria-label="{{NAME}} home"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.75" y="2.75" width="18.5" height="18.5"/><path d="M7 8h10M7 12h7M7 16h4"/><path d="M17 16h0.01" stroke-width="2.5" stroke-linecap="square"/></svg><span class="wordmark">{{NAME}}</span></a>
+    <nav class="site-nav bk" aria-label="Main">
       <a href="/setup">Setup</a>
       <a href="/models">Models</a>
       <a href="/benchmark">Benchmark</a>
       <a href="/docs">Docs</a>
       <a href="/dashboard">Dashboard</a>
     </nav>
-    <div class="site-actions"><a class="btn btn-quiet" href="/setup">Run it locally</a></div>
+    <div class="site-actions">
+      <a class="btn btn-ghost" href="/chat">Chat</a>
+      <a class="btn btn-quiet bk" href="/dashboard">Open dashboard</a>
+      <a class="btn btn-primary" href="/setup">Run it locally</a>
+    </div>
   </div>
 </header>

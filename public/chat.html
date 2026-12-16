@@ -9,8 +9,6 @@
 <link rel="stylesheet" href="/assets/site.css">
 <style>
   .app { display: flex; flex-direction: column; min-height: calc(100dvh - var(--header-h)); padding-bottom: var(--space-xl); }
-  .app .page-head { padding: var(--space-xl) var(--gutter); margin-bottom: 0; }
-  .app .page-head h1 { font-size: var(--text-section); }
   .chat { width: 100%; max-width: 860px; margin-inline: auto; display: flex; flex-direction: column; flex: 1; }
   .app form { margin-bottom: 0; }
   .check { display: flex; gap: var(--space-xs); align-items: center; font-size: var(--text-sm); color: var(--color-ink); }
@@ -19,7 +17,7 @@
   .bar > div { min-width: 0; max-width: 100%; }
   #total { font-variant-numeric: tabular-nums; font-size: var(--text-sm); color: var(--color-ink-2); }
   #history { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
-  #history summary { cursor: pointer; font-family: var(--font-mono); font-size: var(--text-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-muted); }
+  #history summary { cursor: pointer; font-size: var(--text-sm); font-weight: 600; }
   #chats { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); max-height: 12rem; overflow: auto; }
   #chats button { width: 100%; justify-content: flex-start; text-align: left; font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   #chats button.current { border-color: var(--color-ink); }
@@ -44,13 +42,8 @@
 <body>
 {{HEADER}}
 <main id="main" class="container app">
-  <header class="page-head">
-    <p class="label">Team key required</p>
-    <h1>{{NAME}} chat</h1>
-    <p class="lede">Every message goes through the gateway: same routing, cache and cost ledger as the API. Costs are estimated at list prices.</p>
-  </header>
-  <div class="chat">
-
+  <header class="titlebar">
+    <div><h1>{{NAME}} chat</h1><p>Chat through the gateway: same routing, cache and cost ledger as the API. Needs a team key.</p></div>
   <form id="login" hidden>
     <div>
       <label for="key">Team API key</label>
@@ -58,6 +51,9 @@
     </div>
     <button type="submit" class="primary">Open chat</button>
   </form>
+  </header>
+  <div class="chat">
+
 
   <div id="app" hidden>
     <div class="bar">

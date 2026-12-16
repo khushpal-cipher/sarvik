@@ -1,15 +1,20 @@
 <footer class="site-footer">
   <div class="container">
-    <a class="wordmark" href="/">{{NAME}}</a>
-    <p class="footer-note">{{NAME}} is a self-hosted {{TAGLINE}}. It runs on your machine and sends requests only to the model providers you configure.</p>
-    <nav class="footer-links" aria-label="Footer">
-      <a href="/setup">Setup</a>
-      <a href="/models">Models and prices</a>
-      <a href="/benchmark">Benchmark</a>
-      <a href="/docs">Docs</a>
-      <a href="/dashboard">Dashboard</a>
-      <a href="/api/config">Config as JSON</a>
-    </nav>
-    <p class="footer-note">Headings are set in Poppins, under the SIL Open Font License (<a href="/assets/fonts/OFL-Poppins.txt">licence</a>); text uses your system sans.</p>
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="brand" href="/" aria-label="{{NAME}} home"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.75" y="2.75" width="18.5" height="18.5"/><path d="M7 8h10M7 12h7M7 16h4"/><path d="M17 16h0.01" stroke-width="2.5" stroke-linecap="square"/></svg><span class="wordmark">{{NAME}}</span></a>
+        <p>{{NAME}} is a self-hosted {{TAGLINE}}. It runs on your machine and sends requests only to the model providers you configure.</p>
+      </div>
+      <nav class="foot-col" aria-labelledby="f-product"><h2 id="f-product">Product</h2><ul>
+        <li><a href="/setup">Setup</a></li><li><a href="/models">Models and prices</a></li><li><a href="/benchmark">Benchmark</a></li><li><a href="/dashboard">Dashboard</a></li></ul></nav>
+      <nav class="foot-col" aria-labelledby="f-docs"><h2 id="f-docs">Docs</h2><ul>
+        <li><a href="/docs">Overview</a></li><li><a href="/docs/keys">Keys</a></li><li><a href="/docs/chat-completions">Chat completions</a></li><li><a href="/docs/headers">Headers</a></li></ul></nav>
+      <nav class="foot-col" aria-labelledby="f-run"><h2 id="f-run">Run it</h2><ul>
+        <li><a href="/chat">Chat</a></li><li><a href="/orgs">Organisations</a></li><li><a href="/api/config">Config as JSON</a></li><li><a href="/health">Health</a></li></ul></nav>
+      <nav class="foot-col" aria-labelledby="f-licences"><h2 id="f-licences">Licences</h2><ul>
+        <li><a href="/assets/fonts/OFL-InterTight.txt">Inter Tight (OFL)</a></li><li><a href="/models">Model licences</a></li></ul></nav>
+    </div>
+    <div class="foot-note"><span>Type: Inter Tight, under the SIL Open Font License, served by this gateway.</span><span>No account, no tracking, no bill from us.</span></div>
+    <p class="foot-mark" aria-hidden="true">{{NAME}}</p>
   </div>
 </footer>

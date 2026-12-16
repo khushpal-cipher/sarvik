@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{NAME}} setup: run it locally in three commands</title>
 <meta name="description" content="Start the gateway with Node and nothing to install, pick a provider, connect Claude Code or an MCP client, and use local-only mode so no data leaves it.">
-<link rel="preload" href="/assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/inter-tight-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/fonts.css">
 <link rel="stylesheet" href="/assets/site.css">
 </head>
@@ -18,7 +18,7 @@
   </header>
 
   <section class="block" aria-labelledby="h-start">
-    <h2 id="h-start"><span class="lead">Start</span>three commands</h2>
+    <h2 id="h-start">Start: three commands</h2>
     <ol class="steps">
       <li>
         <div><h3>Give it a provider</h3><p>A free Groq key is the reliable path. A running Ollama works too. With neither, it falls back to a free keyless tier that is often down.</p></div>
@@ -37,7 +37,7 @@ node scripts/keys.js create my-team</pre></div>
   </section>
 
   <section class="block" aria-labelledby="h-order">
-    <h2 id="h-order"><span class="lead">Provider order</span>which one answers</h2>
+    <h2 id="h-order">Provider order: which one answers</h2>
     <ul class="points">
       <li><strong>First, a key you set</strong><span><code>GROQ_API_KEY</code> or <code>OPENROUTER_API_KEY</code>, both with free tiers.</span></li>
       <li><strong>Then a local model</strong><span>Ollama, used only when it is running and has the model pulled: <code>ollama pull gpt-oss:20b</code>. Set <code>OLLAMA_URL</code> if it is not on the default address.</span></li>
@@ -46,7 +46,7 @@ node scripts/keys.js create my-team</pre></div>
   </section>
 
   <section class="block" aria-labelledby="h-claude">
-    <h2 id="h-claude"><span class="lead">Claude Code</span>point it at the gateway</h2>
+    <h2 id="h-claude">Claude Code: point it at the gateway</h2>
     <div class="split">
       <div class="text prose">
         <p>Your prompts then go through the router and land in the ledger with their tags.</p>
@@ -61,7 +61,7 @@ export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></d
   </section>
 
   <section class="block" aria-labelledby="h-status">
-    <h2 id="h-status"><span class="lead">Status line</span>the ledger in Claude Code's status bar</h2>
+    <h2 id="h-status">Status line: the ledger in Claude Code's status bar</h2>
     <div class="split">
       <div class="text prose">
         <p>Put this in <code>~/.claude/settings.json</code>, with the path to this folder. It shows requests, saving, spend, cache hits, escalations and gate failures on one line.</p>
@@ -76,7 +76,7 @@ export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></d
   </section>
 
   <section class="block" aria-labelledby="h-codex">
-    <h2 id="h-codex"><span class="lead">Codex</span>point it at the gateway</h2>
+    <h2 id="h-codex">Codex: point it at the gateway</h2>
     <div class="split">
       <div class="text prose">
         <p>Codex reads custom providers from <code>~/.codex/config.toml</code> only, and speaks the Responses API, which the gateway serves.</p>
@@ -97,7 +97,7 @@ export KIF_API_KEY={{SLUG}}_...</pre></div>
   </section>
 
   <section class="block" aria-labelledby="h-stream">
-    <h2 id="h-stream"><span class="lead">Streaming</span>buffered unless the gate is off</h2>
+    <h2 id="h-stream">Streaming: buffered unless the gate is off</h2>
     <div class="split">
       <div class="text prose">
         <p>With the quality gate on, a stream is buffered: the gate needs the whole answer first, so it arrives as one chunk, labelled <code>x-{{SLUG}}-stream: buffered</code>.</p>
@@ -113,7 +113,7 @@ export KIF_API_KEY={{SLUG}}_...</pre></div>
   </section>
 
   <section class="block" aria-labelledby="h-mcp">
-    <h2 id="h-mcp"><span class="lead">MCP</span>for any client that speaks it</h2>
+    <h2 id="h-mcp">MCP: for any client that speaks it</h2>
     <div class="split">
       <div class="text prose">
         <p>Three tools: <code>ask</code>, <code>status</code> and <code>cost_by_tag</code>. Run from this folder, or give the absolute path.</p>
@@ -131,7 +131,7 @@ claude mcp add --transport http {{SLUG}} \
   </section>
 
   <section class="block" aria-labelledby="h-offline">
-    <h2 id="h-offline"><span class="lead">Local-only mode</span>nothing leaves the machine</h2>
+    <h2 id="h-offline">Local-only mode: nothing leaves the machine</h2>
     <div class="split">
       <div class="text prose">
         <p>No cache, no keyless tier, no outside provider even when its key is set, and no GitHub or Jira lookups. Only a local Ollama answers. Without one, requests get a clear <code>no_provider</code> error.</p>

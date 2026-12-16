@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{NAME}} benchmark: a working day, failures included</title>
 <meta name="description" content="Every figure from the gateway benchmark: tokens, cache hits, escalations, costs estimated at list prices, and each failed request, with what ran live.">
-<link rel="preload" href="/assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/inter-tight-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/fonts.css">
 <link rel="stylesheet" href="/assets/site.css">
 </head>
@@ -18,7 +18,7 @@
   </header>
 
   <section class="block" aria-labelledby="h-read">
-    <h2 id="h-read"><span class="lead">Before the numbers</span>how to read them</h2>
+    <h2 id="h-read">Before the numbers: how to read them</h2>
     <div class="prose">
       <ul>
         <li><strong>Costs are estimated at list prices.</strong> The fast run used Groq’s free tier, which billed nothing. Each dollar figure is the measured tokens at the published list price of the model that used them, with the source and date of each price on the <a href="/models">models page</a>.</li>
@@ -30,22 +30,22 @@
   </section>
 
   <section class="block" aria-labelledby="h-fast">
-    <h2 id="h-fast"><span class="lead">Fast run</span>live calls to Groq</h2>
+    <h2 id="h-fast">Fast run: live calls to Groq</h2>
     <div class="prose">{{benchsection.fast}}</div>
   </section>
 
   <section class="block" aria-labelledby="h-keyless">
-    <h2 id="h-keyless"><span class="lead">Keyless run</span>the free tier with no key</h2>
+    <h2 id="h-keyless">Keyless run: the free tier with no key</h2>
     <div class="prose">{{benchsection.keyless}}</div>
   </section>
 
   <section class="block" aria-labelledby="h-replay">
-    <h2 id="h-replay"><span class="lead">Replay run</span>recorded answers, no network</h2>
+    <h2 id="h-replay">Replay run: recorded answers, no network</h2>
     <div class="prose">{{benchsection.replay}}</div>
   </section>
 
   <section class="block" aria-labelledby="h-run">
-    <h2 id="h-run"><span class="lead">Run it yourself</span>three modes</h2>
+    <h2 id="h-run">Run it yourself: three modes</h2>
     <div class="term" role="region" aria-label="Benchmark commands">
 <pre><span class="prompt"># live, with a Groq key in .env</span>
 KIF_BENCH_MODE=fast npm run bench

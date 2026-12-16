@@ -56,7 +56,7 @@ test('assets: the stylesheet and fonts are served locally; nothing outside publi
   const css = await fetch(base + '/assets/site.css');
   assert.equal(css.status, 200);
   assert.match(css.headers.get('content-type'), /text\/css/);
-  const font = await fetch(base + '/assets/fonts/poppins-latin-600-normal.woff2');
+  const font = await fetch(base + '/assets/fonts/inter-tight-latin-500-normal.woff2');
   assert.equal(font.headers.get('content-type'), 'font/woff2');
   assert.match(font.headers.get('cache-control'), /immutable/);
   for (const p of ['/assets/../src/server.js', '/assets/%2e%2e/models.json', '/assets/fonts/none.woff2', '/assets/x.js'])

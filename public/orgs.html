@@ -15,16 +15,14 @@
 <body>
 {{HEADER}}
 <main id="main" class="container app">
-  <header class="page-head">
-    <p class="label">Admin key required</p>
-    <h1>{{NAME}} organisations</h1>
-    <p class="lede">An organisation has a monthly cap on the sum of its members' spend, and each member has a monthly budget of their own. Both are checked before every call; spend is read from the cost ledger, this calendar month (UTC).</p>
-  </header>
-
+  <header class="titlebar">
+    <div><h1>{{NAME}} organisations</h1><p>Monthly caps per organisation and budgets per member, checked before every call. Needs the admin key.</p></div>
   <form id="login">
     <div><label for="key">Admin key</label><input id="key" type="password" autocomplete="off" required></div>
     <button type="submit" class="primary">Load</button>
   </form>
+  </header>
+
   <p id="status" role="status" aria-live="polite"></p>
 
   <div id="app" hidden>

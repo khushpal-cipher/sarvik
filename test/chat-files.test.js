@@ -2,7 +2,8 @@
 import { base, bodies, chat, close, addKey, KEY, db } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const { attach, request, MAX_UPLOAD_BYTES } = await import('../public/assets/chat-send.js');
+const { attach, request, MAX_UPLOAD_BYTES, useSlug } = await import('../public/assets/chat-send.js');
+useSlug((await import('../src/brand.js')).SLUG); // the page passes its slug the same way
 const { uploadPrefix } = await import('../src/uploads.js');
 test.after(close);
 

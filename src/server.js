@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { db } from './db.js';
 import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS } from './pipeline.js';
 import { toOpenAI, toAnthropic, toSse } from './anthropic.js';
-import { fromResponses, toResponse, toResponseSse } from './responses.js';
+import { fromResponses, toResponse, toResponseSse, responsesSink } from './responses.js';
 import { available, config, probeOllama, offline } from './upstream.js';
 import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
 import { saveOrg, listOrgs, getOrg, addMember } from './orgs.js';
@@ -99,6 +99,7 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-cost-by-tag': k.cost_by_tag && JSON.stringify(k.cost_by_tag),
   'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
   'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
+  'x-kif-warning': k.warning,
 }).filter(([, v]) => v != null).map(([n, v]) => [n, hv(v)]));
 
 // Rate limit per gateway key: fixed one-minute window, KIF_RPM requests (default 600, 0 = off).
@@ -183,10 +184,10 @@ async function gateway(req, res, door, toChat, onErr) {
   // x-kif-gate: off asks for the model's raw token stream: no quality gate, so nothing to wait for
   let sink;
   if (req.headers['x-kif-gate'] === 'off') {
-    if (door !== 'openai') return onErr(400, 'x-kif-gate: off (raw token streaming) is available on /v1/chat/completions only; here the gate always runs and a stream arrives buffered', 'invalid_request');
+    if (door !== 'openai' && door !== 'responses') return onErr(400, 'x-kif-gate: off (raw token streaming) is available on /v1/chat/completions and /v1/responses only; here the gate always runs and a stream arrives buffered', 'invalid_request');
     if (!body.stream) return onErr(400, 'x-kif-gate: off turns the quality gate off for a raw token stream: send it with "stream": true', 'invalid_request');
     if (req.headers['idempotency-key']) return onErr(400, 'a raw token stream cannot be replayed: send x-kif-gate: off or Idempotency-Key, not both', 'invalid_request');
-    sink = sseSink(res);
+    sink = door === 'responses' ? responsesSink(res, body, (hd, kif) => res.writeHead(200, { ...hd, ...kifHeaders(kif) })) : sseSink(res);
   }
   // Retrieval runs before any budget hold, so every hold's maximum covers the retrieved text too.
   const { body: fresh, withdrawn } = withdrawStale(toChat(body));
@@ -300,6 +301,7 @@ const connectorCwd = req => (auth(req) && h(req, 'x-kif-cwd')) || process.cwd();
 async function responsesDoor(req, res) {
   const g = await gateway(req, res, 'responses', fromResponses, (s, m, c, hd) => fail(res, s, m, c, hd));
   if (!g) return;
+  if (g.r.streamed) return; // raw token stream: already sent
   const { r, body } = g, hd = { ...kifHeaders(r.kif), ...r.headers };
   if (r.status !== 200) return send(res, r.status, r.body, hd);
   const resp = toResponse(r.body, body, r.kif);

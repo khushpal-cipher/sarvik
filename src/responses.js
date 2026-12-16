@@ -108,3 +108,71 @@ export function toResponseSse(r) {
   });
   return s + ev(r.status === 'incomplete' ? 'response.incomplete' : 'response.completed', { response: r });
 }
+
+// Gate off on /v1/responses: the pipeline's raw sink, writing Responses events as the model's deltas arrive (chat
+// chunks in, Responses SSE out). The same events as toResponseSse, only token by token, and with no gate behind them.
+export function responsesSink(res, b, head) {
+  let n = 0, start, text = '', msg = null, finish = null;
+  const calls = [], ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data }, withAliases)}\n\n`);
+  const items = () => [...(msg ? [msg] : []), ...calls.filter(Boolean)];
+  const doneAll = () => {
+    if (msg) {
+      const at = { item_id: msg.id, output_index: msg.index, content_index: 0 }, part = { type: 'output_text', text, annotations: [] };
+      ev('response.output_text.done', { ...at, text, logprobs: [] });
+      ev('response.content_part.done', { ...at, part });
+      ev('response.output_item.done', { output_index: msg.index, item: msg.item = { type: 'message', id: msg.id, status: 'completed', role: 'assistant', content: [part] } });
+    }
+    for (const c of calls.filter(Boolean)) {
+      ev('response.function_call_arguments.done', { item_id: c.id, output_index: c.index, name: c.name, arguments: c.args });
+      ev('response.output_item.done', { output_index: c.index, item: c.item = { type: 'function_call', id: c.id, call_id: c.call_id, name: c.name, arguments: c.args, status: 'completed' } });
+    }
+  };
+  let next = 0;
+  return {
+    open: kif => {
+      head({ 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'raw', 'x-kif-gate': 'off' }, kif);
+      start = { ...toResponse({ choices: [{ message: {} }], usage: {} }, b, kif), status: 'in_progress', usage: null,
+        kif_stream: "raw: the model's own deltas, passed through as they arrive; no quality gate ran" };
+      ev('response.created', { response: start }); ev('response.in_progress', { response: start });
+    },
+    write: c => {
+      const ch = c.choices?.[0];
+      if (!ch) return;
+      if (ch.finish_reason) finish = ch.finish_reason;
+      const d = ch.delta ?? {};
+      if (d.content) {
+        if (!msg) {
+          msg = { id: start.id.replace('resp_', 'msg_'), index: next++ };
+          ev('response.output_item.added', { output_index: msg.index, item: { type: 'message', id: msg.id, status: 'in_progress', role: 'assistant', content: [] } });
+          ev('response.content_part.added', { item_id: msg.id, output_index: msg.index, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } });
+        }
+        text += d.content;
+        ev('response.output_text.delta', { item_id: msg.id, output_index: msg.index, content_index: 0, delta: d.content, logprobs: [] });
+      }
+      for (const t of d.tool_calls ?? []) {
+        let call = calls[t.index ?? 0];
+        if (!call) {
+          call = calls[t.index ?? 0] = { id: start.id.replace('resp_', 'fc_') + (t.index ?? 0), index: next++, call_id: t.id, name: t.function?.name ?? '', args: '' };
+          ev('response.output_item.added', { output_index: call.index, item: { type: 'function_call', id: call.id, call_id: call.call_id, name: call.name, arguments: '', status: 'in_progress' } });
+        }
+        const a = t.function?.arguments ?? '';
+        if (a) { call.args += a; ev('response.function_call_arguments.delta', { item_id: call.id, output_index: call.index, delta: a }); }
+      }
+    },
+    close: tail => {
+      doneAll();
+      const cut = { length: 'max_output_tokens', content_filter: 'content_filter' }[finish], u = tail.usage ?? {};
+      const r = { ...start, status: cut ? 'incomplete' : 'completed', incomplete_details: cut ? { reason: cut } : null,
+        output: items().sort((x, y) => x.index - y.index).map(i => i.item), kif: tail.kif,
+        usage: { input_tokens: u.prompt_tokens ?? 0, input_tokens_details: { cached_tokens: 0 }, output_tokens: u.completion_tokens ?? 0,
+          output_tokens_details: { reasoning_tokens: 0 }, total_tokens: (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0), cost: u.cost } };
+      ev(cut ? 'response.incomplete' : 'response.completed', { response: r });
+      res.end();
+    },
+    fail: (message, kif) => {
+      doneAll();
+      ev('response.failed', { response: { ...start, status: 'failed', error: { code: 'upstream_unavailable', message }, output: items().map(i => i.item), kif } });
+      res.end();
+    },
+  };
+}

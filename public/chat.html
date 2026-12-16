@@ -90,7 +90,8 @@
   <p id="status" role="status"></p>
 </main>
 <script type="module">
-import { request, readReply, isAuto, attach, saveChat, listChats, openChat } from '/assets/chat-send.js';
+import { request, readReply, isAuto, attach, saveChat, listChats, openChat, useSlug } from '/assets/chat-send.js';
+useSlug('{{SLUG}}');
 const $ = id => document.getElementById(id);
 const usd = n => '$' + Number(n).toFixed(6);
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files;
@@ -183,9 +184,9 @@ $('send').addEventListener('submit', async e => {
     const q = request({ key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files });
     const r = await fetch('/v1/chat/completions', q.init);
     const h = n => r.headers.get(n);
-    let byTag = JSON.parse(h('x-kif-cost-by-tag') || '{}');
+    let byTag = JSON.parse(h('x-{{SLUG}}-cost-by-tag') || '{}');
     if (!r.ok) {
-      const body = await r.json().catch(() => ({})), cost = h('x-kif-cost-usd');
+      const body = await r.json().catch(() => ({})), cost = h('x-{{SLUG}}-cost-usd');
       messages.pop();
       if (r.status === 401) { sessionStorage.removeItem('kif_key'); key = ''; open(); status('The gateway rejected that key: ' + (body.error?.message || '401') + '. Enter a team API key.', true); return; }
       add('error', body.error?.message || 'Request failed (' + r.status + ').', cost ? 'Cost ' + usd(cost) + ' for the attempts made.' : '');

@@ -2,14 +2,20 @@
 
 export const isAuto = model => /\/auto$/.test(model);
 
+// The gateway's own header names (x-<slug>-*) and body key (<slug>). The page passes its slug in (the name lives only
+// in src/brand.js), so the page never leans on the old names the compatibility layer still accepts.
+let slug = null;
+export const useSlug = s => { slug = s; };
+const X = n => { if (!slug) throw new Error('call useSlug(<slug>) first'); return `x-${slug}-${n}`; };
+
 // Token by token is honest only on a pinned model with the quality gate off: Auto routing checks the whole answer
 // before choosing whether to escalate, so an Auto reply is always buffered, whatever the stream box says.
 // files: the upload sources attached in this chat; docs: also every ingested source ("*").
 export function request({ key, model, messages, chatId, docs = false, stream = false, files = [] }) {
   const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
   return { raw, init: { method: 'POST',
-    headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', 'x-kif-tags': 'feature=' + chatId,
-      'x-kif-data-version': 'chat', ...(sources && { 'x-kif-sources': sources }), ...(raw && { 'x-kif-gate': 'off' }) },
+    headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', [X('tags')]: 'feature=' + chatId,
+      [X('data-version')]: 'chat', ...(sources && { [X('sources')]: sources }), ...(raw && { [X('gate')]: 'off' }) },
     // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model
     body: JSON.stringify({ model, messages: messages.map(({ meta, ...m }) => m), ...(raw && { stream: true }) }) } };
 }
@@ -19,11 +25,11 @@ export function request({ key, model, messages, chatId, docs = false, stream = f
 // Returns { mode, text, error, cost, model, cache, costByTag, sources, withdrawn }.
 export async function readReply(r, onDelta = () => {}) {
   const h = n => r.headers.get(n);
-  const common = { model: h('x-kif-model'), sources: JSON.parse(h('x-kif-sources-used') || '[]'), withdrawn: JSON.parse(h('x-kif-withdrawn') || '[]') };
-  if (h('x-kif-stream') !== 'raw') {
+  const common = { model: h(X('model')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };
+  if (h(X('stream')) !== 'raw') {
     const b = await r.json();
-    return { ...common, mode: 'buffered', text: b.choices?.[0]?.message?.content ?? '', error: null, cost: Number(h('x-kif-cost-usd')),
-      cache: h('x-kif-cache') === 'hit' ? h('x-kif-cache-kind') : null, costByTag: JSON.parse(h('x-kif-cost-by-tag') || '{}') };
+    return { ...common, mode: 'buffered', text: b.choices?.[0]?.message?.content ?? '', error: null, cost: Number(h(X('cost-usd'))),
+      cache: h(X('cache')) === 'hit' ? h(X('cache-kind')) : null, costByTag: JSON.parse(h(X('cost-by-tag')) || '{}') };
   }
   const reader = r.body.getReader(), dec = new TextDecoder();
   let text = '', tail = null, error = null, buf = '';
@@ -41,7 +47,7 @@ export async function readReply(r, onDelta = () => {}) {
       if (c.usage) tail = c;
     }
   }
-  const k = tail?.kif ?? {};
+  const k = tail?.[slug] ?? {};
   return { ...common, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };
 }
 

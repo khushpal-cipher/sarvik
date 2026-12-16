@@ -204,6 +204,8 @@ async function chat(body, ctx, sf) {
     const rule = reason + '; gate off: raw token stream, no gate, no escalation, no cache';
     Object.assign(kif, { fallback, rule, gate: { passed: null, off: true },
       stream: "raw: the model's own deltas, passed through as they arrive; no quality gate ran" });
+    // allowed on purpose, and marked so no caller can miss it (header x-kif-warning, and kif.warning in the last chunk)
+    if (kif.routing_mode === 'auto') kif.warning = `Auto routing with the gate off: ${m.id} was picked by the router, but no quality gate checked its answer and nothing could escalate`;
     const prior = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual; // classifier, if it ran
     const stop = hold(ctx, m, mbody);
     if (stop) {
@@ -213,9 +215,13 @@ async function chat(body, ctx, sf) {
       return priced(429, [stop, 'quota_exceeded']);
     }
     let opened = false, got = null, e = null;
+    const called = []; // tool calls seen in the deltas, for the ledger's tool trail (ids and names arrive in the first delta of each)
     try {
       got = await streamModel(m, mbody, timer, lane => { opened = true; kif.served_by = { model: m.id, ...lane }; ctx.sink.open(kif); },
-        c => ctx.sink.write({ ...c, model: m.id }));
+        c => {
+          for (const t of c.choices?.[0]?.delta?.tool_calls ?? []) if (t.id) called.push({ id: t.id, function: { name: t.function?.name } });
+          ctx.sink.write({ ...c, model: m.id });
+        });
     } catch (x) { e = x; }
     const u = got?.usage, tin = u?.prompt_tokens ?? 0, tout = u?.completion_tokens ?? 0;
     let usd = 0, note = '';
@@ -231,7 +237,7 @@ async function chat(body, ctx, sf) {
       served_model: opened ? m.id : null, gates: JSON.stringify({ gate: 'off' }),
       tokens_in: attempts.reduce((n, a) => n + a.tin, 0), tokens_out: attempts.reduce((n, a) => n + a.tout, 0),
       actual_usd: total, baseline_usd: base, saved_usd: 0, cache_hit: 0, verified: 0, escalations: 0, gate_failed: 0,
-      route_reason: rule + note + (e ? `; stopped: ${e.message}` : '') });
+      route_reason: rule + note + (e ? `; stopped: ${e.message}` : '') }, { choices: [{ message: { tool_calls: called } }] });
     if (e && !opened) {
       const msg = 'upstream: ' + e.message, extra = e.retryAfter ? { headers: { 'retry-after': e.retryAfter } } : {};
       if (e.status === 429) return priced(429, [msg, 'rate_limited', extra]);

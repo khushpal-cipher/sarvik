@@ -26,6 +26,15 @@ const upstream = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: 'up-1', object: 'chat.completion.chunk', created: 7, model: b.model,
       choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+    if (raw.includes('TOOL_CALL')) { // a function call whose arguments arrive in two pieces
+      res.write(chunk({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '' } }] }));
+      res.write(chunk({ tool_calls: [{ index: 0, function: { arguments: '{"city":' } }] }));
+      await new Promise(r => setTimeout(r, GAP));
+      res.write(chunk({ tool_calls: [{ index: 0, function: { arguments: '"Paris"}' } }] }));
+      res.write(chunk({}, 'tool_calls'));
+      res.write(`data: ${JSON.stringify({ id: 'up-1', object: 'chat.completion.chunk', created: 7, model: b.model, choices: [], usage: { prompt_tokens: 20, completion_tokens: 8 } })}\n\n`);
+      return res.end('data: [DONE]\n\n');
+    }
     const parts = ['Hello', ' there,', ' world.'];
     for (const [i, p] of parts.entries()) {
       res.write(chunk(i ? { content: p } : { role: 'assistant', content: p }));
@@ -89,6 +98,7 @@ test('gate off: the model\'s own deltas reach the client as they arrive, then us
   assert.equal(tail.usage.completion_tokens, 5);
   assert.equal(tail.usage.cost, Math.round((12 * 0.17 + 5 * 0.36) / 1e6 * 1e8) / 1e8);
   assert.match(tail.kif.stream, /^raw:/);
+  assert.equal(tail.kif.warning, undefined, 'a pinned model carries no Auto warning');
   assert.deepEqual(tail.kif.gate, { passed: null, off: true });
   assert.equal(ev.at(-1).data, '[DONE]');
   const row = lastRow();
@@ -113,7 +123,7 @@ test('gate off is refused where it cannot be honoured: without stream, on anothe
   assert.match((await plain.json()).error.message, /send it with "stream": true/);
   const msgs = await post('/v1/messages', { model: 'kif/gpt-oss-20b', max_tokens: 50, stream: true, messages: [{ role: 'user', content: 'hi' }] }, OFF);
   assert.equal(msgs.status, 400);
-  assert.match((await msgs.json()).error.message, /\/v1\/chat\/completions only/);
+  assert.match((await msgs.json()).error.message, /\/v1\/chat\/completions and \/v1\/responses only/);
   const idem = await ask('Say hello', { ...OFF, 'idempotency-key': 'k1' });
   assert.equal(idem.status, 400);
   assert.equal(seen.length, n, 'no upstream call for any of them');
@@ -161,4 +171,101 @@ test('gate off keeps the strict cap: a hold the budget cannot cover stops it bef
   assert.ok(row.actual_usd >= 4096 * 0.36 / 1e6, 'at least the output part of the worst case');
   assert.ok(row.actual_usd <= cap);
   assert.equal(db.prepare('select count(*) n from reservations where person_id=?').get(pid2).n, 0, 'hold released after the row');
+});
+
+// Responses SSE: "event: <type>\ndata: <json>" blocks, each with the time it reached the client
+async function rEvents(r) {
+  const out = [], dec = new TextDecoder();
+  let buf = '';
+  for await (const part of r.body) {
+    buf += dec.decode(part, { stream: true });
+    for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
+      const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+      out.push({ at: Date.now(), ...JSON.parse(/^data: (.*)$/m.exec(ev)[1]), event: /^event: (.*)$/m.exec(ev)[1] });
+    }
+  }
+  return out;
+}
+const { HEADER_PREFIX: HP, SLUG } = await import('../src/brand.js');
+const respond = (input, headers, extra) => post('/v1/responses', { model: 'kif/gpt-oss-20b', stream: true, input, ...extra }, headers);
+
+test('/v1/responses with the gate off: the model\'s own deltas as Responses events, as they arrive, with cost and a ledger row', async () => {
+  const r = await respond('Say hello', { [HP + 'gate']: 'off' });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get(HP + 'stream'), 'raw');
+  assert.equal(r.headers.get(HP + 'gate'), 'off');
+  const ev = await rEvents(r);
+  assert.deepEqual(ev.map(e => e.event), ['response.created', 'response.in_progress', 'response.output_item.added', 'response.content_part.added',
+    'response.output_text.delta', 'response.output_text.delta', 'response.output_text.delta',
+    'response.output_text.done', 'response.content_part.done', 'response.output_item.done', 'response.completed']);
+  assert.deepEqual(ev.map(e => e.sequence_number), ev.map((e, i) => i));
+  const d = ev.filter(e => e.event === 'response.output_text.delta');
+  assert.deepEqual(d.map(e => e.delta), ['Hello', ' there,', ' world.']);
+  assert.ok(d.at(-1).at - d[0].at >= 2 * GAP - 40, `spread ${d.at(-1).at - d[0].at} ms: token by token, not buffered`);
+  const done = ev.at(-1).response;
+  assert.equal(done.status, 'completed');
+  assert.equal(done.output[0].content[0].text, 'Hello there, world.');
+  assert.deepEqual([done.usage.input_tokens, done.usage.output_tokens], [12, 5]);
+  const row = lastRow();
+  assert.equal(done.usage.cost, row.actual_usd);
+  assert.equal(done[SLUG].cost_usd, row.actual_usd, 'the brand key carries the same block');
+  assert.deepEqual([row.endpoint, row.verified, row.saved_usd, row.gates], ['responses', 0, 0, '{"gate":"off"}']);
+  assert.match(row.route_reason, /gate off: raw token stream/);
+});
+
+test('/responses (no /v1) with the gate off: a streamed function call arrives as argument deltas, and the ledger keeps its tool trail', async () => {
+  const tools = [{ type: 'function', name: 'get_weather', parameters: { type: 'object', properties: { city: { type: 'string' } } } }];
+  const r = await post('/responses', { model: 'kif/gpt-oss-20b', stream: true, input: 'TOOL_CALL weather in Paris?', tools }, { [HP + 'gate']: 'off' });
+  assert.equal(r.status, 200);
+  const ev = await rEvents(r);
+  assert.deepEqual(ev.filter(e => e.event === 'response.function_call_arguments.delta').map(e => e.delta), ['{"city":', '"Paris"}']);
+  assert.equal(ev.find(e => e.event === 'response.function_call_arguments.done').arguments, '{"city":"Paris"}');
+  const out = ev.at(-1).response.output;
+  assert.deepEqual(out.map(o => [o.type, o.call_id, o.name, o.arguments]), [['function_call', 'call_1', 'get_weather', '{"city":"Paris"}']]);
+  assert.deepEqual(seen.at(-1).tools.map(t => t.function.name), ['get_weather'], 'the tool reached the model in chat shape');
+  assert.deepEqual(JSON.parse(lastRow().tool_trail), { offered: ['get_weather'], called: [{ id: 'call_1', name: 'get_weather' }], results: [] });
+});
+
+test('chat completions with the gate off: a streamed tool call is in the ledger\'s tool trail too', async () => {
+  const tools = [{ type: 'function', function: { name: 'get_weather', parameters: { type: 'object' } } }];
+  const ev = await events(await ask('TOOL_CALL weather?', { [HP + 'gate']: 'off' }, { tools }));
+  assert.equal(ev.at(-1).data, '[DONE]');
+  assert.deepEqual(JSON.parse(lastRow().tool_trail).called, [{ id: 'call_1', name: 'get_weather' }]);
+});
+
+test('Auto with the gate off is allowed, and says so unmissably: a warning header, a warning in the last chunk, verified 0 in the ledger', async () => {
+  const r = await post('/v1/chat/completions', { model: 'kif/auto', stream: true, messages: [{ role: 'user', content: 'Say hello' }] }, { [HP + 'gate']: 'off' });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get(HP + 'warning'), /^Auto routing with the gate off: .* was picked by the router, but no quality gate checked its answer/);
+  const tail = (await events(r)).at(-2).data;
+  assert.equal(tail[SLUG].warning, r.headers.get(HP + 'warning'));
+  const row = lastRow();
+  assert.deepEqual([row.verified, row.saved_usd], [0, 0]);
+  assert.match(row.route_reason, /gate off: raw token stream/);
+  const rr = await post('/v1/responses', { model: 'kif/auto', stream: true, input: 'Say hello' }, { [HP + 'gate']: 'off' });
+  assert.match(rr.headers.get(HP + 'warning'), /^Auto routing with the gate off/);
+  assert.match((await rEvents(rr)).at(-1).response[SLUG].warning, /^Auto routing with the gate off/);
+});
+
+test('the chat page and its module send and read only the brand\'s own header names, never the old ones', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const f of ['public/chat.html', 'public/assets/chat-send.js']) {
+    const src = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /x-kif-|\.kif\b|\?\.kif\b/, f);
+  }
+  const page = await (await fetch(base + '/chat')).text();
+  assert.match(page, new RegExp(`useSlug\\('${SLUG}'\\)`));
+  assert.match(page, new RegExp(`'${HP}cost-by-tag'`));
+});
+
+test('/v1/responses with the gate off keeps the person budget: a hold the cap cannot cover stops it before any upstream call', async () => {
+  const pid = personId('st', 'tight');
+  db.prepare('insert into people (id, team, person, monthly_cap_usd, created) values (?,?,?,?,?)').run(pid, 'st', 'tight', 1e-9, Date.now());
+  db.prepare('insert into keys (hash,team,created,person_id) values (?,?,?,?)').run(sha('kif_tight_resp'), 'st', Date.now(), pid);
+  const n = seen.length;
+  const r = await post('/v1/responses', { model: 'kif/gpt-oss-20b', stream: true, input: 'Say hello', max_output_tokens: 50 }, { [HP + 'gate']: 'off' }, 'kif_tight_resp');
+  assert.equal(r.status, 429);
+  assert.equal((await r.json()).error.code, 'quota_exceeded');
+  assert.equal(seen.length, n, 'no upstream call');
+  assert.equal(db.prepare('select count(*) n from reservations').get().n, 0);
 });

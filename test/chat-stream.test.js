@@ -50,7 +50,9 @@ const sha = k => crypto.createHash('sha256').update(k).digest('hex');
 db.prepare('insert into keys (hash,team,created) values (?,?,?)').run(sha('kif_chat_stream'), 'st', Date.now());
 const lastRow = () => db.prepare('select * from requests order by id desc limit 1').get();
 
-const { request, readReply } = await import('../public/assets/chat-send.js');
+const { request, readReply, useSlug } = await import('../public/assets/chat-send.js');
+const { SLUG, HEADER_PREFIX } = await import('../src/brand.js');
+useSlug(SLUG); // the page passes its slug the same way
 const PINNED = 'kif/gpt-oss-20b', AUTO = 'kif/auto';
 const send = async (opts, key = 'kif_chat_stream') => {
   const q = request({ key, messages: [{ role: 'user', content: opts.text ?? 'hello' }], chatId: opts.chatId ?? 'chat-t', ...opts });
@@ -61,7 +63,7 @@ const sum = tag => db.prepare(`select count(*) n, sum(actual_usd) usd from reque
 test('pinned model, stream on: the page reads the model\'s own deltas as they arrive, with the reply cost and the chat total', async () => {
   const { q, r } = await send({ model: PINNED, stream: true, chatId: 'chat-raw' });
   assert.equal(q.raw, true);
-  assert.equal(q.init.headers['x-kif-gate'], 'off');
+  assert.equal(q.init.headers[HEADER_PREFIX + 'gate'], 'off');
   assert.equal(JSON.parse(q.init.body).stream, true);
   const at = [];
   const rep = await readReply(r, d => at.push([Date.now(), d]));
@@ -84,7 +86,7 @@ test('Auto stays buffered even with stream on: the gate runs, and the reply says
   const n = seen.length;
   const { q, r } = await send({ model: AUTO, stream: true, chatId: 'chat-auto' });
   assert.equal(q.raw, false);
-  assert.equal(q.init.headers['x-kif-gate'], undefined);
+  assert.equal(q.init.headers[HEADER_PREFIX + 'gate'], undefined);
   assert.equal(JSON.parse(q.init.body).stream, undefined);
   const rep = await readReply(r);
   assert.equal(rep.mode, 'buffered');

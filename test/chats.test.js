@@ -2,7 +2,8 @@
 import { base, bodies, close, addKey, KEY, db } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const { request, readReply, saveChat, listChats, openChat } = await import('../public/assets/chat-send.js');
+const { request, readReply, saveChat, listChats, openChat, useSlug } = await import('../public/assets/chat-send.js');
+useSlug((await import('../src/brand.js')).SLUG); // the page passes its slug the same way
 const { teamId } = await import('../src/ledger.js');
 test.after(close);
 

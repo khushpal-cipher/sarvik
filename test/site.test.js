@@ -1,0 +1,91 @@
+// The website: every page renders with the name from brand.js, no external request, and only measured figures.
+import { base, close } from './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { NAME } from '../src/brand.js';
+import { benchFacts, renderPage, group } from '../src/site.js';
+
+test.after(close);
+const PAGES = ['/', '/models', '/setup', '/benchmark', '/dashboard', '/chat'];
+const get = async p => { const r = await fetch(base + p); return { r, html: await r.text() }; };
+
+test('every page: 200, the name in title and H1, one H1, nothing left unfilled, no external request', async () => {
+  for (const p of PAGES) {
+    const { r, html } = await get(p);
+    assert.equal(r.status, 200, p);
+    assert.match(r.headers.get('content-type'), /text\/html/);
+    assert.ok(/<title>([^<]*)<\/title>/.exec(html)[1].includes(NAME), `${p}: title carries the name`);
+    assert.equal(html.match(/<h1[\s>]/g).length, 1, `${p}: one H1`);
+    assert.ok(/<h1[^>]*>([^<]*)/.exec(html)[1].includes(NAME), `${p}: H1 carries the name`);
+    assert.doesNotMatch(html, /\{\{[\w.]+\}\}|\{\{HEADER\}\}/, `${p}: no placeholder left`);
+    assert.doesNotMatch(html, /(src|href)=["']?(https?:)?\/\//, `${p}: no external script, style, font or image`);
+  }
+});
+
+test('site pages: title under 60 characters, description 150 to 160', async () => {
+  for (const p of ['/', '/models', '/setup', '/benchmark']) {
+    const { html } = await get(p);
+    assert.ok(/<title>([^<]*)</.exec(html)[1].length <= 60, `${p}: title length`);
+    const d = /name="description" content="([^"]*)"/.exec(html)[1].length;
+    assert.ok(d >= 150 && d <= 160, `${p}: description is ${d} characters`);
+  }
+});
+
+test('the homepage shows only figures measured in BENCH.md, and labels the example', async () => {
+  const { html } = await get('/');
+  const b = benchFacts();
+  assert.ok(b, 'BENCH.md has a fast-mode section');
+  for (const k of ['requests', 'failed', 'cache', 'savings', 'actual', 'list', 'per_ticket', 'per_pr'])
+    assert.ok(html.includes(`>${b.rows.overall[k]}<`), `overall ${k} = ${b.rows.overall[k]} is on the page`);
+  assert.ok(html.includes(`>${b.rows.support_answer.cache}<`));
+  assert.ok(html.includes(`>${b.rows.dev_review.escalation}<`));
+  assert.doesNotMatch(html, /not measured/);
+  // every number on the page outside the example block, the code samples and the measured set is a red flag
+  const allowed = new Set(Object.values(b.rows).flatMap(r => Object.values(r)).concat([b.date]));
+  const visible = html.replace(/<script[\s\S]*?<\/script>|<head>[\s\S]*?<\/head>|<pre>[\s\S]*?<\/pre>|<[^>]+>/g, ' ').replaceAll(b.date, ' ');
+  // allowed besides the measured set: Node 24 (the requirement), tier numbers, and the cache's seven-day TTL in words
+  const stray = [...visible.matchAll(/\$?\d[\d,.]*%?/g)].map(m => m[0].replace(/[.,]$/, '')).filter(n => !allowed.has(n) && n !== '24');
+  assert.deepEqual(stray.filter(n => !/^\d$/.test(n)), [], 'no number that was not measured');
+  assert.match(html, /example/i);
+  assert.match(html, /\(example\)/);
+  const fetched = [...html.matchAll(/fetch\(['"]([^'"]+)/g)].map(m => m[1]);
+  assert.deepEqual(fetched, ['/api/config']);
+});
+
+test('assets: the stylesheet and fonts are served locally; nothing outside public/assets', async () => {
+  const css = await fetch(base + '/assets/site.css');
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get('content-type'), /text\/css/);
+  const font = await fetch(base + '/assets/fonts/poppins-latin-600-normal.woff2');
+  assert.equal(font.headers.get('content-type'), 'font/woff2');
+  assert.match(font.headers.get('cache-control'), /immutable/);
+  for (const p of ['/assets/../src/server.js', '/assets/%2e%2e/models.json', '/assets/fonts/none.woff2', '/assets/x.js'])
+    assert.equal((await fetch(base + p)).status, 404, p);
+});
+
+test('the hero states counts, date and the list-price basis next to the saving; no claim that every answer is cheaper', async () => {
+  const { html } = await get('/');
+  const b = benchFacts().rows.overall;
+  assert.doesNotMatch(html, /every AI answer cheaper/);
+  const receipt = /<article class="receipt"[\s\S]*?<\/article>/.exec(html)[0];
+  assert.match(receipt, /estimated at list prices/);
+  assert.ok(receipt.includes(`${b.answered} answered, ${b.failed} failed`));
+  assert.match(receipt, /a first measurement, not a final one/);
+});
+
+test('no fast section in BENCH.md: the hero says so plainly instead of showing "not measured" figures', () => {
+  const html = renderPage('home.html', '');
+  const receipt = /<article class="receipt"[\s\S]*?<\/article>/.exec(html)[0];
+  assert.match(receipt, /No benchmark run yet/);
+  assert.doesNotMatch(receipt, /not measured/);
+  assert.equal(html.match(/<article class="receipt"/g).length, 1);
+});
+
+test('counts and dollar amounts get thousands separators; dates, decimals and percentages do not', () => {
+  assert.equal(group('485982'), '485,982');
+  assert.equal(group('$12483.2917'), '$12,483.2917');
+  assert.equal(group('$0.1319'), '$0.1319');
+  assert.equal(group('2026-12-15'), '2026-12-15');
+  assert.equal(group('78.7%'), '78.7%');
+  assert.equal(group('300'), '300');
+});

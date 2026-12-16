@@ -1,0 +1,85 @@
+import { db } from './db.js';
+import { costByTag } from './status.js';
+import { createHash } from 'node:crypto';
+// The ledger never holds a customer name: the team is stored as a short hash, like the key id.
+export const personId = (team, person) => 'p_' + createHash('sha256').update(team + '\0' + person).digest('hex').slice(0, 12);
+export const teamId = team => team == null ? null : 't_' + createHash('sha256').update(String(team)).digest('hex').slice(0, 12);
+
+// Tokens times published price (USD per 1M), nothing modelled. Rounded to 8 decimals where it is summed.
+export const cost = (price, tin, tout) => tin * price.in / 1e6 + tout * price.out / 1e6;
+export const r8 = x => Math.round(x * 1e8) / 1e8;
+
+// attempts: every model call made for this request (classifier, failed tries, judge), each {price, tin, tout}.
+// final: tokens of the answer actually returned. Baseline prices the final answer only.
+export function settle({ attempts, final, baseline, factor = 1, verified, cacheHit }) {
+  const actual = cacheHit ? 0 : r8(attempts.reduce((s, a) => s + cost(a.price, a.tin, a.tout), 0));
+  const base = r8(cost(baseline, final.tin * factor, final.tout * factor));
+  return { actual, baseline: base, saved: verified ? r8(base - actual) : 0, verified: !!verified };
+}
+
+export function record(r) {
+  db.prepare(`insert into requests (ts,team,key_id,tags,requested_model,baseline_model,tier_path,served_model,gates,
+    tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,verified,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression)
+    values (:ts,:team,:key_id,:tags,:requested_model,:baseline_model,:tier_path,:served_model,:gates,
+    :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:verified,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression)`)
+    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, ...r });
+}
+
+const SAVED = 'sum(case when verified then baseline_usd-actual_usd else 0 end)';
+
+// Saving counts verified rows only (gate passed or cache hit); unverified spend is reported, never hidden.
+// Calendar month in UTC, the window every monthly limit uses.
+export const monthStart = (now = new Date()) => Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+export const personSpent = (id, since = monthStart()) =>
+  db.prepare('select coalesce(sum(actual_usd),0) s, count(*) n from requests where person_id=? and ts>=?').get(id, since);
+
+// Check and hold in one statement under the write lock (BEGIN IMMEDIATE), so two requests, even from two
+// processes on one ledger, can never both take the same remaining budget. Holds older than ttl belong to a
+// request that died before settling; they stop counting and are cleared.
+export function reserve(pid, cap, amount, ttl, now = Date.now()) {
+  db.exec('begin immediate');
+  try {
+    db.prepare('delete from reservations where created < ?').run(now - ttl);
+    const p = { pid, amt: amount, now, start: monthStart(new Date(now)), cap };
+    const used = `(select coalesce(sum(actual_usd),0) from requests where person_id=:pid and ts>=:start)
+      + (select coalesce(sum(amount_usd),0) from reservations where person_id=:pid)`;
+    const r = db.prepare(`insert into reservations (person_id, amount_usd, created) select :pid, :amt, :now where ${used} + :amt <= :cap`).run(p);
+    const out = r.changes ? { id: Number(r.lastInsertRowid) }
+      : { left: Math.max(0, cap - db.prepare(`select ${used} u`).get({ pid, start: p.start }).u) };
+    db.exec('commit');
+    return out;
+  } catch (e) { db.exec('rollback'); throw e; }
+}
+// Settling is the ledger row the pipeline already wrote; this drops the hold that stood in for it.
+export const release = id => db.prepare('delete from reservations where id=?').run(id);
+
+export function stats() {
+  const t = db.prepare(`select count(*) n, sum(actual_usd) actual, sum(baseline_usd) baseline, ${SAVED} saved,
+    sum(case when verified then baseline_usd else 0 end) vbase, sum(cache_hit) hits,
+    sum(case when escalations>0 then 1 else 0 end) esc, sum(case when cache_hit=0 then 1 else 0 end) live,
+    sum(case when verified=0 then actual_usd else 0 end) unverified_cost,
+    avg(case when cache_hit=0 then latency_ms-upstream_ms end) overhead,
+    sum(case when verified and cache_hit=0 then baseline_usd-actual_usd else 0 end) by_routing,
+    sum(case when cache_hit=1 then baseline_usd-actual_usd else 0 end) by_cache,
+    sum(json_extract(compression,'$.net_usd')) comp_net, count(compression) comp_n,
+    sum(case when json_extract(compression,'$.outcome')='loss' then 1 else 0 end) comp_loss from requests`).get();
+  const pct = (a, b) => b ? +(100 * a / b).toFixed(1) : 0;
+  const group = `count(*) n, sum(actual_usd) actual, ${SAVED} saved`;
+  return {
+    totals: { requests: t.n, actual_usd: t.actual ?? 0, baseline_usd: t.baseline ?? 0, saved_usd: t.saved ?? 0,
+      avg_overhead_ms: Math.round(t.overhead ?? 0), unverified_cost_usd: t.unverified_cost ?? 0,
+      saving_pct: pct(t.saved, t.vbase), cache_hit_pct: pct(t.hits, t.n), escalation_pct: pct(t.esc, t.live) },
+    // Three levers. Routing and cache make up saved_usd; compression is separate (its tokens never reach the routing
+    // baseline, which is priced on the tokens actually sent), so the three never count the same dollar twice.
+    levers: { routing_usd: t.by_routing ?? 0, cache_usd: t.by_cache ?? 0,
+      compression: { requests: t.comp_n, losses: t.comp_loss ?? 0, net_usd_est: r8(t.comp_net ?? 0) } },
+    compressed: db.prepare(`select id, ts, served_model, compression from requests where compression is not null order by id desc limit 20`).all(),
+    by_model: db.prepare(`select served_model model, ${group} from requests group by served_model order by saved desc`).all(),
+    by_tag: costByTag(db),
+    people: db.prepare(`select p.team, p.person, p.monthly_cap_usd, count(r.id) requests, coalesce(sum(r.actual_usd),0) spent_usd
+      from people p left join requests r on r.person_id = p.id and r.ts >= ? group by p.id order by p.team, p.person`).all(monthStart()),
+    recent: db.prepare(`select id,ts,correlation_id,team,tags,sources,endpoint,tool_trail,served_model,route_reason,tier_path,actual_usd,baseline_usd,
+      case when verified then baseline_usd-actual_usd else 0 end saved_usd,cache_hit,gate_failed,escalations,latency_ms,upstream_ms
+      from requests order by id desc limit 50`).all(),
+  };
+}

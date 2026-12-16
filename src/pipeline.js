@@ -1,0 +1,342 @@
+import { randomUUID } from 'node:crypto';
+import { available, config, callModel, streamModel, upstreamTimeoutMs, offline } from './upstream.js';
+import { features, score, askTier, textOf, LOW, HIGH } from './router.js';
+import { runGate, judge } from './gates.js';
+import { cacheable, cacheKey, lastUser, lookup, store } from './semcache.js';
+import { compressMessages } from './compress.js';
+import { POLICY, decide, ladder } from './taskpolicy.js';
+import { settle, record, cost, r8, teamId } from './ledger.js';
+import { costByTag } from './status.js';
+import { db } from './db.js';
+import { NAME } from './brand.js';
+
+// The error contract: every error is {error:{message, type, code}} with one of these codes.
+const TYPE = { rate_limited: 'rate_limit_error', upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error',
+  no_provider: 'api_error', model_not_found: 'api_error', gate_failed: 'invalid_request_error', authentication_error: 'authentication_error',
+  key_expired: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'invalid_request_error', upstream_timeout: 'api_error' };
+export const errBody = (message, code, extra = {}) => ({ error: { message, type: TYPE[code], code, ...extra } });
+const err = (status, message, code, { headers = {}, kif, ...extra } = {}) =>
+  ({ status, body: errBody(message, code, extra), headers, kif });
+
+const usage = r => ({ tin: r.usage?.prompt_tokens ?? 0, tout: r.usage?.completion_tokens ?? 0 });
+const att = (m, r) => ({ model: m.id, price: m.price, ...usage(r) });
+const KEYLESS_402 = ' (keyless tier: one reply per 45 s per IP; wait and retry, or set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL)';
+// Upstream failures that move to the next rung; any other 4xx (incl. 402) is the client's problem.
+// 404 = this provider no longer serves the model: a provider failure, not the client's, so it falls through too.
+// json_validate_failed: the provider checked JSON mode itself and the model's output was not valid JSON. That is
+// the model failing the JSON gate at the provider, so it climbs like a failed gate, not a client error.
+const fallbackWhy = e => e.code === 'json_validate_failed' ? 'invalid_output' : e.status === 429 ? 'rate_limited' : e.status === 404 ? 'model_unavailable' : e.status >= 500 ? 'upstream_5xx'
+  : e.name === 'TimeoutError' ? 'timeout' : e.status ? null : 'network';
+// Thinking levels: OpenAI and Anthropic names, mapped to the nearest level the upstreams take.
+// The most one upstream call can cost at a model's price, for budget holds: tokens in are at most the UTF-8 bytes
+// sent plus chat-template overhead (extraIn: the classifier's or judge's own prompt); tokens out at most max_tokens.
+export function callMax(price, body, extraIn = 0, out = body.max_completion_tokens ?? body.max_tokens) {
+  if (!(out >= 0)) throw new Error('a budget hold needs max_tokens');
+  const tin = Buffer.byteLength(JSON.stringify(body)) + 8 * (body.messages?.length ?? 0) + 64 + extraIn;
+  return Math.ceil(cost(price, tin, out) * 1e8) / 1e8;
+}
+// Before each billed call, hold its worst case against the person's budget (ctx.hold, set only when they have one).
+// Returns null when held, or the reason it does not fit. The call is never made without a hold.
+const images = body => body.messages.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url').length : 0), 0);
+// images are priced at the model's declared most tokens per image, on top of the bytes sent
+const hold = (ctx, m, body, extraIn = 0, out) => ctx.hold?.(callMax(m.price, body, extraIn + images(body) * (m.image_tokens_max ?? 0), out), m) ?? null;
+// A hold outlives the slowest possible request: every call, 3 tries each, at the upstream timeout.
+export const holdTtlMs = () => (POLICY.max_rungs + 2) * 3 * upstreamTimeoutMs() + 60_000;
+export const BUDGET_MAX_TOKENS = 4096;
+
+// Tool trail for the ledger: tools offered, calls the model asked for in this answer, and the results the client sent
+// back in this request (only the trailing tool messages: earlier ones were ledgered on the turn they arrived).
+function toolTrail(body, resp) {
+  const names = new Map(body.messages.flatMap(m => (m.tool_calls ?? []).map(t => [t.id, t.function?.name])));
+  const results = [];
+  for (let i = body.messages.length - 1; i >= 0 && body.messages[i].role === 'tool'; i--)
+    results.unshift({ id: body.messages[i].tool_call_id, name: names.get(body.messages[i].tool_call_id) ?? null });
+  const offered = (body.tools ?? []).map(t => t.function?.name);
+  const called = (resp?.choices?.[0]?.message?.tool_calls ?? []).map(t => ({ id: t.id, name: t.function?.name }));
+  return offered.length || results.length ? JSON.stringify({ offered, called, results }) : null;
+}
+
+export const EFFORT = { minimal: 'low', low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' };
+
+// Canonical entry point (OpenAI chat body in, chat.completion out). The Anthropic endpoint reuses it.
+// ctx: {team, keyId, tags, dataVersion, rand, task, modelHeader, compress, correlationId, gateStrict, baseline}
+// Returns {status, body, headers, kif}; body carries kif and usage.cost on success.
+// Single flight: concurrent identical cacheable requests (same cache key and question) wait for the first one's answer,
+// then read it from the cache. One upstream call, one priced row, the rest are cache hits: nobody is billed twice.
+// shortcut: in-process only; several gateway instances behind a balancer each make their own first call.
+const inflight = new Map();
+export async function handleChat(body, ctx = {}) {
+  const sf = {};
+  try { return await chat(body, ctx, sf); } finally { sf.release?.(); }
+}
+
+async function chat(body, ctx, sf) {
+  const t0 = Date.now(), timer = { ms: 0 }, cfg = config(), rand = ctx.rand ?? Math.random;
+  const cid = ctx.correlationId ?? randomUUID();
+  const requested = body?.model ?? 'kif/auto';
+  const kif = { gateway: NAME, requested_model: requested, correlation_id: cid, ...(ctx.sources?.length && { sources: ctx.sources }),
+    ...(ctx.withdrawn?.length && { withdrawn: ctx.withdrawn }) };
+  const fail = (status, message, code, extra) => err(status, message, code, { kif, ...extra });
+  if (!Array.isArray(body?.messages) || !body.messages.length) return fail(400, '"messages" must be a non-empty array', 'invalid_request', { param: 'messages' });
+  const effort = body.reasoning_effort == null ? undefined : EFFORT[body.reasoning_effort];
+  if (body.reasoning_effort != null && !effort) return fail(400, `reasoning_effort must be one of ${Object.keys(EFFORT).join(', ')}`, 'invalid_request', { param: 'reasoning_effort' });
+  // an image goes only to a model that can see it (vision in models.json): never silently sent to a text-only model
+  const live = available(), models = images(body) ? live.filter(m => m.vision) : live;
+  if (live.length && !models.length) return fail(400, 'this request has an image and no vision-capable model is live: mark one "vision": true in models.json and make it reachable (for example gemma3:4b pulled in a local Ollama)', 'invalid_request');
+  if (!models.length && offline()) return fail(503, 'offline mode (KIF_OFFLINE=1) allows only a local provider, and none is running: start Ollama with a model pulled, or set OLLAMA_URL', 'no_provider');
+  if (!models.length) return fail(503, 'no upstream provider configured (set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL, or leave the keyless tier on)', 'no_provider');
+  const byTier = [...models].sort((a, b) => a.tier - b.tier); // stable: models.json order wins within a tier
+
+  const baseId = [ctx.baseline, requested].find(b => cfg.baselines[b]) ?? cfg.default_baseline;
+  const baseline = cfg.baselines[baseId];
+  const f = features(body);
+  const task = ctx.task ?? (requested.startsWith('kif/task:') ? requested.slice(9) : f.type);
+  const tags = { task, ...ctx.tags };
+  const mbody = { ...body, reasoning_effort: effort };
+  if (effort) kif.reasoning_effort = effort;
+  const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type });
+  kif.routing_mode = d.pick === 'auto' ? 'auto' : 'pinned';
+  kif.baseline_model_id = baseId;
+
+  const attempts = [];
+  const finish = (r, resp) => {
+    const atts = attempts.map(a => ({ model: a.model, tokens_in: a.tin, tokens_out: a.tout, usd: r8(cost(a.price, a.tin, a.tout)) }));
+    record({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
+      baseline_model: baseId, features: JSON.stringify(f), latency_ms: Date.now() - t0, upstream_ms: timer.ms,
+      correlation_id: cid, attempts: JSON.stringify(atts), sources: ctx.sources?.length ? JSON.stringify(ctx.sources) : null,
+      endpoint: ctx.door ?? null, tool_trail: toolTrail(body, resp), ...r });
+    const mine = Object.entries(tags).filter(([k]) => ['pr', 'ticket', 'feature', 'task'].includes(k)).map(([k, v]) => `${k}=${v}`);
+    kif.cost_by_tag = Object.fromEntries(costByTag(db, { team: teamId(ctx.team), tags: mine })
+      .map(({ tag, ...x }) => [tag, x]));
+  };
+  // cost is on every path: the success body, the error headers, and the ledger row
+  const priced = (status, args) => {
+    const e = fail(status, ...args);
+    e.headers['x-kif-cost-usd'] = (kif.cost_usd ?? 0).toFixed(8);
+    return e;
+  };
+
+  // 0. compress by selection (passages kept byte-identical or dropped, never rewritten), only when asked for, never on
+  // agent or tool calls, and never when freshness is unproven. The cache below still fingerprints the original messages.
+  let comp = null;
+  if (ctx.compress || process.env.KIF_COMPRESS === '1') {
+    const skip = body.tools?.length || body.messages.some(m => m.role === 'tool' || m.tool_calls) ? 'agent or tool call'
+      : !ctx.dataVersion ? 'freshness not proven (no x-kif-data-version)' : null;
+    if (skip) f.compress = { skipped: skip };
+    else {
+      const c = compressMessages({ messages: body.messages, task: textOf(body.messages.findLast(m => m.role === 'user')?.content) });
+      mbody.messages = c.messages;
+      f.compress = c.stats; // chars/4 estimates
+      if (c.stats.after_tokens < c.stats.before_tokens) comp = { dropped: c.stats.before_tokens - c.stats.after_tokens };
+    }
+  }
+
+  // 1. cache: answers without a model call
+  // offline: no cache read or write, so no prompt or answer is stored
+  const ck = !ctx.sink && !offline() && cacheable(body, ctx) ? cacheKey(body, ctx.dataVersion, ctx.team ?? null) : null;
+  let hit = ck && await lookup(ck, lastUser(body));
+  for (const k = ck && ck + '\0' + lastUser(body); ck && !hit;) {
+    const leader = inflight.get(k);
+    if (!leader) { // this request goes to the model; followers wait on it, whatever its outcome
+      let done; inflight.set(k, new Promise(r => { done = r; }));
+      sf.release = () => { inflight.delete(k); done(); };
+      break;
+    }
+    await leader;
+    hit = await lookup(ck, lastUser(body)); // the leader's answer, if it passed its gate; else try to lead
+  }
+  if (hit) {
+    const s = settle({ attempts: [], final: usage(hit.response), baseline, verified: true, cacheHit: true });
+    Object.assign(kif, { served_by: { model: hit.response.model, lane: 'cache' }, fallback: { used: false },
+      rule: `cache hit (${hit.kind}${hit.kind === 'semantic' ? ' ' + hit.score : ''})`,
+      cache: { hit: true, kind: hit.kind, score: hit.score ?? 1 }, gate: { passed: true, escalations: 0 },
+      cost_usd: 0, baseline_usd: s.baseline, saved_usd: s.saved });
+    finish({ tier_path: '[]', served_model: hit.response.model, gates: '{}', tokens_in: 0, tokens_out: 0,
+      actual_usd: 0, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 1, verified: 1, escalations: 0, gate_failed: 0,
+      route_reason: kif.rule });
+    return { status: 200, kif, headers: {}, body: { ...hit.response, id: 'chatcmpl-kif-' + Date.now(),
+      usage: { ...hit.response.usage, cost: 0 }, kif } };
+  }
+  kif.cache = { hit: false };
+
+  // 2. first rung: override > task policy > router
+  const tiers = [...new Set(byTier.map(m => m.tier))];
+  const fallback = { used: false };
+  let reason = d.rule, first;
+  if (d.pick !== 'auto') {
+    first = models.find(m => m.id === d.pick);
+    if (!first && images(body) && live.some(m => m.id === d.pick)) return fail(400, `kif/${d.pick} cannot take images; pick a vision model or kif/auto`, 'invalid_request', { param: 'model' });
+    if (!first) {
+      const known = cfg.models.find(m => m.id === d.pick);
+      if (!known && d.rule.startsWith('override')) return fail(400, `unknown model "kif/${d.pick}"`, 'invalid_request', { param: 'model' });
+      first = byTier.find(m => m.tier >= (known?.tier ?? 0)) ?? byTier.at(-1);
+      reason += `; ${d.pick} has no configured provider, starting at ${first.id}`;
+      Object.assign(fallback, { used: true, from: d.pick, reason: 'no_provider' });
+    }
+  } else {
+    // floor: KIF_MIN_TIER (the minimum-tier setting) and reasoning_effort high
+    const floor = Math.max(Number(process.env.KIF_MIN_TIER) || 0, effort === 'high' ? 1 : 0);
+    const sc = score(f);
+    let want;
+    if (sc < LOW) { want = tiers[0]; reason += `; score ${sc} < ${LOW}`; }
+    else if (sc > HIGH) { want = 2; reason += `; score ${sc} > ${HIGH}`; }
+    else if (tiers.length === 1) { want = tiers[0]; reason += `; score ${sc} ambiguous, one tier available, classifier skipped`; }
+    else {
+      const m0 = byTier[0], no = hold(ctx, m0, body, 128, 3);
+      if (no) { want = tiers[0]; reason += `; score ${sc} ambiguous, classifier skipped (budget), cheapest tier`; }
+      else try {
+        const a = await askTier(body, m0, timer);
+        attempts.push(att(m0, a.resp));
+        want = a.tier; reason += `; score ${sc} ambiguous, classifier said ${a.word}`;
+      } catch (e) { want = 1; reason += `; score ${sc} ambiguous, classifier failed (${e.message}), default tier 1`; }
+    }
+    if (floor > want) { want = floor; reason += `; floor tier ${floor}`; }
+    first = byTier.find(m => m.tier >= want) ?? byTier.at(-1); // snap to a tier we actually have
+  }
+  const rungs = POLICY.on_failure === 'next_tier' ? ladder(byTier, first, POLICY.max_rungs) : [first];
+  if (ctx.sink) return rawStream(first);
+
+  // Gate off (x-kif-gate: off with stream: true): the routed model's own deltas go to the client as they arrive.
+  // No gate, so no escalation, no cache read or write, and no saving claimed (verified 0, saved 0). The model's worst
+  // case is held first, like any call; if the provider sends no usage, the row is charged that worst case (or a
+  // chars/4 estimate when no max_tokens bounds it), so a person's cap stays a hard limit.
+  async function rawStream(m) {
+    const rule = reason + '; gate off: raw token stream, no gate, no escalation, no cache';
+    Object.assign(kif, { fallback, rule, gate: { passed: null, off: true },
+      stream: "raw: the model's own deltas, passed through as they arrive; no quality gate ran" });
+    const prior = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual; // classifier, if it ran
+    const stop = hold(ctx, m, mbody);
+    if (stop) {
+      kif.cost_usd = prior;
+      if (attempts.length) finish({ tier_path: '[]', served_model: null, gates: '{}', tokens_in: 0, tokens_out: 0, actual_usd: prior,
+        baseline_usd: 0, saved_usd: 0, cache_hit: 0, verified: 0, escalations: 0, gate_failed: 0, route_reason: rule + '; budget' });
+      return priced(429, [stop, 'quota_exceeded']);
+    }
+    let opened = false, got = null, e = null;
+    try {
+      got = await streamModel(m, mbody, timer, lane => { opened = true; kif.served_by = { model: m.id, ...lane }; ctx.sink.open(kif); },
+        c => ctx.sink.write({ ...c, model: m.id }));
+    } catch (x) { e = x; }
+    const u = got?.usage, tin = u?.prompt_tokens ?? 0, tout = u?.completion_tokens ?? 0;
+    let usd = 0, note = '';
+    if (u) usd = r8(cost(m.price, tin, tout));
+    else if (opened) { // the provider may have billed what it sent; charge the most it could have been
+      try { usd = callMax(m.price, mbody, images(mbody) * (m.image_tokens_max ?? 0)); note = '; provider sent no usage: charged the held maximum'; }
+      catch { usd = r8(cost(m.price, Math.ceil(JSON.stringify(mbody.messages).length / 4), Math.ceil((got?.chars ?? 0) / 4))); note = '; provider sent no usage: charged a chars/4 estimate'; }
+    }
+    const total = r8(prior + usd), base = r8(cost(baseline, tin, tout));
+    attempts.push({ model: m.id, price: m.price, tin, tout });
+    Object.assign(kif, { cost_usd: total, baseline_usd: base, saved_usd: 0 });
+    finish({ tier_path: JSON.stringify([{ tier: m.tier, model: m.id, ok: !e, reason: e ? 'upstream: ' + e.message : 'gate off' }]),
+      served_model: opened ? m.id : null, gates: JSON.stringify({ gate: 'off' }),
+      tokens_in: attempts.reduce((n, a) => n + a.tin, 0), tokens_out: attempts.reduce((n, a) => n + a.tout, 0),
+      actual_usd: total, baseline_usd: base, saved_usd: 0, cache_hit: 0, verified: 0, escalations: 0, gate_failed: 0,
+      route_reason: rule + note + (e ? `; stopped: ${e.message}` : '') });
+    if (e && !opened) {
+      const msg = 'upstream: ' + e.message, extra = e.retryAfter ? { headers: { 'retry-after': e.retryAfter } } : {};
+      if (e.status === 429) return priced(429, [msg, 'rate_limited', extra]);
+      if (e.name === 'TimeoutError') return priced(504, [`upstream sent nothing within ${upstreamTimeoutMs() / 1000} s`, 'upstream_timeout']);
+      if (e.status >= 400 && e.status < 500) return priced(400, [msg, 'invalid_request']);
+      return priced(502, ['upstream failed before streaming: ' + msg, 'upstream_unavailable']);
+    }
+    if (e) ctx.sink.fail(`upstream stopped mid-stream: ${e.message}`, kif);
+    else ctx.sink.close({ id: got.id, object: 'chat.completion.chunk', created: got.created, model: m.id, choices: [],
+      usage: { prompt_tokens: tin, completion_tokens: tout, total_tokens: tin + tout, cost: total }, kif });
+    return { status: 200, streamed: true, kif, headers: {} };
+  }
+
+  // 3. try, gate, climb: a failed gate or a 429/5xx/timeout moves to the next rung
+  const path = [], failures = [];
+  let final = null, stopErr = null, budgetStop = null;
+  const rungAtts = []; // the answers the ladder paid for, in order (classifier and judge excluded)
+  for (const [i, m] of rungs.entries()) {
+    // each rung holds its own worst case before it runs: an escalation the budget cannot cover does not happen
+    budgetStop = hold(ctx, m, mbody);
+    if (budgetStop) { if (i) reason += `; escalation to ${m.id} stopped: ${budgetStop}`; break; }
+    let resp;
+    try { resp = await callModel(m, mbody, timer); }
+    catch (e) {
+      const why = fallbackWhy(e) ?? 'client_error';
+      path.push({ tier: m.tier, model: m.id, ok: false, reason: 'upstream: ' + e.message });
+      failures.push({ model: m.id, reason: why, ...(e.status && { status: e.status }) });
+      stopErr = e;
+      if (why === 'client_error') break;
+      if (rungs[i + 1]) {
+        reason += `; fallback:${why} ${m.id}->${rungs[i + 1].id}`;
+        if (!fallback.used) Object.assign(fallback, { used: true, from: m.id, reason: why });
+      }
+      continue;
+    }
+    attempts.push(att(m, resp)); rungAtts.push(att(m, resp));
+    const g = await runGate(body, resp, f);
+    path.push({ tier: m.tier, model: m.id, ok: g.ok, reason: g.reason });
+    if (!g.ok) failures.push({ model: m.id, reason: 'gate_failed', detail: g.reason });
+    final = { m, resp, g };
+    if (g.ok) break;
+  }
+  const escalations = Math.max(0, path.length - 1);
+  if (escalations) reason += `; escalated ${path.map(p => `${p.model} (${p.ok ? 'pass' : p.reason})`).join(' -> ')}`;
+  Object.assign(kif, { fallback, rule: reason });
+
+  if (!final && budgetStop && !path.length) {
+    kif.cost_usd = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual;
+    if (attempts.length) finish({ tier_path: '[]', served_model: null, gates: '{}', tokens_in: 0, tokens_out: 0, actual_usd: kif.cost_usd,
+      baseline_usd: 0, saved_usd: 0, cache_hit: 0, verified: 0, escalations: 0, gate_failed: 0, route_reason: reason + '; budget' });
+    return priced(429, [budgetStop, 'quota_exceeded']);
+  }
+  if (!final) {
+    reason = kif.rule = reason + '; all upstream calls failed';
+    kif.cost_usd = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual;
+    finish({ tier_path: JSON.stringify(path), served_model: null, gates: '{}', tokens_in: 0, tokens_out: 0,
+      actual_usd: kif.cost_usd, baseline_usd: 0, saved_usd: 0, cache_hit: 0, verified: 0, escalations, gate_failed: 0, route_reason: reason });
+    const st = stopErr?.status, ra = stopErr?.retryAfter, msg = path.at(-1).reason;
+    const extra = { failures, ...(ra && { headers: { 'retry-after': ra } }) };
+    if (stopErr?.code === 'json_validate_failed') return priced(422, [`no rung produced valid JSON: ${msg}`, 'gate_failed', extra]);
+    if (st === 429) return priced(429, [msg, 'rate_limited', extra]);
+    if (st === 402) return priced(402, [msg + KEYLESS_402, 'rate_limited', extra]);
+    // upstream 404 = the model id in models.json is wrong for this provider account: the gateway's config, never the client's request
+    if (stopErr?.name === 'TimeoutError') return priced(504, [`upstream did not answer within ${upstreamTimeoutMs() / 1000} s: ${msg}`, 'upstream_timeout', extra]);
+    if (st === 404) return priced(502, [`upstream has no model "${stopErr.upstreamModel ?? stopErr.model}" for this account (fix its id in models.json): ${msg}`, 'model_not_found', extra]);
+    if (st >= 400 && st < 500) return priced(400, [msg, 'invalid_request', extra]);
+    return priced(502, ['all upstream providers failed: ' + msg, 'upstream_unavailable', extra]);
+  }
+
+  // 4. sampled (KIF_JUDGE_RATE, default 10%) log-only judge for hard text (cost is counted, verdict never blocks; no self-grading)
+  const gates = { gate: final.g.ok ? 'pass' : final.g.reason };
+  const top = byTier.at(-1);
+  if (final.g.ok && f.type === 'text' && final.m.tier === top.tier && models.length > 1 && rand() < Number(process.env.KIF_JUDGE_RATE ?? 0.1)) {
+    if (hold(ctx, top, body, 16_256, 3)) gates.judge = 'skipped: budget';
+    else try {
+      const j = await judge(body, final.resp.choices[0].message.content, top, timer);
+      attempts.push(att(top, j.resp));
+      gates.judge = j.verdict;
+    } catch { gates.judge = 'error'; }
+  }
+
+  // 5. ledger: actual = every attempt at list price; baseline = the served answer's tokens at the baseline's price
+  const s = settle({ attempts, final: usage(final.resp), baseline, verified: final.g.ok });
+  const out = { ...final.resp, model: final.m.id };
+  // Compression, measured per request. After: the provider's own prompt token count. Dropped: chars/4 estimate of the
+  // passages left out, priced at every rung that ran. Net: that saving less any rung whose gate failed; a final gate
+  // failure makes the whole request cost a loss. Never added to saved_usd.
+  let compression = null;
+  if (comp) {
+    const savedEst = r8(rungAtts.reduce((n, a) => n + cost(a.price, comp.dropped, 0), 0));
+    const failedRungs = r8(rungAtts.slice(0, -1).reduce((n, a) => n + cost(a.price, a.tin, a.tout), 0));
+    const net = final.g.ok ? r8(savedEst - failedRungs) : -s.actual, after = usage(final.resp).tin;
+    kif.compression = { before_tokens_est: after + comp.dropped, after_tokens: after, dropped_tokens_est: comp.dropped,
+      saved_usd_est: savedEst, gate: final.g.ok ? 'pass' : 'fail', escalations, failed_rungs_usd: failedRungs, net_usd: net,
+      outcome: net > 0 ? 'saved' : 'loss' };
+    compression = JSON.stringify(kif.compression);
+  }
+  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion);
+  Object.assign(kif, { served_by: { model: final.m.id, ...final.resp.lane }, gate: { passed: final.g.ok, escalations,
+    ...(!final.g.ok && { reason: final.g.reason }) }, cost_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved,
+    ...(failures.length && { failures }) });
+  finish({ tier_path: JSON.stringify(path), served_model: final.m.id, gates: JSON.stringify(gates),
+    tokens_in: attempts.reduce((n, a) => n + a.tin, 0), tokens_out: attempts.reduce((n, a) => n + a.tout, 0),
+    actual_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 0, verified: +s.verified,
+    escalations, gate_failed: +!final.g.ok, route_reason: reason, compression }, final.resp);
+  if (!final.g.ok && ctx.gateStrict) return priced(422, [`no rung passed the quality gate: ${final.g.reason}`, 'gate_failed', { failures }]);
+  return { status: 200, kif, headers: {}, body: { ...out, usage: { ...out.usage, cost: s.actual }, kif } };
+}

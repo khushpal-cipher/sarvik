@@ -1,0 +1,4 @@
+{ "rows": [
+  { "id": 101, "title": "Refund policy", "body": "Example Outfitters refunds unused items within 30 days of delivery. Refunds go back to the original payment method.", "updated_at": "2026-12-15T09:00:00Z" },
+  { "id": 102, "title": "Shipping times", "body": "Standard shipping takes 3 to 5 working days. Express shipping takes 1 working day.", "updated_at": "2026-11-02T09:00:00Z" }
+] }

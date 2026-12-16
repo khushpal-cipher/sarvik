@@ -1,0 +1,6 @@
+{
+  "default": "kif/auto",
+  "tasks": { "code": "kif/qwen3-32b", "json": "kif/gpt-oss-20b", "agent_step": "kif/gpt-oss-120b", "text": "kif/auto" },
+  "on_failure": "next_tier",
+  "max_rungs": 3
+}

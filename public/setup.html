@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} setup: run it locally in three commands</title>
+<meta name="description" content="Start the gateway with Node and nothing to install, pick a provider, connect Claude Code or an MCP client, and use local-only mode so no data leaves it.">
+<link rel="preload" href="/assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main" class="container">
+  <header class="page-head">
+    <h1>{{NAME}} setup: run it on your machine</h1>
+    <p class="lede">You need Node 24. There is nothing to install from npm, no account and no card.</p>
+  </header>
+
+  <section class="block" aria-labelledby="h-start">
+    <h2 id="h-start"><span class="lead">Start</span>three commands</h2>
+    <ol class="steps">
+      <li>
+        <div><h3>Give it a provider</h3><p>A free Groq key is the reliable path. A running Ollama works too. With neither, it falls back to a free keyless tier that is often down.</p></div>
+        <div class="term"><pre>echo 'GROQ_API_KEY=...' &gt;&gt; .env</pre></div>
+      </li>
+      <li>
+        <div><h3>Make a gateway key</h3><p>It is printed once. Only its hash is stored.</p></div>
+        <div class="term"><pre>export KIF_ADMIN_KEY=&lt;any long random string&gt;
+node scripts/keys.js create my-team</pre></div>
+      </li>
+      <li>
+        <div><h3>Start it</h3><p>It listens on 127.0.0.1:8787. Set HOST or PORT to change that.</p></div>
+        <div class="term"><pre>npm start</pre></div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="block" aria-labelledby="h-order">
+    <h2 id="h-order"><span class="lead">Provider order</span>which one answers</h2>
+    <ul class="points">
+      <li><strong>First, a key you set</strong><span><code>GROQ_API_KEY</code> or <code>OPENROUTER_API_KEY</code>, both with free tiers.</span></li>
+      <li><strong>Then a local model</strong><span>Ollama, used only when it is running and has the model pulled: <code>ollama pull gpt-oss:20b</code>. Set <code>OLLAMA_URL</code> if it is not on the default address.</span></li>
+      <li><strong>Last, the keyless tier</strong><span>A free third-party endpoint with a tight rate limit. Fine for a first look, not for work that matters.</span></li>
+    </ul>
+  </section>
+
+  <section class="block" aria-labelledby="h-claude">
+    <h2 id="h-claude"><span class="lead">Claude Code</span>point it at the gateway</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>Your prompts then go through the router and land in the ledger with their tags.</p>
+        <p class="note">Free tiers have low token limits and Claude Code sends large prompts, so on free tiers this is a demo. On a Pro or Max subscription you pay a flat fee, and a gateway saves you nothing.</p>
+      </div>
+      <div class="show term"><pre>export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
+export ANTHROPIC_AUTH_TOKEN=kif_...
+<span class="prompt"># optional: tag the work</span>
+export ANTHROPIC_CUSTOM_HEADERS="x-kif-tags: pr=431,ticket=KIF-12"</pre></div>
+    </div>
+    <p class="example">The pr and ticket values are an example.</p>
+  </section>
+
+  <section class="block" aria-labelledby="h-status">
+    <h2 id="h-status"><span class="lead">Status line</span>the ledger in Claude Code's status bar</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>Put this in <code>~/.claude/settings.json</code>, with the path to this folder. It shows requests, saving, spend, cache hits, escalations and gate failures on one line.</p>
+        <p class="note">It runs one read-only query of the ledger file, about 45 ms, with no network call and no need for the gateway to be running. Claude Code runs it at session start and after each new message (at most every 300 ms), and every 15 seconds while idle.</p>
+      </div>
+      <div class="show term"><pre>"statusLine": {
+  "type": "command",
+  "command": "cd /path/to/gateway &amp;&amp; node --disable-warning=ExperimentalWarning scripts/kif-status.mjs --oneline",
+  "refreshInterval": 15
+}</pre></div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-codex">
+    <h2 id="h-codex"><span class="lead">Codex</span>point it at the gateway</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>Codex reads custom providers from <code>~/.codex/config.toml</code> only, and speaks the Responses API, which the gateway serves.</p>
+        <p class="note">Tested offline with a request built to Codex's public request shape; Codex itself has not been run against the gateway. Only function tools are served: a hosted or freeform tool is refused with a 400 that names it.</p>
+      </div>
+      <div class="show term"><pre>model = "kif/auto"
+model_provider = "{{SLUG}}"
+
+[model_providers.{{SLUG}}]
+name = "{{NAME}} gateway"
+base_url = "http://127.0.0.1:8787/v1"
+env_key = "KIF_API_KEY"
+wire_api = "responses"
+
+<span class="prompt"># then, in the shell</span>
+export KIF_API_KEY=kif_...</pre></div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-stream">
+    <h2 id="h-stream"><span class="lead">Streaming</span>buffered unless the gate is off</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>With the quality gate on, a stream is buffered: the gate needs the whole answer first, so it arrives as one chunk, labelled <code>x-kif-stream: buffered</code>.</p>
+        <p class="note">With <code>x-kif-gate: off</code> on /v1/chat/completions, the model's own tokens stream as they arrive. No gate means no escalation, no cache and no saving claimed. The budget still holds.</p>
+      </div>
+      <div class="show term"><pre>curl -N http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer kif_..." \
+  -H "x-kif-gate: off" \
+  -H "content-type: application/json" \
+  -d '{"model":"kif/auto","stream":true,
+       "messages":[{"role":"user","content":"Hi"}]}'</pre></div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-mcp">
+    <h2 id="h-mcp"><span class="lead">MCP</span>for any client that speaks it</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>Three tools: <code>ask</code>, <code>status</code> and <code>cost_by_tag</code>. Run from this folder, or give the absolute path.</p>
+        <p class="note">Use node directly, not npm run: npm prints a banner on the same channel. Over HTTP the running gateway serves the same tools at <code>/mcp</code> on its local address, with a gateway key; the ledger tools also need the admin key.</p>
+      </div>
+      <div class="show term"><pre>{ "mcpServers": {
+    "{{SLUG}}": { "command": "node",
+      "args": ["scripts/kif-mcp.mjs"] } } }
+
+<span class="prompt"># or over HTTP, for Claude Code</span>
+claude mcp add --transport http {{SLUG}} \
+  http://127.0.0.1:8787/mcp \
+  --header "Authorization: Bearer kif_..."</pre></div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-offline">
+    <h2 id="h-offline"><span class="lead">Local-only mode</span>nothing leaves the machine</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>No cache, no keyless tier, no outside provider even when its key is set, and no GitHub or Jira lookups. Only a local Ollama answers. Without one, requests get a clear <code>no_provider</code> error.</p>
+        <p>The ledger still records cost, tokens, tags and a hashed key id. It never holds the text of a prompt or an answer.</p>
+      </div>
+      <div class="show term"><pre>KIF_OFFLINE=1 npm start
+
+<span class="prompt"># check: "offline": true</span>
+curl -s localhost:8787/api/config</pre></div>
+    </div>
+  </section>
+</main>
+{{FOOTER}}
+</body>
+</html>

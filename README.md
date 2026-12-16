@@ -1,0 +1,198 @@
+# Kifayat — AI cost gateway
+
+One OpenAI- and Anthropic-compatible endpoint that routes each request to the cheapest free open-weight model that passes a quality check, escalates on failure, caches repeat answers when freshness is provable, and records cost vs a baseline per PR/ticket/feature.
+
+## Requirements and setup
+
+Node 24+, nothing else to install. The gateway picks a provider in a fixed order:
+
+1. **A configured key**: `GROQ_API_KEY` or `OPENROUTER_API_KEY`, free tiers, no card. Put it in `.env` (git-ignored); `npm start` loads it.
+2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`). Set `OLLAMA_URL` if it is not on `http://localhost:11434`.
+3. **The keyless tier**, last: `text.pollinations.ai`, model `openai-fast`.
+
+The keyless tier is a free third-party endpoint. It can be down or rate limited (one reply per 45 s per IP, HTTP 402 when over, and it was failing every request on 2026-12-15). Use it for a zero-setup look, not to run anything that matters: **a local model (Ollama) or a free key is the reliable path.**
+
+## Local-only mode
+
+`KIF_OFFLINE=1 npm start` runs the gateway so that nothing is stored and nothing leaves the machine.
+
+- **Turns off:** the semantic cache (no cache reads or writes), Idempotency-Key replays, the keyless tier, and the GitHub and Jira tag lookups.
+- **Refuses:** every external provider, even when its key is set. Only a local Ollama is used. If none is running, requests get `503 no_provider` with a message saying so.
+- **Confirm it is on:** `curl -s localhost:8787/api/config` shows `"offline": true`, and `/api/settings` shows `"cache": {"enabled": false}`.
+
+The ledger still records cost, tokens, tags and a hashed key id per request. It never holds prompt or answer text.
+
+## Run
+
+```sh
+echo 'GROQ_API_KEY=...' >> .env         # or run Ollama; see the order above
+export KIF_ADMIN_KEY=<any long random string>
+node scripts/keys.js create my-team   # prints a gateway key (kif_...) once; only its hash is stored
+npm start                             # listens on 127.0.0.1:8787; set HOST / PORT to change
+npm test
+```
+
+## Use from Claude Code
+
+```sh
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
+export ANTHROPIC_AUTH_TOKEN=kif_...
+export ANTHROPIC_CUSTOM_HEADERS="x-kif-tags: pr=431,ticket=KIF-12"   # optional
+```
+
+Warnings:
+
+- Free tiers have low rate limits and tokens-per-minute limits. Claude Code's prompts are large, so this setup is a demo on free tiers, not a production setup.
+- If you use Claude Code on a Pro or Max subscription, you pay a flat fee. A gateway saves you nothing there.
+
+### Status line in Claude Code
+
+Add this to `~/.claude/settings.json` (every project) or a project's `.claude/settings.json`, with the path to this folder:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "cd /path/to/gateway && node --disable-warning=ExperimentalWarning scripts/kif-status.mjs --oneline",
+    "refreshInterval": 15
+  }
+}
+```
+
+It shows one line such as `kifayat: 10 req · saved 84.2% ($0.007052) · paid $0.002468 · cache 0% · escalation 20% · gate failures 1`, or `kifayat: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
+
+## Use from Codex
+
+Codex reads custom providers from `~/.codex/config.toml` only (a project's `.codex/config.toml` ignores them). The gateway serves the Responses API, which is the only `wire_api` Codex supports:
+
+```toml
+model = "kif/auto"
+model_provider = "kifayat"
+
+[model_providers.kifayat]
+name = "Kifayat gateway"
+base_url = "http://127.0.0.1:8787/v1"
+env_key = "KIF_API_KEY"
+wire_api = "responses"
+# optional: tag the work, read from an environment variable
+env_http_headers = { "x-kif-tags" = "KIF_TAGS" }
+```
+
+```sh
+export KIF_API_KEY=kif_...
+export KIF_TAGS="pr=431,ticket=KIF-12"   # optional
+```
+
+What is verified and what is not: the keys above match Codex's published config reference. The gateway side is tested offline with a request built to Codex's public request shape (a developer message, a `function` tool, `reasoning`, `store: false`, `stream: true`, then a replayed reasoning item, function call and output). Codex itself was not run against the gateway here. Two known gaps: the gateway runs function tools only, so any hosted or non-function tool Codex sends (web search, a freeform `custom` tool) is refused with a 400 that names it; and Responses streaming is buffered (see Streaming below).
+
+## Use from an app
+
+OpenAI SDK (JavaScript):
+
+```js
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://127.0.0.1:8787/v1",
+  apiKey: "kif_...",
+});
+
+const res = await client.chat.completions.create({
+  model: "kif/auto",
+  messages: [{ role: "user", content: "Summarise: ..." }],
+});
+console.log(res.choices[0].message.content);
+```
+
+curl:
+
+```sh
+curl http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer kif_..." \
+  -H "content-type: application/json" \
+  -H "x-kif-tags: team=web,feature=search" \
+  -H "x-kif-data-version: 2026-12-01" \
+  -d '{"model":"kif/auto","messages":[{"role":"user","content":"Classify: refund request"}]}'
+```
+
+Headers:
+
+- `x-kif-tags`: comma-separated `key=value` pairs. The dashboard groups cost by these.
+- `x-kif-data-version`: a git SHA, dataset version, or `static`. Needed for caching (see below).
+
+## Streaming
+
+With the quality gate on (the default), `"stream": true` is buffered: the gate needs the whole answer before it can pass it, so the answer arrives as one chunk, not token by token. The response says so: header `x-kif-stream: buffered`, and `kif.stream` (or `kif_stream` on `/v1/responses`) in the stream.
+
+For a real token-by-token stream, turn the gate off on `/v1/chat/completions` with `x-kif-gate: off` and `"stream": true`. The routed model's own deltas then pass straight through as they arrive (header `x-kif-stream: raw`), followed by a last chunk with `usage`, `cost` and `kif`. The price of that: no quality gate, so no escalation on a bad answer, no cache, and no saving claimed for the request (the ledger row is marked unverified with a saving of 0). The budget still holds: the model's worst case is reserved before the call, and if the provider sends no usage the row is charged that worst case. `x-kif-gate: off` without `"stream": true`, with an `Idempotency-Key`, or on `/v1/messages` or `/v1/responses` is refused with a 400; those doors always run the gate and buffer.
+
+## Models
+
+- `kif/auto`: the router picks a tier.
+- `kif/<id>`: uses one model directly, with no routing.
+- Any other model name (e.g. `claude-sonnet-5-5`): routed as `kif/auto`, and that model becomes the savings baseline.
+
+Model ids from `models.json`:
+
+- `gpt-oss-20b` (tier 0)
+- `qwen3-32b` (tier 1)
+- `gpt-oss-120b` (tier 2)
+- `llama-3.3-70b` (tier 2, Llama Community licence)
+- `openai-fast` (tier 0, keyless, Pollinations terms; used only when no keyed tier-0 model is configured)
+
+## Caching
+
+A response is cached only when the request declares no tools and sends `x-kif-data-version`. Otherwise it is always a miss, by design.
+
+## Context compression
+
+Older passages that don't relate to the current question are dropped, and the ones kept are byte-identical. System messages, tool results, the last message and short constraint lines ("must", "only", "JSON"…) are never touched. The cache still keys on the original messages. Turn it on per request with `x-kif-compress: 1`, or for every request with `KIF_COMPRESS=1`.
+
+## Semantic cache
+
+Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs cosine ≥ `KIF_SEM_MIN` (0.82) and the same numbers in both questions, so "order 12" never answers "order 45". It is on whenever the request has no tools and sends `x-kif-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
+
+## Automatic tags
+
+Kifayat reads the branch, last commit and GitHub remote of the directory you name, and tags requests with `ticket`, `pr`, `branch` and `repo`, then looks up the PR on GitHub (`GITHUB_TOKEN` optional) and the parent epic on Jira (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`) as `feature`. Explicit `x-kif-tags` always win. Turn it on with `x-kif-cwd: /path/to/repo` (Claude Code: `ANTHROPIC_CUSTOM_HEADERS="x-kif-cwd: $PWD"`).
+
+## Terminal status
+
+`npm run status` prints requests, savings against list price, paid, cache hit, escalation, gate failures, model mix, cost per PR/ticket/feature and the last 12 requests with the rule that picked each model. Flags: `--db`, `--since 1h`, `--tag pr=431`, `--watch 5`, `--oneline`, `--json`, `--no-color`.
+
+## Per-task model policy
+
+`task-policy.json` maps a task (`code`, `json`, `agent_step`, `text`) to a model before the router runs, and climbs to the next tier (max 3 rungs) on a failed gate or a 429/5xx/timeout. Every `route_reason` starts with the rule, e.g. `policy:code->qwen3-32b`, `override:header->gpt-oss-120b`, plus `fallback:rate_limited qwen3-32b->gpt-oss-120b` when it moves. Set the task with `x-kif-task: code` or `model: "kif/task:code"`, and override with `x-kif-model: kif/<id>` or `model: "kif/<id>"`.
+
+## MCP server
+
+`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio with three tools: `ask` (an answer through the gateway plus its kif metadata), `status` (savings, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
+
+```json
+{
+  "mcpServers": {
+    "kifayat": { "command": "node", "args": ["scripts/kif-mcp.mjs"] }
+  }
+}
+```
+
+Use `node` directly in a client config, not `npm run mcp`: npm prints its own banner on stdout, which is fine for a manual check but not on a JSON-RPC channel.
+
+Over HTTP, the running gateway also serves the same tools at `POST /mcp` (MCP streamable HTTP, one JSON-RPC message per request, answered as JSON), on its own local address only. It needs a gateway key, and `ask` runs under that key's monthly cap, rate limit and person budget like any other request. `status` and `cost_by_tag` read the whole ledger, so over HTTP they also need the admin key in `x-admin-key`; without it only `ask` is listed. Requests from a browser origin other than localhost are refused. For Claude Code:
+
+```sh
+claude mcp add --transport http kifayat http://127.0.0.1:8787/mcp --header "Authorization: Bearer kif_..."
+```
+
+The server side is tested offline (initialize, the 202 for notifications, tools/list, an `ask` that lands in the ledger, the budget refusal, and the bad-key, bad-origin, batch and bad-JSON refusals). No MCP client was connected to it here.
+
+## Dashboard
+
+Open http://127.0.0.1:8787/dashboard and enter `KIF_ADMIN_KEY`.
+
+## Honest limits
+
+- Savings are priced from the paid-tier list prices in `models.json`. These are approximate; verify them before billing anyone.
+- Free-tier cash cost is $0.
+- Quality gates catch broken answers (bad JSON, bad code, empty or truncated text), not subtly wrong ones.
+- No fine-tuning yet. Compression only selects passages; it never rewrites them.

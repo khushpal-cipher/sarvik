@@ -1,0 +1,949 @@
+{
+ "recorded_mode": "fast",
+ "recorded_at": "2026-12-15",
+ "requests": 300,
+ "completions": {
+  "90d1d7f9def1d7a5": {
+   "content": "{\"category\":\"Multiple critical product & billing issues\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports delayed router bundle (order ORD-89250), duplicate charge on invoice INV-20261160, seat count not updated for 14 new hires, and mobile app session expired issues. Immediate attention required for shipping, billing, onboarding and app functionality.\"}",
+   "prompt_tokens": 4691,
+   "completion_tokens": 290,
+   "model": "gpt-oss-20b"
+  },
+  "eeee5cfbe19ad069": {
+   "content": "To request a refund on an annual plan, go to **Settings > Billing > Request refund**, or reply directly to your invoice email.\n\nRefund amounts depend on timing:\n*   **Within 30 days of purchase:** Full refund.\n*   **After 30 days:** Prorated refund for unused full months, minus any purchase discount.\n\nPlease note that removing seats mid-cycle does not trigger a refund for the current cycle. Once processed, refunds appear on your original card within **5 to 10 working days**.",
+   "prompt_tokens": 232,
+   "completion_tokens": 112,
+   "model": "qwen3-32b"
+  },
+  "af4336c2f250334e": {
+   "content": "## 🚨 Real bugs introduced by change 1002\n\n| Function (line) | What the original code did | What the patch does | Why this is a bug |\n|-----------------|---------------------------|---------------------|-------------------|\n| **`syncSeats242`** (5809) | Reads **`orders`** table (the function name suggests it works on an order",
+   "prompt_tokens": 4397,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "eaa2d39deeb41ec1": {
+   "content": "**Cause**  \n`getSession` (line 42) does something like `req.session.userId`. In production the request reaches `requireAuth` without a populated `req.session` – the session‑middleware (e.g., express‑session, cookie‑parser) either isn’t mounted, failed to load the session store, or the client sent no session cookie. Because `req.session` is `undefined`, trying to read `userId` throws the *“Cannot read properties of undefined (reading 'userId')”* error.\n\n**Fix**  \n\n1. **Guarantee a session object** – mount the session middleware **before** any route that uses `requireAuth`. Example:\n\n```js\n// app.js\nconst session = require('express-session');\napp.use(session({\n  secret: process.env.SESSION_SECRET,\n  resave: false,\n  saveUninitialized: false,\n  store: new RedisStore({ client: redisClient })\n}));\napp.use(requireAuth);   // after session\n```\n\n2. **Defensive coding** – modify `getSession` to handle a missing session gracefully:\n\n```js\nfunction getSession(req) {\n  const sess = req.session || {};\n  if (!sess.userId) throw new AuthError('Unauthenticated');\n  return sess;\n}\n```\n\n3. **Verify cookies** – ensure the client sends the session cookie (same‑site/secure settings match the environment).\n\nWith the middleware ordered correctly and a guard against `undefined`, the error disappears.",
+   "prompt_tokens": 238,
+   "completion_tokens": 438,
+   "model": "gpt-oss-120b"
+  },
+  "bca1fea4f02a6330": {
+   "content": "*   Roles: Admins can delegate tasks to members with \"billing\" or \"security\" roles; delegated members cannot remove owners or change plans.\n*   Changes: Settings updates apply to all seats within minutes and appear to signed-in users after the next page load.\n*   API: Automation operations are limited to 600 requests per minute per workspace, with idempotency keys required for record creation.\n*   Audit: All admin console changes are logged with user and timestamp details, and owners receive a weekly digest.\n*   Errors: Error codes starting with E4 are user-fixable, while E5 codes indicate platform issues with resolution times listed on the status page.",
+   "prompt_tokens": 2396,
+   "completion_tokens": 143,
+   "model": "qwen3-32b"
+  },
+  "0125628888cc5112": {
+   "content": "{\"category\":\"Billing and Account Management\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer added 9 seats but admin seat count unchanged, invitations blocked; duplicate charge on invoice INV-20268935 pending authorisation; order ORD-96945 still processing causing shipping delay; mobile app session expired.\"}",
+   "prompt_tokens": 3661,
+   "completion_tokens": 445,
+   "model": "gpt-oss-20b"
+  },
+  "b65dc150cf528a78": {
+   "content": "**Workspace Settings – How they work**\n\nAll settings you change in the admin console are applied to every seat in the selected workspace within a few minutes. Users see the new values the next time they load a page.\n\n*Where to make changes* – Open the **Admin console**, pick the workspace you want to edit, and adjust the settings. Every change is recorded with the user who made it and the timestamp; owners receive a weekly digest of all modifications.\n\n*Delegating work* – An admin can assign a member with the **Billing** or **Security** role to manage these settings. Delegated members can edit but cannot remove owners or change the subscription plan.\n\n*Automation* – The same operations are available via the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating or updating records.\n\n*Error handling* – If a step fails, the console shows an error code.  \n‑ Codes that start with **E4** indicate a problem you can fix (e.g., invalid input).  \n‑ Codes that start with **E5** are internal issues; check the status page for resolution updates.",
+   "prompt_tokens": 4683,
+   "completion_tokens": 365,
+   "model": "gpt-oss-120b"
+  },
+  "6e29b7392ab61b25": {
+   "content": "**Cause**  \n`formatInvoice` calls `new Date(row.created_at).toISOString()`.  \nIn production `row.created_at` is an *invalid* value (e.g. `NULL`, `''`, or the SQLite zero‑date `\"0000-00-00 00:00:00\"`). `new Date(invalid)` yields an *Invalid Date* object, and `.toISOString()` throws `RangeError: Invalid time value`.\n\n**Fix**  \n\n```js\nfunction safeISO(dateStr) {\n  const d = new Date(dateStr);\n  if (isNaN(d.valueOf())) return null;   // or use a default/fallback\n  return d.toISOString();\n}\n\nconst isoDate = safeISO(row.created_at);\nif (!isoDate) throw new Error('Bad date for invoice ' + input.id);\n```\n\n* Add a guard in `formatInvoice` (or a helper) before calling `toISOString`.  \n* Ensure the database never stores “0000‑00‑00 00:00:00”; use proper `DATETIME` or `TIMESTAMP` defaults.  \n* If you need a fallback, replace bad dates with the current time or a sentinel value.\n\nWith the guard in place, the `RangeError` disappears and the invoice formatting works for all rows.",
+   "prompt_tokens": 739,
+   "completion_tokens": 572,
+   "model": "gpt-oss-20b"
+  },
+  "25e4647c24848636": {
+   "content": "To request a refund for an annual plan, go to Settings, Billing, and select “Request refund,” or reply to your invoice email.\n\nRefund terms depend on when you ask:\n*   **Within 30 days of purchase:** You receive a full refund.\n*   **After 30 days:** The refund is prorated based on unused full months, minus any discount applied at purchase.\n\nProcessed refunds are returned to your original payment card within 5 to 10 working days.",
+   "prompt_tokens": 234,
+   "completion_tokens": 105,
+   "model": "qwen3-32b"
+  },
+  "d1777773b1b8ae8c": {
+   "content": "## 🚨 Real bugs introduced by this change  \n\n| # | Problem | Why it’s a bug (runtime / functional impact) | How to fix it |\n|---|----------|--------------------------------------------|---------------|\n| 1 | **Wrong source tables** – the `SELECT` statements have been swapped to unrelated tables (e.g. `closeTicket320` now reads from `orders` instead of `sessions`, `applyRefund129` reads from `seats` instead of `invoices`, etc.). | The functions now return rows that have a completely different shape or no row at all, breaking business‑logic that depends on the original table. In many cases the row will be missing, causing the newly‑added `NotFoundError` to be thrown for perfectly valid calls. | Re‑introdu",
+   "prompt_tokens": 4399,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "5d94bcd297418157": {
+   "content": "- Admins can delegate tasks (exporting data, inviting team, billing, security, warehouse connections) to members with the **Billing** or **Security** role; delegated members cannot remove owners or change the plan.  \n- All changes are made through the admin console (select the workspace first) and are logged with the user and timestamp; owners receive a weekly digest of these changes.  \n- Settings saved in the console take effect for every seat in the workspace within a few minutes and are visible to signed‑in members after their next page load.  \n- The same operations are available via the API; calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.  \n- If a step fails, the console shows an error code: codes starting with **E4** are user‑fixable, while **E5** codes indicate a platform issue—check the status page for resolution updates.",
+   "prompt_tokens": 5093,
+   "completion_tokens": 312,
+   "model": "gpt-oss-120b"
+  },
+  "94ef6aa8440b71f9": {
+   "content": "{\"category\":\"Billing & Payments\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports duplicate 167 EUR charge on INV-20268681, mobile app session expiration, order ORD-70254 still processing beyond promised 2 days, and admin seat count not updating after adding 13 seats, impacting onboarding and upcoming client visit. Immediate escalation needed to resolve billing, account session, shipping, and seat sync issues.\"}",
+   "prompt_tokens": 5016,
+   "completion_tokens": 289,
+   "model": "gpt-oss-20b"
+  },
+  "69a7aaafca2e5896": {
+   "content": "**DOC‑7 – Quick reference**\n\n- **Admin console** – Open the console, select the workspace you want to edit, make the change, and click Save. Every change is logged with the user and timestamp; owners receive a weekly digest of all changes.\n\n- **Delegating tasks** – Admins can assign the *billing* or *security* role to another member. Delegated members can perform the same actions as admins except they cannot remove owners or change the subscription plan.\n\n- **Propagation** – Settings saved in the console apply to every seat in the workspace within a few minutes. Signed‑in members see the update after their next page load.\n\n- **API usage** – The same operations are available via the API for automation. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.\n\n- **Error handling** – If a step fails, the console shows an error code.  \n  * **E4‑xxx** – fixable by the customer (refer to the error description).  \n  * **E5‑xxx** – internal issue; see the status page for resolution updates.\n\n- **Key topics covered** – Billing & invoices, inviting team members, security settings, connecting a data warehouse, exporting data, and getting started. This section consolidates the most‑used actions and limits into a single, easy‑to‑follow guide.",
+   "prompt_tokens": 2617,
+   "completion_tokens": 411,
+   "model": "gpt-oss-120b"
+  },
+  "894e4eb8d0d4269c": {
+   "content": "For order ORD-10167, delivery to Pune (India) takes 6 to 10 working days. Please note that import duties are paid by the recipient. Hardware ships from our Rotterdam warehouse within two working days.",
+   "prompt_tokens": 219,
+   "completion_tokens": 49,
+   "model": "qwen3-32b"
+  },
+  "ff7de6c2a529a2e0": {
+   "content": "## Real Bugs\n\n1. **Wrong table names in several refactorings.** The diff switches the source tables arbitrarily (e.g., `applyRefund75` goes from `invoices` to `sessions`, `formatInvoice320` from `seats` to `orders`, `closeTicket84` from `orders` to `seats`). If these tables do not share column compatibility (`amount`, `ref`), the updated lines will either throw (`row.amount`/`row.ref` undefined) or silently mutate the wrong ledger entry. Please verify each table change is intentional; otherwise keep the original table.\n\n2. **`String(input.id)` before binding can break lookups.** If the DB column is numeric, earlier code passed the raw number (works in SQLite because of type coercion). Forcing `String(...)` means the comparison is string-vs-number; if the schema is `TEXT`, fine—but if the caller is already passing a string and you have a regex/space in the id (e.g., `\" 42\"`), the old `42` or `' 42'` semantics change. More importantly, if `input.id` is `undefined`/`null`, `String(undefined)` returns `\"undefined\"`, silently querying for a non-existent row and throwing `NotFoundError` instead of an argument validation error. Validate the input first (truthy, finite, integer) rather than stringifying blindly.\n\n3. **`row.amount` can be `null`/`undefined`.** A database row exists but the column may be `NULL` (e.g., draft invoices). `Math.round(null * 100) / 100` yields `0`, so the function proceeds to `update ledger` and returns `{ ok: true, amount: 0 }` for a refund that actually has no amount. Guard with `if (row.amount == null) throw ...` before the rounding.\n\n4. **`amount > input.limit` has no validation of `input.limit`.** If `input.limit` is `undefined`, `NaN`, or negative, every amount fails the check (returns `over_limit`) or unexpectedly passes. The old code had the same hole, but the new error payload now leaks `amount` to callers in the negative case—make sure that is acceptable. Consider rejecting malformed input up front.\n\n5. **`audit.log` is not wrapped in the same transaction as the ledger update.** If `db.run` succeeds but `audit.log` throws (or fails silently), you now have a settled ledger entry with no audit trail, which is exactly the kind of state the log was added to prevent. Also, the diff does not show that `db` and `audit` share a transaction; if they don't, the two writes are non-atomic. Either place both inside `db.transaction(...)` or make the audit write best-effort with retry",
+   "prompt_tokens": 3795,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "13df36f75d5bb4d1": {
+   "content": "{\"category\":\"Account & Billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports seat count not updated on admin page, mobile app session expires, duplicate invoice charge, and delayed order processing – requires prompt resolution.\"}",
+   "prompt_tokens": 3181,
+   "completion_tokens": 378,
+   "model": "gpt-oss-20b"
+  },
+  "9c97b867ace3349f": {
+   "content": "*   **API Limitations:** The API mirrors console operations with a rate limit of 600 requests per minute per workspace; requests that create records require an idempotency key.\n*   **Permissions and Delegation:** Admins can delegate specific tasks to members with \"billing\" or \"security\" roles, but these delegated members cannot remove owners or change the subscription plan.\n*   **Troubleshooting:** The console displays error codes for failed steps; E4 codes indicate user-fixable issues, while E5 codes indicate system errors tracked on the status page.\n*   **Audit Logging:** All workspace changes are logged with the user and timestamp, and workspace owners receive a weekly digest of these changes.\n*   **Change Propagation:** Settings applied in the admin console typically propagate to all workspace seats within minutes, with signed-in users seeing changes after their next page load.",
+   "prompt_tokens": 2228,
+   "completion_tokens": 183,
+   "model": "qwen3-32b"
+  },
+  "154ef4f326eaa99f": {
+   "content": "**Cause**  \n`Date.toISOString()` throws *RangeError: Invalid time value* when the argument isn’t a valid timestamp – e.g. `NaN`, `undefined`, a string that can’t be parsed, or a date outside JavaScript’s safe range.  \nIn `formatInvoice` we’re calling `new Date(row.someDate).toISOString()` on a column that can contain `NULL` or a corrupted value (often `0000‑00‑00 00:00:00` or an empty string). The production DB occasionally returns that for incomplete invoices, so the formatter crashes on the first call.\n\n**Fix**  \n1. **Validate the value** before converting.  \n```js\nfunction toIso(v) {\n  const d = new Date(v);\n  return isNaN(d.getTime()) ? null : d.toISOString();\n}\n```\n2. **Use it in `formatInvoice`:**  \n```js\nconst issuedAt = toIso(row.issued_at);   // or whichever column\n```\n3. **Optional:** enforce a non‑NULL timestamp in the schema (`NOT NULL DEFAULT CURRENT_TIMESTAMP`) or add a migration to clean legacy rows.  \n\nThis prevents the `RangeError` and lets the API return a graceful `null` or fallback date instead of crashing.",
+   "prompt_tokens": 739,
+   "completion_tokens": 525,
+   "model": "gpt-oss-20b"
+  },
+  "19ca90b757bd80a7": {
+   "content": "**Workspace administration (DOC‑7)**  \n\nAll changes you make in the admin console are saved for every seat in the workspace and take effect within a few minutes. Users see the update after their next page load.\n\n**General actions**  \n* Open **Admin Console → Workspace** to modify settings.  \n* Every change is logged with the user who made it and the timestamp; owners receive a weekly digest of these logs.\n\n**Delegating tasks**  \nAdmins can assign the following tasks to members who have the **billing** or **security** role:  \n– Invite team members  \n– Connect a data warehouse  \n– Configure security settings  \n– Export data  \n– Manage billing and invoices  \n\nDelegated members cannot remove owners or change the subscription plan.\n\n**Error handling**  \nIf a step fails, the console shows an error code:  \n* **E4‑*** – fixable by the user (follow the displayed guidance).  \n* **E5‑*** – a platform issue; check the status page for updates.\n\n**API usage**  \nThe same operations are available via the API. Limits are 600 requests per minute per workspace. When creating records, include an **idempotency‑key** header to avoid duplicate actions.\n\n**Key take‑aways**  \n* Settings propagate quickly to all users.  \n* Delegation is limited to billing‑ or security‑role members.  \n* Errors are categorized for quick resolution.  \n* API calls must respect rate limits and use idempotency keys.",
+   "prompt_tokens": 4787,
+   "completion_tokens": 426,
+   "model": "gpt-oss-120b"
+  },
+  "69f42198c76d25c1": {
+   "content": "Error E409 indicates a conflict occurred when two admins edited the same record simultaneously. To resolve this, simply reload the page to refresh the data, then repeat the edit for seat 23. This should allow you to proceed without issues.",
+   "prompt_tokens": 358,
+   "completion_tokens": 51,
+   "model": "qwen3-32b"
+  },
+  "e6ceff740c6d867b": {
+   "content": "{\"category\":\"Order & Billing + Onboarding\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports Pro plan order ORD-44467 still processing (needs urgent shipping), duplicate charges on INV-20267873, seat count not syncing after adding 17 new hires, and persistent mobile session expiration. Immediate escalation to shipping, billing, and technical teams required.\"}",
+   "prompt_tokens": 4895,
+   "completion_tokens": 302,
+   "model": "gpt-oss-20b"
+  },
+  "f626fdd2bda3de71": {
+   "content": "This is a problematic change. It introduces significant risks regarding data integrity and side effects without clear explanation or need.\n\n**Real Bugs**\n\n1.  **Incorrect Table References (Data Integrity Risk):**\n    The change arbitrarily swaps table names (`seats` → `orders`, `sessions` → `invoices`, etc.) in the SQL queries without any apparent logic or consistency.\n    *   `parseWebhook245`: `seats` → `orders`\n    *   `formatInvoice50`: `sessions` → `orders`\n    *   `issueCredit128`: `orders` → `invoices`\n    *   `loadSession374`: `invoices` → `orders`\n    *   `syncSeats217`: `sessions` → `invoices`\n    *   `formatInvoice335`: `seats` → `orders`\n    *   `retryPayment50`: `sessions` → `seats`\n    *   `retryPayment313`: `orders` → `seats`\n    *   `applyRefund128`: `seats` → `orders`\n    *   `parseWebhook236`: `sessions` → `orders`\n    \n    Unless there is a confirmed schema migration or a specific business rule that ties every function to a different entity (which is highly unlikely and inconsistent), this will cause functions to look up IDs in the wrong tables, leading to incorrect data or erroneous `NotFoundError`s.\n\n2.  **Unsafe Side Effects on `NotFoundError`:**\n    The new code executes `db.run('update ledger set settled = 1 ...')` and `audit.log(...)` *after* the row check. However, the `if (!row)` check now throws immediately, which is good. But if `db.get` succeeds, we proceed to update the ledger. This is similar to before, but the context is risky because if the table swap was a mistake, we might now be settling ledger entries based on *wrong* data or duplicate data found in a different table.\n\n3.  **`String(input.id)` Coercion:**\n    While likely intended to help with parameterization, `String(input.id)` can mask invalid inputs that should have failed earlier. If `input.id` is an object or undefined, `String()` turns it into `\"[object Object]\"` or `\"undefined\"`, which will simply return no row (or throw if strict). It’s not a bug per se, but it’s a code smell. SQL parameters usually handle types better when passed directly as long as the driver supports it.\n\n**Style & Consistency**\n\n1.  **Inconsistent Changes:**\n    The changes are not uniform. Some functions keep the same table (`syncSeats309`, `syncSeats243`, `issueCredit95`, `load",
+   "prompt_tokens": 3800,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "3fbec676353444b8": {
+   "content": "- To export data or change workspace settings, open the admin console, select the workspace, and make the change; every action is recorded with the user and timestamp, and owners receive a weekly digest.  \n- If any step fails, the console displays an error code – codes beginning with **E4** can be resolved by the user, while **E5** codes indicate a platform issue (track resolution on the status page).  \n- Admins can delegate tasks (exporting data, inviting team members, billing, security, or warehouse connections) to members who have the **Billing** or **Security** role; delegated members cannot remove owners or modify the subscription plan.  \n- Changes saved in the admin console (e.g., security settings, team invitations, warehouse connections) propagate to all seats in the workspace within a few minutes; users see updates after their next page load.  \n- The same operations are available via the API: requests are limited to **600 per minute per workspace** and must include an **idempotency key** when creating records.",
+   "prompt_tokens": 2047,
+   "completion_tokens": 278,
+   "model": "gpt-oss-120b"
+  },
+  "6fc8143181692c54": {
+   "content": "{\"category\":\"account & billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports seat count not updating, new hires blocked, order ORD-21653 still processing, duplicate billing on INV-20269781, and mobile app session expiring.\"}",
+   "prompt_tokens": 4747,
+   "completion_tokens": 285,
+   "model": "gpt-oss-20b"
+  },
+  "391c3ae9f2c90b7d": {
+   "content": "**Connecting Your Warehouse – Overview**\n\nYou can link a warehouse either through the admin console or via our API.\n\n*Console* – Open the admin console, select the workspace, and follow the on‑screen steps. Every change is logged with the user and timestamp, and owners receive a weekly digest of all modifications. Settings you save are applied to every seat in the workspace within a few minutes; users see the change after their next page load.\n\n*API* – Use the same endpoint the console uses to automate the connection. Calls are limited to 600 requests per minute per workspace. Include an **idempotency‑key** header when creating records to avoid duplicates.\n\n*Error handling* – If a step fails, the console displays an error code. Codes beginning with **E4** indicate a fix you can apply; codes beginning with **E5** are internal issues—check the status page for resolution updates.\n\n*Delegation* – Admins may delegate warehouse‑connection tasks to members with the **billing** or **security** role. Delegated members cannot remove owners or change the plan.",
+   "prompt_tokens": 4850,
+   "completion_tokens": 384,
+   "model": "gpt-oss-120b"
+  },
+  "7e3af5041a894d90": {
+   "content": "**Cause** –  \n`formatInvoice` calls `new Date(row.someDate).toISOString()`. In production the invoice row has a `NULL` or an empty‑string value for that column (or the column is missing), so `new Date(undefined)` returns an *Invalid Date*. Calling `toISOString()` on it throws `RangeError: Invalid time value`.\n\n**Fix** –  \n1. **Validate the value before converting**:  \n```js\nconst raw = row.someDate;               // could be null/''/undefined\nconst date = raw ? new Date(raw) : null;\nif (!date || isNaN(date.getTime())) {\n  // fallback, log, or throw a meaningful error\n  throw new BadRequestError('invoice missing or bad date');\n}\nconst iso = date.toISOString();\n```\n2. **Guard the DB** – ensure the `invoices` table enforces a non‑NULL timestamp (e.g., `created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`).\n3. **Optional** – store dates in UTC ISO strings or use a library like `luxon` that safely handles invalid dates.\n\nThis eliminates the RangeError and ensures only valid dates reach `toISOString()`.",
+   "prompt_tokens": 739,
+   "completion_tokens": 575,
+   "model": "gpt-oss-20b"
+  },
+  "139544506cb2a8da": {
+   "content": "## Review of Change 1034 on PR #431\n\n### Bugs\n\n**1. Incorrect table lookups (critical)**\n\nThe diff changes the `SELECT` table for many functions without a clear justification. Since I don’t have the full codebase spec, I can only flag the cases where the function name and the new table name are *obviously* mismatched, which almost certainly are bugs:\n\n| Function | Old table | New table | Issue |\n|---|---|---|---|\n| `closeTicket57` | `seats` | `sessions` | A “close ticket” operation looking up `sessions` is suspect; originally `seats`. |\n| `formatInvoice70` | `invoices` | `orders` | Formatting an invoice should look up `invoices`, not `orders`. |\n| `issueCredit298` | `sessions` | `seats` | Issuing a credit based on a different entity than before. |\n| `formatInvoice377` | `seats` | `orders` | See above; invoice operations should read `invoices`. |\n| `parseWebhook351` | `sessions` | `seats` | A webhook parse reading a different table changes which record gets settled. |\n| `retryPayment127` | `orders` | `sessions` | Retrying a payment that originally matched `orders` now matches `sessions`. |\n| `issueCredit4` | `orders` | `seats` | Same pattern. |\n| `issueCredit121` | `invoices` | `seats` | Same pattern. |\n| `parseWebhook178` | `sessions` | `orders` | Same pattern. |\n| `applyRefund301` | `invoices` | `orders` | A refund applied against a different source row will settle the wrong ledger reference. |\n| `applyRefund345` | `seats` | `invoices` | Same. |\n| `loadSession36` | `invoices` | `seats` | A “load session” op now reads `seats`. |\n| `closeTicket17` | `seats` | `orders` | Ticket close reading orders. |\n| `syncSeats391` | `seats` | `invoices` | “Sync seats” now reads `invoices`. |\n| `parseWebhook286` | `sessions` | `orders` | Webhook parse reading orders. |\n| `issueCredit193` | `invoices` | `seats` | Credit issued from seats. |\n| `formatInvoice129` | `invoices` | `seats` | Invoice formatting from seats. |\n| `closeTicket20`",
+   "prompt_tokens": 6650,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "84c4f2069a5635d7": {
+   "content": "- All workspace‑wide actions (inviting members, connecting a warehouse, exporting data, billing, security, etc.) can be done from the admin console; every change is logged with who made it and when, owners receive a weekly digest, and the change propagates to every seat within a few minutes (visible on the next page load).  \n\n- Admins can delegate those actions to members who have the **billing** or **security** role. Delegated members can perform the task but cannot remove owners or change the subscription plan.  \n\n- The same operations are available through the API for automation. API calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.  \n\n- If a step fails, the console shows an error code. Codes that start with **E4** are issues you can fix; codes that start with **E5** are platform‑side problems, and their status is shown on the service status page.  \n\n- All saved settings take effect for every user in the workspace within a few minutes; signed‑in members see the update after their next page load.  ",
+   "prompt_tokens": 3821,
+   "completion_tokens": 566,
+   "model": "gpt-oss-120b"
+  },
+  "d5e0cbce3ef69fc6": {
+   "content": "{\"category\":\"billing & order fulfillment\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Duplicate invoice charge, delayed router bundle shipment, seat sync lag, mobile app session timeout.\"}",
+   "prompt_tokens": 3034,
+   "completion_tokens": 362,
+   "model": "gpt-oss-20b"
+  },
+  "72e8b96660d00638": {
+   "content": "**Using the Admin Console – key points**\n\nWhen you make a change in the admin console (e.g., connecting a warehouse, updating billing, or inviting users) the change is applied to every seat in the workspace within a few minutes. The new settings appear for signed‑in members the next time they load a page.\n\nAll changes are recorded: the console logs who made the change and when, and owners receive a weekly digest of these actions.\n\n**Delegating work**  \nAdmins can assign the following tasks to members who have the **Billing** or **Security** role: connecting a warehouse, exporting data, inviting team members, and updating security settings. Delegated members cannot remove owners or change the subscription plan.\n\n**Automation**  \nBoth the export and “getting started” operations are available via the API. API calls are limited to 600 requests per minute per workspace and must include an idempotency key when creating records.\n\n**Error handling**  \nIf a step fails, the console shows an error code. Codes that start with **E4** indicate a problem you can resolve yourself; codes that start with **E5** are platform issues. Check the status page for updates on E5 issues.",
+   "prompt_tokens": 3691,
+   "completion_tokens": 333,
+   "model": "gpt-oss-120b"
+  },
+  "aad675bd801e0c55": {
+   "content": "Delivery to Pune, India, takes 6 to 10 working days. This includes the initial shipment from the Rotterdam warehouse and the transit time for international delivery to India. Please note that import duties are paid by the recipient.",
+   "prompt_tokens": 219,
+   "completion_tokens": 47,
+   "model": "qwen3-32b"
+  },
+  "80723917584a9f1b": {
+   "content": "## Bugs\n\n1. **Wrong table changes break data access.** Most of these functions had their `select * from <table>` changed to a different table than what the function name and original code imply. For example:\n   - `formatInvoice152` changed from `sessions` → `orders`\n   - `formatInvoice310` changed from `seats` → `orders`\n   - `loadSession68` changed from `orders` → `invoices`\n   - `syncSeats387` changed from `invoices` → `orders`\n   - `syncSeats6` changed from `invoices` → `seats`\n   - `parseWebhook377` changed from `invoices` → `seats`\n   - `parseWebhook185` changed from `sessions` → `invoices`\n   - `applyRefund182` changed from `sessions` → `orders`\n   - `issueCredit377` changed from `invoices` → `orders`\n   - `applyRefund163` changed from `invoices` → `sessions`\n   - `issueCredit368` changed from `seats` → `orders`\n   - `issueCredit52` changed from `orders` → `sessions`\n   - `closeTicket17` changed from `sessions` → `orders`\n   - `applyRefund10` changed from `orders` → `sessions`\n   - `issueCredit209` changed from `seats` → `invoices`\n   - `retryPayment220` changed from `invoices` → `orders`\n   - `loadSession303` changed from `sessions` → `seats`\n   - `parseWebhook66` changed from `invoices` → `orders`\n\n   Each of these will query the wrong table, returning `null` for valid IDs (or worse, matching a row in the wrong table with an unrelated `amount` and `ref`), which then gets passed to the ledger update. This is almost certainly unintentional and will cause incorrect settlements or `NotFoundError`s.\n\n2. **`String(input.id)` can mask invalid input.** Wrapping `input.id` with `String()` means `null`, `undefined`, `\"\"`, or `NaN` all become the strings `\"null\"`, `\"undefined\"`, `\"\"`, `\"NaN\"`, which will be passed into the SQL query. Combined with the new `NotFoundError` check, this is less dangerous than before (no row will match), but it still means garbage input is silently treated as \"not found\" rather than being validated/rejected up front. More importantly, if the original code relied on the DB driver raising a type mismatch for bad IDs, that behavior is now changed.\n\n3. **`row.amount`",
+   "prompt_tokens": 5107,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "034ba0bd9bde1fad": {
+   "content": "{\"category\":\"billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports double charge on INV‑20268968 with pending authorisation, repeated payment retries (do_not_honor) on 351.00 EUR, seat count not updating after adding 34 seats, order ORD‑20074 still “processing” despite promised delivery within two days, and mobile app session expiring on login. Urgent resolution needed before finance close Friday.\"}",
+   "prompt_tokens": 5572,
+   "completion_tokens": 393,
+   "model": "gpt-oss-20b"
+  },
+  "aa4f3562613128cc": {
+   "content": "Here is a summary of the distinct instructions and rules found in the draft:\n\n*   **Access and Audit:** All changes are made in the admin console within a specific workspace. Every action is logged with the user and timestamp, and workspace owners receive a weekly summary of these changes.\n*   **Propagation:** Settings changes apply to all seats in the workspace within a few minutes. Signed-in members will see updates after reloading the page or on their next load.\n*   **Delegation:** Admins may assign tasks to members with the \"billing\" or \"security\" role. However, delegated members cannot remove owners or modify the service plan.\n*   **Error Handling:** If a step fails, the console displays an error code. Codes beginning with E4 indicate issues you can resolve yourself, while E5 codes indicate provider-side issues tracked on the status page.\n*   **API Automation:** The API supports the same operations as the console for automation purposes. Requests are limited to 600 per minute per workspace and require an idempotency key when creating new records.",
+   "prompt_tokens": 2909,
+   "completion_tokens": 222,
+   "model": "qwen3-32b"
+  },
+  "8e42e9eb7a45f55b": {
+   "content": "**Cause**  \n`formatInvoice` calls `new Date(row.<dateField>).toISOString()`.  \nIn production one of the invoice rows has a `null`, empty string or malformed timestamp (e.g., “0000‑00‑00 00:00:00”). `new Date()` on that value yields an *Invalid Date*, and `.toISOString()` throws the “RangeError: Invalid time value”.\n\n**Fix**  \n1. **Guard the date**  \n   ```js\n   const ts = row.created_at;\n   const iso = ts ? new Date(ts).toISOString() : null;  // or default\n   ```\n2. **Validate the DB** – run a query to find rows with non‑parseable dates and correct or delete them.  \n3. **Schema guard** – add a NOT NULL or CHECK constraint on the date column, or use a trigger to replace bad values with `CURRENT_TIMESTAMP`.\n\nApply the guard in `formatInvoice` (and any similar helpers) and clean existing data. That removes the crash and prevents future invalid timestamps.",
+   "prompt_tokens": 739,
+   "completion_tokens": 397,
+   "model": "gpt-oss-20b"
+  },
+  "3fb4c614875ca9ad": {
+   "content": "**DOC‑7: Admin tasks overview**\n\nAll changes you make in the admin console apply to every seat in the selected workspace within a few minutes. Users see the update after their next page load.\n\n**Where to make changes**  \nOpen the admin console, select the workspace, and edit the setting you need (getting started, exporting data, warehouse connection, team invites, billing, or security).\n\n**Audit and notifications**  \nEvery change is logged with the user who made it and the timestamp. Workspace owners receive a weekly digest of all changes.\n\n**Error handling**  \nIf a step fails the console shows an error code.  \n* **E4‑xxx** – the issue can be resolved by the admin (see the error description).  \n* **E5‑xxx** – a platform‑side problem; check the status page for updates.\n\n**Delegation**  \nAdmins can delegate these tasks to members who have the **Billing** or **Security** role. Delegated members cannot remove owners or change the plan.\n\n**Automation via API**  \nAll operations are also available through the API. Requests are limited to 600 calls per minute per workspace and must include an idempotency key when creating records.\n\nFollow these steps to manage your workspace efficiently and keep a clear audit trail.",
+   "prompt_tokens": 3910,
+   "completion_tokens": 462,
+   "model": "gpt-oss-120b"
+  },
+  "5d162be7ed955137": {
+   "content": "Error E409 indicates that two administrators edited the same record simultaneously. To resolve this, please reload the page and repeat your change. This will allow you to successfully update seat 7.",
+   "prompt_tokens": 357,
+   "completion_tokens": 40,
+   "model": "qwen3-32b"
+  },
+  "bf1ca83109a8cc1e": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports double charge on annual plan invoice (INV-20267807) with urgent deadline (finance month-end). Agent claimed second charge is a pending authorization, but system logs show repeated failed capture attempts resulting in declines. Ticket status is incorrectly paused ('waiting on customer') despite unresolved billing and app issues. Requires immediate human review to reconcile payment status and unblock user onboarding.\"\n}",
+   "prompt_tokens": 3497,
+   "completion_tokens": 115,
+   "model": "qwen3-32b"
+  },
+  "99d9ab4ec8882dde": {
+   "content": "",
+   "prompt_tokens": 5565,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "8c03261514ab0130": {
+   "content": "- **Task delegation** – Workspace owners can assign the Connecting Warehouse, Inviting Team, Billing and Security settings to members who have the **billing** or **security** role. Delegated members cannot remove owners or change the subscription plan.  \n\n- **Automation via API** – All of the above actions are also available through the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating or updating records.  \n\n- **Error codes** – When a step fails the console shows an error code. Codes that start with **E4** indicate a problem you can resolve; codes that start with **E5** are internal issues, and their resolution status is shown on the service‑status page.  \n\n- **Propagation of settings** – Changes saved in the admin console are applied to every seat in the workspace within a few minutes. Users see the update after their next page reload (or sign‑in).  \n\n- **Audit and notifications** – Every change made in the admin console is logged with the user and timestamp. Workspace owners receive a weekly digest of all changes.  ",
+   "prompt_tokens": 4076,
+   "completion_tokens": 422,
+   "model": "gpt-oss-120b"
+  },
+  "8c8905a1b28f7a21": {
+   "content": "{\"category\":\"Order & Billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Starter kit order ORD-35076 stuck processing, duplicate charge on INV-20263011, seat count not updating, and mobile app session expiring – urgent resolution needed.\"}",
+   "prompt_tokens": 3336,
+   "completion_tokens": 340,
+   "model": "gpt-oss-20b"
+  },
+  "ef03039d96ee1cb4": {
+   "content": "**Admin console & workspace settings**\n\nOpen the admin console, select the workspace you want to modify, and make the change. Every change is logged with the user and timestamp, and owners receive a weekly digest. Settings you save are applied to all seats in the workspace within a few minutes; signed‑in members see the change after their next page load.\n\n**Error handling**\n\nIf a step fails, the console displays an error code. Codes that start with **E4** can be resolved by the admin (refer to the help article for the fix). Codes that start with **E5** are internal; check the status page for an update on the resolution.\n\n**Automation (API)**\n\nThe same operations are available via the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.\n\n**Delegation**\n\nAdmins can delegate tasks (billing, security, exporting data, inviting team members, connecting a data warehouse) to a member who has the **“billing” or “security” role**. Delegated members can perform the assigned actions but cannot remove owners or change the subscription plan.\n\nThis section covers the core actions you’ll need to manage billing, data export, security settings, onboarding, team invitations, and warehouse connections.",
+   "prompt_tokens": 2295,
+   "completion_tokens": 402,
+   "model": "gpt-oss-120b"
+  },
+  "07623e2e9c98c575": {
+   "content": "**Cause:**  \n`formatInvoice` calls `new Date(row.created_at)` (or a similar field) and then invokes `toISOString()`. The value in `row.created_at` is **not a valid date string/number** – it is either `null`, an empty string, or an incorrectly formatted value from the DB. When `Date` parses it, `getTime()` returns `NaN`, so `toISOString()` throws `RangeError: Invalid time value`.\n\n**Fix:**  \n1. Validate the timestamp before creating the `Date`.  \n   ```js\n   const ts = row.created_at;\n   if (!ts || isNaN(Date.parse(ts))) {\n       throw new Error(`Invalid invoice date for id ${input.id}`);\n   }\n   const date = new Date(ts);\n   ```\n2. Or coerce to milliseconds if it’s an integer: `new Date(Number(ts) * 1000)`.  \n3. Ensure the DB schema stores dates as proper ISO strings or epoch seconds, and update any data migration to correct malformed rows.\n\nThis stops the `RangeError` and guarantees `toISOString()` receives a valid `Date`.",
+   "prompt_tokens": 739,
+   "completion_tokens": 492,
+   "model": "gpt-oss-20b"
+  },
+  "c80ab97fa46d9417": {
+   "content": "## Bugs\n\n### 1. Wrong table names in multiple functions (Critical)\n\nMany of the changed hunks swap the `FROM` clause to a table that does **not** match the entity the function is supposed to operate on. This will cause incorrect data to be read (or `NotFoundError` for valid requests). Affected functions:\n\n| Function | Old (correct) table | New (wrong) table |\n|---|---|---|\n| `retryPayment170` | `invoices` | `seats` |\n| `issueCredit179` | `invoices` | `seats` |\n| `retryPayment369` | `seats` | `invoices` |\n| `parseWebhook166` | `orders` | `sessions` |\n| `applyRefund237` | `invoices` | `seats` |\n| `formatInvoice205` | `orders` | `sessions` |\n| `retryPayment66` | `invoices` | `sessions` |\n| `syncSeats358` | `orders` | `seats` |\n| `syncSeats369` | `seats` | `invoices` |\n| `closeTicket307` | `orders` | `seats` |\n| `syncSeats368` | `invoices` | `orders` |\n| `applyRefund248` | `sessions` | `orders` |\n| `syncSeats158` | `orders` | `sessions` |\n| `closeTicket286` | `sessions` | `invoices` |\n| `parseWebhook396` | `sessions` | `invoices` |\n| `formatInvoice38` | `orders` | `sessions` |\n| `parseWebhook299` | `sessions` | `orders` |\n| `closeTicket86` | `sessions` | `invoices` |\n\nThese look like they were introduced by a bulk \"find-and-replace\" that blindly cycled through table names instead of preserving the original value. Each of these will either:\n- Silently operate on the wrong row (if both tables share an `id` column), or\n- Throw `NotFoundError` for a completely valid `input.id`.\n\n**Fix:** Restore the original `FROM` table for every function where it was changed.\n\n### 2. `String()` coercion may hide real bugs / is inconsistent\n\nWrapping `input.id` in `String()` before parameterising a query is unusual. If `db.get` / the underlying driver already coerces parameters (most SQLite/Postgres drivers do), this is a no-op. If the schema column is `INTEGER`, passing a string may or may not work depending on type affinity.",
+   "prompt_tokens": 5565,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "8e918fdce8330389": {
+   "content": "Based on the provided draft for guide DOC-7, here is a summary of the recurring operational details and features:\n\n*   **API Automation and Limits:** The API supports the same operations as the interface, with a limit of 600 requests per minute per workspace. Calls that create records require an idempotency key.\n*   **Troubleshooting Error Codes:** The console displays specific error codes for failed steps. Codes starting with E4 are user-fixable, while E5 codes indicate provider issues, with resolution times available on the status page.\n*   **Settings Propagation:** Configuration changes apply to all workspace seats within minutes. Signed-in members will see the updated settings after their next page load.\n*   **Audit Logging and Digests:** All changes made in the admin console are logged with the user's identity and timestamp. Workspace owners receive a weekly digest summarizing these changes.\n*   **Delegation Constraints:** Admins can delegate tasks to members with \"billing\" or \"security\" roles, but those members cannot remove owners or change the subscription plan.",
+   "prompt_tokens": 3425,
+   "completion_tokens": 223,
+   "model": "qwen3-32b"
+  },
+  "9ec2eb3af7134322": {
+   "content": "{\"category\":\"Billing, Shipping & Account Issues\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports duplicate charge on invoice INV-20266084, order ORD-48960 still in processing with shipment delay for client visit, mobile app session expiration, and seat count not updating blocking onboarding. Requires billing reversal check, shipping backlog resolution, token refresh investigation, and seat sync confirmation.\"}",
+   "prompt_tokens": 5429,
+   "completion_tokens": 301,
+   "model": "gpt-oss-20b"
+  },
+  "fa312bedb21d9b44": {
+   "content": "**DOC‑7: Managing Your Workspace**\n\n- **Admin console** – Open the console, select the workspace, and make any change (warehouse connection, team invites, security settings, billing, export configuration). Every change is recorded with who made it and when, and owners receive a weekly digest of these updates. Changes propagate to all seats within a few minutes; signed‑in members see them after their next page load.\n\n- **API automation** – The same operations are available via the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency‑key** when creating records.\n\n- **Error handling** – If a step fails, the console shows an error code.  \n  *Codes beginning with **E4** can be resolved by the user (refer to the error‑code guide).*  \n  *Codes beginning with **E5** are platform issues; check the status page for resolution.*\n\n- **Role‑based delegation** – Admins can delegate tasks to members who have the **“billing”** or **“security”** role. Delegated members can perform the assigned actions but cannot remove owners or change the subscription plan.\n\n- **Rate‑limit awareness** – Because API calls share the 600‑requests‑per‑minute quota across all automated tasks, batch or schedule calls to stay within the limit.  \n\nFollow these steps to configure, automate, and monitor workspace settings safely and efficiently.",
+   "prompt_tokens": 2230,
+   "completion_tokens": 441,
+   "model": "gpt-oss-120b"
+  },
+  "e668f5f37eb23ce0": {
+   "content": "Delivery to Pune, India takes 6 to 10 working days. Import duties are paid by the recipient.",
+   "prompt_tokens": 219,
+   "completion_tokens": 24,
+   "model": "qwen3-32b"
+  },
+  "8870899beb07de31": {
+   "content": "**Real bugs**\n\n| # | File / function | Problem | Why it breaks |\n|---|-----------------|----------|---------------|\n| 1 | **All modified functions** | `audit` and `NotFoundError` are used but never imported. The module will",
+   "prompt_tokens": 5766,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "c46891ffcbb6a742": {
+   "content": "{\"category\":\"Billing and Order Fulfillment\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer Daniel Weber reports Pro plan order ORD-69676 still in processing with shipping delay, double billing on invoice INV-20267177, seat count not updating for new hires, and mobile app session expiry. Ticket requires urgent resolution of order shipping, billing reversal, seat sync, and mobile session fix.\"}",
+   "prompt_tokens": 2016,
+   "completion_tokens": 365,
+   "model": "gpt-oss-20b"
+  },
+  "e1a5b5dc590afeb7": {
+   "content": "• Open the admin console and select your workspace to make changes; the action is logged and included in the weekly digest for owners.\n• Settings changes apply to all workspace seats within minutes and are visible to signed-in members on the next page load.\n• Admins can delegate specific tasks to members with the \"billing\" or \"security\" role, though these members cannot remove owners or change the plan.\n• Use the API for automation with a limit of 600 requests per minute per workspace; include an idempotency key for records that create new entries.\n• If an error occurs, code E4 indicates an issue you must fix, while code E5 indicates a problem on our side, with the resolution time listed on the status page.",
+   "prompt_tokens": 3275,
+   "completion_tokens": 156,
+   "model": "qwen3-32b"
+  },
+  "fef4daa2775ca1d9": {
+   "content": "**Cause:**  \n`formatInvoice` calls `new Date(row.someDate).toISOString()`. In production one or more invoices have a `null`, empty, or malformed date (e.g., `'0000-00-00'`). `new Date(null)` returns *Invalid Date*, and calling `toISOString()` throws `RangeError: Invalid time value`. The stack shows the error originates at `invoice.js:119:31`, exactly where the ISO conversion occurs.\n\n**Fix (under 150 words):**  \n\n```js\n// invoice.js\nfunction formatInvoice(row) {\n  // guard against bad dates\n  const raw = row.invoiceDate || row.created_at || row.paid_at;\n  let isoDate;\n  if (raw && !isNaN(Date.parse(raw))) {\n    isoDate = new Date(raw).toISOString();   // valid\n  } else {\n    isoDate = null;                         // or a default like new Date().toISOString()\n    // optional: log warning\n    logger.warn(`Bad date for invoice ${row.id}: ${raw}`);\n  }\n\n  // … build the invoice object, using isoDate where needed\n}\n```\n\nAdd a unit test that feeds a `null`/empty date and ensures `formatInvoice` no longer throws. Deploy the patch and monitor for any remaining `RangeError` logs. This guarantees only valid ISO strings are emitted, eliminating the crash.",
+   "prompt_tokens": 739,
+   "completion_tokens": 399,
+   "model": "gpt-oss-20b"
+  },
+  "5c2be7386e7a74ae": {
+   "content": "**DOC‑7 – Overview of core workspace actions**\n\n- **Changing settings (billing, security, warehouse, export, team invitations, getting started)**  \n  *All changes are saved in the Admin console and take a few minutes to propagate to every seat. Users see the update after they reload a page.*\n\n- **Delegating tasks**  \n  *Admins can assign the “billing” or “security” role to another member. Delegated members can perform the actions for that area but cannot remove owners or change the subscription plan.*\n\n- **Audit trail**  \n  *Every change is logged with the user who made it and the timestamp. Owners receive a weekly digest of all changes.*\n\n- **Error handling**  \n  *If a step fails, the console shows an error code. Codes that start with **E4** are fixable by the user; codes that start with **E5** are internal issues. The status page provides updates on resolved E5 errors.*\n\n- **Automation via API**  \n  *All of the above operations are available through the API. Requests are limited to **600 per minute per workspace** and must include an **idempotency key** when creating records.*\n\nFollow these guidelines to manage your workspace reliably, delegate responsibly, and troubleshoot any issues that arise.",
+   "prompt_tokens": 4550,
+   "completion_tokens": 409,
+   "model": "gpt-oss-120b"
+  },
+  "e17f5fa0a529db5a": {
+   "content": "Error E409 indicates that two admins edited the same record at the same time. To resolve this, reload the page and repeat your change for seat 31. This ensures your updates are applied without conflict from the simultaneous edit.",
+   "prompt_tokens": 358,
+   "completion_tokens": 49,
+   "model": "qwen3-32b"
+  },
+  "537126590949a2ea": {
+   "content": "## Real Bugs\n\n### 1. Missing null check before accessing `row.ref` in the UPDATE statement\n\nIn **every** touched function, the new `if (!row)` guard is added *after* the SELECT but the diff shows it inserted on the line immediately following. However, looking more carefully at the diff structure, the guard **is** present. Let me re-examine.\n\nActually the guard is there. Let me look for other issues.\n\n### 1. `String(input.id)` does not protect against `undefined`/`null`\n\n`String(undefined)` → `\"undefined\"`, `String(null)` → `\"null\"`. These will be passed to the SQL `?` parameter and will silently not match any row, resulting in a `NotFoundError` with a confusing message (`\"no row for undefined\"`). This is a weak guard. If `input.id` is legitimately missing, the error message is misleading. However this is a minor robustness issue; the `ifndef (!row)` check does catch it. **Low severity.**\n\n### 2. **`audit` is not imported / not in scope**\n\nThe diff adds `await audit.log(...)` in every function but there is **no import or definition** of `audit` visible in the diff. If `audit` is not already imported at the module level, every one of these 25 functions will throw a `ReferenceError: audit is not defined` at runtime. This is the **most critical bug**.\n\n### 3. **`NotFoundError` may not be in scope**\n\nSame issue — `throw new NotFoundError(...)` is added in every function. If `NotFoundError` is not imported/defined at module scope, every function will throw `ReferenceError` instead of the intended `NotFoundError`.\n\nThese two (items 2 and 3) are the same class of bug: **new identifiers used without visible import**.\n\n### 4. **The UPDATE on `ledger` is not idempotent and not transactionally coupled to the SELECT**\n\nEvery function does:\n```\nSELECT ... WHERE id = ?\n... \nUPDATE ledger SET settled = 1 WHERE ref = ?\n```\nThere is no `BEGIN/COMMIT` or `SELECT ... FOR UPDATE`. Between the SELECT and the UPDATE, another caller could already have set `settled = 1`, or the row could have been deleted. The audit log would record a \"successful\" settle even if the UPDATE affected 0 rows. **`db.run` return value (rows affected) is not checked.** If 0 rows were updated, the function still returns `{ ok: true, amount }` and logs the audit entry — recording a false success.\n\n### 5. **Amount is read from a different table in some functions than it is used against**\n\nFor example, `issueCredit84` now reads from `sessions` but updates `ledger",
+   "prompt_tokens": 5312,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "abbea9b440c134ce": {
+   "content": "*   **Access and Logging:** Open the admin console for your workspace to make changes; all edits are logged with user and timestamp, and workspace owners receive a weekly summary of activity.\n*   **Propagation and Permissions:** Configuration changes apply to all seats within minutes (visible after the next page load); admins may delegate tasks to members with \"billing\" or \"security\" roles, provided they do not remove owners or alter the plan.\n*   **API Integration:** The API supports these operations with a limit of 600 requests per minute per workspace, requiring an idempotency key for any request that creates records.\n*   **Error Handling:** Failures display specific error codes; codes starting with E4 indicate user-fixable issues, while E5 codes indicate platform-side issues tracked on the status page.",
+   "prompt_tokens": 3505,
+   "completion_tokens": 168,
+   "model": "qwen3-32b"
+  },
+  "4cd5e3a9ada90119": {
+   "content": "{\"category\":\"Billing & Account Issues\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports duplicate billing for annual plan, mobile app session expired, seat count not updated, and order still processing – requires urgent resolution before next billing cycle.\"}",
+   "prompt_tokens": 3936,
+   "completion_tokens": 322,
+   "model": "gpt-oss-20b"
+  },
+  "cd936edbf1fd4e7e": {
+   "content": "**DOC‑7 – Overview of Workspace Administration**\n\n*Inviting team members*  \nUse the admin console to add users to a workspace. Every invitation is logged with who made it and when, and owners receive a weekly digest of changes. Settings you change (e.g., role assignments) are applied to all seats within a few minutes; members see the update after their next page load. Admins can delegate invitation duties to members with the **billing** or **security** role, but delegated users cannot remove owners or change the subscription plan.\n\n*Security settings*  \nIf a step fails, the console displays an error code. Codes that start with **E4** indicate a fix you can apply; codes that start with **E5** are internal issues—check the status page for resolution. Admins may also delegate security‑related tasks to users with the billing or security role, under the same restrictions as above. All security changes are logged and included in the owners’ weekly digest.\n\n*Exporting data & connecting a warehouse*  \nBoth actions can be automated via the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records. Errors follow the same E4/E5 convention described above.\n\n*Billing & invoices*  \nBilling settings follow the same delegation rules (billing or security role) and propagate to all seats within minutes. Changes are logged and reported in the owners’ weekly digest.",
+   "prompt_tokens": 2566,
+   "completion_tokens": 414,
+   "model": "gpt-oss-120b"
+  },
+  "ab3c7ee10aaa41ff": {
+   "content": "**Cause**\n\n`Date.toISOString()` throws **RangeError: Invalid time value** when the `Date` constructor receives `undefined`, `null`, or a value that can’t be parsed into a valid timestamp. In `formatInvoice` the invoice’s date field (`row.date`) is passed straight to `new Date(row.date)` (or implicitly to `toISOString`), and for some rows the database contains a missing/invalid value. When `new Date(undefined)` is called, the internal `time value` is `NaN`, leading to the error when `.toISOString()` is executed.\n\n**Fix**\n\n1. **Guard the value** before converting to `Date`.  \n   ```js\n   const raw = row.date;\n   let iso = null;\n   if (raw !== null && raw !== undefined) {\n     const d = new Date(raw);\n     if (!isNaN(d)) iso = d.toISOString();\n     else console.warn(`Invalid date for invoice ${row.id}: ${raw}`);\n   }\n   // use `iso` (or a fallback) in the output\n   ```\n\n2. **Validate at the database layer** – add a `NOT NULL` constraint or a default value (`CURRENT_TIMESTAMP`) to the `date` column, or clean the data set.\n\n3. **Return a clear error** if the date is essential:\n   ```js\n   if (!iso) throw new Error(`Missing or corrupt date for invoice ${row.id}`);\n   ```\n\nApplying these checks stops the RangeError and ensures only valid dates reach `toISOString`.",
+   "prompt_tokens": 739,
+   "completion_tokens": 478,
+   "model": "gpt-oss-20b"
+  },
+  "a68a4cc9f6202070": {
+   "content": "",
+   "prompt_tokens": 4791,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "f16183e3c5ed07fa": {
+   "content": "*   **Settings and Propagation:** Most administrative changes apply to the entire workspace within a few minutes, with members seeing updates after their next page load.\n*   **Logging and Auditing:** All modifications are recorded with a timestamp and user identity, and workspace owners receive a weekly digest of these changes.\n*   **Access Controls:** Admins can delegate specific tasks to members with \"billing\" or \"security\" roles, though delegated members are restricted from removing owners or changing the subscription plan.\n*   **Error Resolution:** Failed actions display specific error codes; customers can resolve E4-series errors, while the status page tracks the resolution of E5-series (vendor-side) errors.\n*   **API Automation:** Automated operations via the API are rate-limited to 600 requests per minute per workspace and require an idempotency key when creating new records.",
+   "prompt_tokens": 3596,
+   "completion_tokens": 180,
+   "model": "qwen3-32b"
+  },
+  "208c22d3d2076554": {
+   "content": "{\"category\":\"multiple issues – billing, shipping, account access\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports stale seat count blocking new hires, router bundle order ORD‑75535 still processing after 4 Dec 2026 with delayed shipping, duplicate charge INV‑20269640 pending capture, and mobile app session expiration. All issues impact onboarding, billing and urgent delivery, requiring immediate human intervention.\"}",
+   "prompt_tokens": 4641,
+   "completion_tokens": 299,
+   "model": "gpt-oss-20b"
+  },
+  "46b38667b23ca541": {
+   "content": "**Admin console, API and delegation**\n\nYou can manage the workspace from the admin console or by using the API.\n\n* **API** – All create‑record calls must include an idempotency key. The API is limited to 600 requests per minute per workspace.  \n* **Settings changes** – When you save a setting (e.g., warehouse connection, export options, security options, billing & invoices), the change is applied to every seat within a few minutes. Users see the new value after their next page load.  \n* **Error handling** – If a step fails, the console shows an error code. Codes that start with **E4** can be fixed by you; codes that start with **E5** are internal issues. Check the status page for resolution updates.  \n* **Delegation** – Admins can delegate tasks to members who have the **billing** or **security** role. Delegated members can perform the delegated actions but cannot remove owners or change the subscription plan.  \n* **Audit log** – Every change made in the console is recorded with who performed it and when. Owners receive a weekly digest of these changes.\n\nUse the console for ad‑hoc changes and the API for automated workflows, keeping the rate‑limit and idempotency requirements in mind.",
+   "prompt_tokens": 3470,
+   "completion_tokens": 413,
+   "model": "gpt-oss-120b"
+  },
+  "662031f0cfc4ea10": {
+   "content": "Hardware ships from Rotterdam within two working days. Delivery to Pune, India, takes 6 to 10 working days. Please note that import duties are paid by the recipient.",
+   "prompt_tokens": 219,
+   "completion_tokens": 37,
+   "model": "qwen3-32b"
+  },
+  "d180cbde8e60ea4c": {
+   "content": "## Real Bugs\n\n1. **Database table switched incorrectly across the board.**\n   Nearly every hunk changes the `SELECT ... FROM <table>` to a *different* entity than the function name implies (e.g. `formatInvoice226` now reads from `seats`, `parseWebhook121` from `invoices`, `syncSeats121` from `orders`, `loadSession227`/`loadSession390` from `seats`/`invoices`, etc.). This looks like a mass-finding/replace error. All downstream logic (`row.amount`, `row.ref`) will now operate on the wrong row, and the `UPDATE ledger` / `audit.log` calls will reference a `ref` belonging to an unrelated entity. **These table names must be reverted to whatever they were before the diff, verified per-function.**\n\n2. **`row.ref` may not exist on the new target tables.**\n   Functions that now read from `seats`, `sessions`, `orders`, or `invoices` still do `row.ref` and pass it into `UPDATE ledger ... WHERE ref = ?`. Not every table has a `ref` column (e.g. `seats` and `sessions` often don't). If the column is absent, `row.ref` is `undefined`, and the UPDATE will silently match **zero rows** (or throw, depending on driver), meaning the ledger entry is never settled while the function still returns `{ ok: true }`.\n\n3. **Missing input validation / non-numeric coercion via `String(input.id)`.**\n   If `input.id` is `null`/`undefined`/`{} `or a malicious string, `String(input.id)` produces `\"null\"`, `\"undefined\"`, `\"[object Object]\"`, etc. The query then won't match, so you throw a `NotFoundError` with a confusing message rather than a 400/BadRequest. Add a real validator (`if (typeof input.id !== 'number' && typeof input.id !== 'string') throw new BadRequestError(...)` and `/^\\d+$/` check for string IDs).\n\n4. **No null-guard before `row.amount`.**\n   You added `if (!row) throw ...`, which is good — but you do **not** guard `row.amount`. If the matched row has `amount = NULL`, `Math.round(null * 100) / 100` → `NaN`, and `NaN > input.limit` is `false`, so you proceed to `UPDATE ledger` and `audit.log` with `amount: NaN` and return `{ ok: true, amount: NaN }`. Add `if (row.amount == null) throw new DataError(...)`.\n\n5. **`audit.log` reference is ambiguous / possibly undefined in scope.**\n   `audit` is not defined",
+   "prompt_tokens": 4692,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "3d3700b4c55d4e2b": {
+   "content": "{\"category\":\"Seat Management\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer added 17 seats but admin page still shows old count and new hires cannot accept invitations; order ORD-98563 remains processing and shipping is delayed; billing shows a duplicate charge and a declined payment; mobile app logs out on login.\"}",
+   "prompt_tokens": 3477,
+   "completion_tokens": 445,
+   "model": "gpt-oss-20b"
+  },
+  "256706e473c7e1e1": {
+   "content": "- **Error handling** – When a step fails the console shows an error code. Codes that start with **E4** can be fixed by the user; codes that start with **E5** are platform‑side issues and their resolution is posted on the status page.  \n\n- **Applying changes** – Settings changed in the admin console are propagated to every seat in the workspace within a few minutes. Logged‑in members see the update after their next page load.  \n\n- **Audit trail** – All changes made in the admin console are logged with the user and timestamp, and workspace owners receive a weekly digest of those changes.  \n\n- **Delegation** – Admins can assign the “billing” or “security” role to other members so they can perform those tasks, but delegated users cannot remove owners or modify the subscription plan.  \n\n- **Automation via API** – The same operations are available through the API. Requests are limited to **600 calls per minute per workspace** and must include an **idempotency key** when creating records.  ",
+   "prompt_tokens": 3554,
+   "completion_tokens": 348,
+   "model": "gpt-oss-120b"
+  },
+  "a83842c1e85894f8": {
+   "content": "The `RangeError` occurs because `Date.toISOString()` fails when the date is invalid. The provided snippets likely omit line 143, which probably executes `new Date(row.date).toISOString()`. If `row.date` is `null`, `undefined`, or in an unparseable format, `new Date()` creates an \"Invalid Date\".\n\n**Fix:**\nValidate the date before conversion. In `invoice.js` (near line 143):\n\n```javascript\nconst d = new Date(row.date);\nif (isNaN(d)) throw new Error('Invalid date format');\nconst isoDate = d.toISOString();\n```\n\nOr use a safe helper:\n```javascript\nconst toSafeISO = (val) => {\n  const d = new Date(val);\n  return isNaN(d) ? null : d.toISOString();\n};\n```\n\nAlso, verify the `row.date` column always contains valid ISO 8601 or SQL datetime strings in your database.",
+   "prompt_tokens": 751,
+   "completion_tokens": 208,
+   "model": "qwen3-32b"
+  },
+  "5528e878d697f0d4": {
+   "content": "**Administration overview**\n\n- **Delegating tasks** – Admins can assign billing, security, or warehouse‑related duties to members who have the *billing* or *security* role. Delegated members can change settings but cannot remove owners or modify the subscription plan.\n\n- **Changing settings** – All changes made in the admin console (billing, security, team invites, warehouse connections, data export, or getting‑started steps) are saved instantly and propagated to every seat in the workspace within a few minutes. Users see the update after their next page load.\n\n- **Audit log** – Every change is recorded with the user who made it and the timestamp. Owners receive a weekly digest of these actions.\n\n- **Automation API** – The same operations are available via the API. Requests are limited to 600 per minute per workspace and must include an idempotency key when creating records.\n\n- **Error handling** – If a step fails, the console shows an error code. Codes starting with **E4** can be resolved by the admin; codes starting with **E5** are platform‑side issues, with status and resolution details posted on the status page.",
+   "prompt_tokens": 2532,
+   "completion_tokens": 368,
+   "model": "gpt-oss-120b"
+  },
+  "a02491a318adf950": {
+   "content": "Error E409 indicates that two administrators edited the same record simultaneously. To resolve this, please reload the page and then repeat your desired change. This should allow you to successfully edit seat 15.",
+   "prompt_tokens": 358,
+   "completion_tokens": 43,
+   "model": "qwen3-32b"
+  },
+  "f03acb2c87f12085": {
+   "content": "{\n  \"category\": \"billing_dispute\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports duplicate charge of 298.00 EUR on invoice INV-20263418 that appears as completed on card statement, conflicting with agent claims of 'pending authorisation'. Customer requires resolution before month-end close on Friday. Other issues in thread (order delay, seat sync) have been addressed or are in progress, but the billing discrepancy is urgent and requires manual verification/reversal.\"\n}",
+   "prompt_tokens": 3216,
+   "completion_tokens": 122,
+   "model": "qwen3-32b"
+  },
+  "e52bf2882fd00a6e": {
+   "content": "**PR #431 – change 1098**  \nBelow is the review ordered **(real bugs → style / consistency issues)**.  \n\n---\n\n## 🚨 Real bugs / functional regressions  \n\n| Function | What was changed | Why it is a bug (or will break the build) |\n|----------|------------------|-------------------------------------------|\n| **parseWebhook112** | `invoices → orders` (and added `String(input.id)`) | The webhook is defined to work on *invoice* rows – the `orders` table does **not** contain the `amount` and `ref` columns that the rest of the function expects. This will throw a *column‑not‑found* SQLite error at runtime. |\n| **loadSession306** | `invoices → seats` | The name *loadSession* implies it should read a *session* (or at least the same table the original code used – `invoices`). Switching to `seats` means the row will not have the expected `ref` field and the business rule is wrong. |\n| **formatInvoice152** | `seats → sessions` | The function name is *formatInvoice* – it should be operating on the `in",
+   "prompt_tokens": 2644,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "dbf2c6d3ac7c6da1": {
+   "content": "- **API rate limits and idempotency** – Automation calls are allowed up to 600 requests per minute per workspace. Every request that creates a record must include an idempotency key to avoid duplicate data.  \n\n- **Admin‑console changes are tracked** – All changes made in the admin console (e.g., billing, security, warehouse, export settings) are logged with the user and timestamp, and owners receive a weekly digest of those changes.  \n\n- **Delegating tasks** – Workspace owners can grant the *billing* or *security* role to other members. Delegated members can perform the associated tasks but cannot remove owners or change the subscription plan.  \n\n- **Settings propagation** – Changes saved in the console (billing, security, warehouse connections, export options, team invitations, etc.) are applied to every seat in the workspace within a few minutes; users see the updates after their next page load.  \n\n- **Error handling** – When a step fails, the console shows an error code. Codes beginning with **E4** indicate a fix the user can apply; codes beginning with **E5** are platform‑side issues, whose resolution status is posted on the status page.",
+   "prompt_tokens": 4231,
+   "completion_tokens": 319,
+   "model": "gpt-oss-120b"
+  },
+  "c247f1ac029ea33f": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports duplicate charge for router bundle (278.00 EUR) on Invoice INV-20267375 with a strict deadline due to finance month-end close on Friday. Financial logs show repeated payment declines (do_not_honor) and pending authorizations. Agents have provided conflicting or generic responses, and the ticket has cycled through 'waiting on customer' status multiple times. High priority due to financial impact, strict deadline, and apparent resolution failure for the billing issue.\"\n}",
+   "prompt_tokens": 5720,
+   "completion_tokens": 135,
+   "model": "qwen3-32b"
+  },
+  "ab57544f0769fcdb": {
+   "content": "**Managing Workspace Settings**\n\nAll workspace‑level changes are made in the Admin Console. First select the workspace you want to edit. Every change is recorded with the user’s name and timestamp, and owners receive a weekly digest of these actions.\n\nChanges you save are applied to every seat in the workspace within a few minutes; members see the update the next time they load a page.\n\n**Delegation**  \nAdmins can assign the “billing” or “security” role to other members so they can perform these tasks. Delegated members cannot remove owners or change the subscription plan.\n\n**Error handling**  \nIf a step fails, the console shows an error code. Codes beginning with **E4** indicate a problem you can resolve; codes beginning with **E5** are internal and are resolved by us. The status page provides updates for the latter.\n\n**Automation**  \nBoth the Settings UI and the API support the same operations. API calls are limited to 600 requests per minute per workspace and must include an idempotency key when creating records.\n\nUse these guidelines to configure your workspace quickly, delegate safely, and troubleshoot any issues that arise.",
+   "prompt_tokens": 3959,
+   "completion_tokens": 323,
+   "model": "gpt-oss-120b"
+  },
+  "55e439c50411c20a": {
+   "content": "The error occurs because `row.due_date` (or similar timestamp field) is invalid (e.g., `null`, `undefined`, or a malformed string), causing `new Date(invalid).toISOString()` to throw.\n\n**Fix:**\nAdd validation before converting to ISO string:\n\n```javascript\n// In formatInvoice, before line 104\nif (!row.due_date) {\n  throw new Error(`Invalid date for invoice ${input.id}`);\n}\n\nconst isoDate = new Date(row.due_date).toISOString();\n```\n\nOr use safe parsing:\n```javascript\nconst dateObj = new Date(row.due_date);\nif (isNaN(dateObj.getTime())) {\n  throw new Error(`Invalid timestamp: ${row.due_date}`);\n}\nconst isoDate = dateObj.toISOString();\n```\n\n**Root Cause:** Database contains invalid/null timestamps. Audit recent data migrations or incomplete writes.",
+   "prompt_tokens": 751,
+   "completion_tokens": 195,
+   "model": "qwen3-32b"
+  },
+  "3b579c4486c64aac": {
+   "content": "**Real bugs (must be fixed before the PR can be merged)**  \n\n| # | File / function | Problem | Why it breaks the app |\n|---|----------------|---------|----------------------|\n| 1 | **All the functions** (`syncSeats308`, `retryPayment103`, `loadSession59`, …) | **The table name was changed to the wrong one** (e.g. `syncSeats308` now reads from `seats` instead of `orders`, `parseWebhook62` now reads from `orders` instead of `seats`, `syncSeats108` now reads from `invoices` instead of `seats`, etc.). | The code will either return `null` (triggering the new `NotFoundError`) or, worse, operate on a completely different record set. Down‑stream logic (price calculations, ledger updates, audit trails) will be based on the wrong data – leading to financial inconsistencies and flaky tests. |\n| 2 | **All the functions",
+   "prompt_tokens": 2646,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "8abb68dfb59a57bc": {
+   "content": "Here is a summary of the provided text for guide DOC-7:\n\n*   **Premises and Status Page:** This document is a compilation of scattered draft subsections rather than a coherent guide, containing three identical paragraphs repeated multiple times.\n*   **Page Break Management:** The text lacks standard document structure, headers, or logical flow, making it unusable as customer-facing documentation.\n*   **Call to Action:** The source text does not contain any calls to action, questions, or directives for the user.\n*   **Correction Required:** The document requires complete restructuring to remove duplicate content and organize the information into a logical sequence before it can be finalised.",
+   "prompt_tokens": 1940,
+   "completion_tokens": 137,
+   "model": "qwen3-32b"
+  },
+  "86b8426cc50288e8": {
+   "content": "{\"category\":\"billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports duplicate charge for invoice INV-20263236, multiple declined payment retries, order ORD-97937 stuck in processing, seat count not updating, and mobile app session expiration. Requires human intervention to resolve billing dispute, confirm payment status, release order hold, and address seat sync and app issues.\"}",
+   "prompt_tokens": 5319,
+   "completion_tokens": 265,
+   "model": "gpt-oss-120b"
+  },
+  "55206e61c2bb6bdb": {
+   "content": "**Managing your workspace**\n\n- **Invite and automate** – Use the UI or the API (max 600 requests / minute per workspace) to add members. When the API creates records, include an *idempotency‑key* to avoid duplicates.  \n- **Roles and delegation** – Admins can delegate tasks to members with the **Billing** or **Security** role. Delegates can change settings but cannot remove owners or change the subscription plan.  \n- **Security settings** – Adjust security options in the admin console. All changes are logged (who, when) and owners receive a weekly digest. Settings propagate to every seat within a few minutes; users see updates after their next page load.  \n- **Connecting a data warehouse** – If a step fails, the console shows an error code. Codes starting with **E4** are fixable by you; **E5** codes indicate platform‑side issues—check the status page for resolution.  \n- **Billing and invoices** – Open the admin console, select the workspace, and modify billing details. Every change is recorded and included in the weekly owner digest.  \n- **Exporting data** – Export operations are also available via the API with the same rate limit and idempotency requirement. Export settings follow the same propagation rules as other workspace settings.  \n\nAll changes take effect for signed‑in members after their next page refresh.",
+   "prompt_tokens": 4417,
+   "completion_tokens": 447,
+   "model": "gpt-oss-120b"
+  },
+  "22fea5a6ecfef76c": {
+   "content": "Hardware ships within two working days. Delivery to India, including Pune, takes 6 to 10 working days. The recipient is responsible for paying import duties. Regarding order ORD-11127, it will follow this standard international timeline and cost structure.",
+   "prompt_tokens": 219,
+   "completion_tokens": 55,
+   "model": "qwen3-32b"
+  },
+  "6c0d8dcc94c805d1": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports double charge of 26.00 EUR on Invoice INV-20261888 despite agents stating the second charge is a pending authorization. Billing system logs show multiple declined payment retries. Customer has a hard deadline for month-end close on Friday and requests a fix before the next billing run.\"\n}",
+   "prompt_tokens": 4041,
+   "completion_tokens": 99,
+   "model": "qwen3-32b"
+  },
+  "2f78ff5936e1d2fa": {
+   "content": "*   Generic introductory text is duplicated across all sections, lacking specific instructions for inviting teams, warehouse connections, billing, or data exports.\n*   \"Getting started\" and \"Security settings\" contain contradictory content; the same sections reference unrelated topics such as API rate limits, delegation roles, and specific error codes.\n*   Critical technical details, including 600-requests-per-minute API limits and idempotency key requirements, are incorrectly associated with non-technical topics like \"Inviting your team.\"\n*   Error handling information is inconsistently distributed, with E4/E5 code definitions appearing in sections that do not logically involve API failures or data processing.\n*   The document fails to provide unique, actionable steps for any specific feature, resulting in a draft where every section reads as an incorrect copy-paste of general admin notes.",
+   "prompt_tokens": 2591,
+   "completion_tokens": 173,
+   "model": "qwen3-32b"
+  },
+  "5fb9a0c1f98a5f0d": {
+   "content": "The error occurs because `row.amount` is likely `null` or `undefined` (or a non-numeric string), causing `Math.round(row.amount * 100)` to produce `NaN`. Although the stack trace points to `toISOString`, `Invalid time value` is often thrown by underlying numeric conversions when `NaN` is passed into date/n time handling. The fix is to validate data types before conversion.\n\nReplace:\n```javascript\nconst amount = Math.round(row.amount * 100) / 100;\n```\nWith:\n```javascript\nconst amount = Number.isFinite(Number(row.amount)) ? Math.round(Number(row.amount) * 100) / 100 : 0;\n```\nOr better, throw a specific error if the amount is invalid, preventing silent financial discrepancies. Ensure your database schema enforces `NOT NULL` on the `amount` column to prevent this at the source.",
+   "prompt_tokens": 751,
+   "completion_tokens": 197,
+   "model": "qwen3-32b"
+  },
+  "e458a033d2ca2c1f": {
+   "content": "**DOC‑7 – Key admin actions**\n\n- **Inviting and managing team members** – Open the Admin Console, select the workspace, and add or remove users. Every change is logged with who made it and when, and owners receive a weekly digest. You can also use the API (up to 600 requests / minute per workspace) – include an idempotency key when creating records.\n\n- **Billing and invoices** – All billing settings you change apply to every seat in the workspace within a few minutes; users see the update after their next page load. Owners can delegate billing tasks to members with the *billing* role, but delegated users cannot remove owners or change the plan.\n\n- **Connecting a data warehouse** – Configure the connection in the Admin Console or via the API (same rate limits as above). Settings propagate to all seats within minutes.\n\n- **Exporting data** – Export jobs are started from the Admin Console or the API. Delegation works the same as for billing: members with the *security* role can run exports but cannot alter owners or the plan.\n\n- **Security settings** – Adjust security options in the Admin Console; changes are logged and digested weekly. API changes follow the 600‑request‑per‑minute limit and require an idempotency key.\n\n- **Error handling** – If a step fails, the console shows an error code. Codes beginning with **E4** indicate a problem you can fix; codes beginning with **E5** are platform issues. Check the status page for resolution updates.",
+   "prompt_tokens": 3061,
+   "completion_tokens": 457,
+   "model": "gpt-oss-120b"
+  },
+  "6f11c054154fa16b": {
+   "content": "Error E409 indicates that two administrators edited the same record simultaneously. To resolve this, please reload the page and repeat your change. This prevents conflicting updates to the seat information.",
+   "prompt_tokens": 358,
+   "completion_tokens": 38,
+   "model": "qwen3-32b"
+  },
+  "ebc81f9a5b70ac3d": {
+   "content": "{\n \"category\": \"billing\",\n \"priority\": \"high\",\n \"needs_human\": true,\n \"summary\": \"Customer reports duplicate charge of 249.00 EUR on invoice INV-20264426. Agents claimed the second charge was a pending authorization that would drop off, but system logs show multiple payment attempts (1-4) resulting in 'declined' with code 'do_not_honor', indicating a failed transaction or technical error, and the customer's card statement shows both payments. Customer requested resolution before the next billing cycle (Friday). \"\n}",
+   "prompt_tokens": 3957,
+   "completion_tokens": 126,
+   "model": "qwen3-32b"
+  },
+  "98df75414966ce9f": {
+   "content": "",
+   "prompt_tokens": 4405,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "5203a7c8f4390139": {
+   "content": "- **Error handling:** When a step fails, the console shows an error code. Codes that start with **E4** can be fixed by the user; codes that start with **E5** are platform issues and are resolved on the status page.  \n\n- **Admin console & logging:** All workspace changes are made in the admin console, are recorded with the user and timestamp, and owners receive a weekly digest of those changes.  \n\n- **Delegating tasks:** Admins can delegate inviting members, exporting data, connecting a warehouse, and managing billing or security to users who have the **“billing”** or **“security”** role. Delegated users cannot remove owners or change the subscription plan.  \n\n- **Settings propagation:** Changes to warehouse connections, security settings, billing, etc., are applied to every seat in the workspace within a few minutes; members see the updates after their next page load.  \n\n- **API access:** The same operations are available via the API, limited to **600 requests per minute per workspace**. When creating records, include an **idempotency key** to ensure safe retries.",
+   "prompt_tokens": 4804,
+   "completion_tokens": 499,
+   "model": "gpt-oss-120b"
+  },
+  "f915da836a897940": {
+   "content": "{\n  \"category\": \"Technical & Billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports multiple unresolved issues: 1) Mobile app persistent 'session expired' errors despite fixes; 2) Admin page seat count not updating (29 seats) blocking onboarding; 3) Billable concern regarding duplicate charges on INV-20265821 with 'do_not_honor' payment retries and a hard deadline of Friday; 4) Order ORD-55734 stuck in 'processing' due to warehouse backlog. Requires human intervention to resolve billing disputes and technical blocks.\"\n}",
+   "prompt_tokens": 2774,
+   "completion_tokens": 142,
+   "model": "qwen3-32b"
+  },
+  "4dddef3f9f58a737": {
+   "content": "**Using the admin console**\n\n1. **Access & logging** – Open the admin console, select the workspace you want to modify, and make your changes. Every change is recorded with the user’s name and the timestamp; owners receive a weekly digest of these updates.\n\n2. **Error handling** – If a step fails, the console shows an error code.  \n   * Codes that start with **E4** can be resolved by the admin (refer to the in‑app guide).  \n   * Codes that start with **E5** are system issues; check the status page for resolution updates.\n\n3. **Delegating tasks** – Admins can assign the following roles to other members: **billing** or **security**. Delegated members can perform the tasks listed for their role but cannot remove owners or change the subscription plan.\n\n4. **Propagation of settings** – Changes to the warehouse connection, team invitations, or billing settings are applied to every seat in the workspace within a few minutes. Users see the update after their next page load.\n\n5. **API automation** – The same operations are available via the API. Requests are limited to **600 per minute per workspace** and must include an **idempotency key** when creating records.",
+   "prompt_tokens": 4024,
+   "completion_tokens": 348,
+   "model": "gpt-oss-120b"
+  },
+  "26066e58aa128142": {
+   "content": "Cause: `date.toISOString()` throws `RangeError` if the stored timestamp is `NaN` (invalid). The code calls `toISOString()` on `row.created_at` (presumably) without validating it. If the DB column contains `NULL`, an empty string, or a non-numeric epoch, JS converts it to an invalid `Date`.\n\nFix: Validate the timestamp before formatting. Add a guard like:\n```javascript\nif (!row.created_at || isNaN(Date.parse(row.created_at))) {\n  throw new Error('Invalid invoice date');\n}\nconst iso = new Date(row.created_at).toISOString();\n```\nOr, if the date is optional, handle the null case explicitly.\n\nNote: Your provided snippets for `formatInvoice54`, `issueCredit37`, `loadSession76`, and `applyRefund34` do not show `toISOString()`. Ensure the actual production function `formatInvoice` (line 128) is updated with this validation, as the error trace points to `invoice.js`, not `session.js`/`auth.js`/`billing.js`.",
+   "prompt_tokens": 751,
+   "completion_tokens": 232,
+   "model": "qwen3-32b"
+  },
+  "d530c4f4f5628dba": {
+   "content": "## Review of PR #431, change 1130\n\n### Bugs\n\n1. **Duplicate function name (`loadSession377` at line ~9049)**\n   This diff shows `loadSession377` at `@@ -9049,17`, but another later hunk shows `parseWebhook377` at the same line anchor `@@ -9049,17`. Two exported functions cannot coexist at the same file location under the same name pattern — this smells like either a mislabelled diff hunk or a genuine duplicate export. If both exist in the final file, one will shadow the other (or cause a duplicate-export error at module load). Please verify the final file has no duplicate `export async function` declarations with the same identifier.\n\n2. **Cross-table references: `row.ref` may not exist on all tables**\n   Every function now reads from a different table (`seats`, `invoices`, `sessions`, `orders`) but then does:\n   ```js\n   await db.run('update ledger set settled = 1 where ref = ?', row.ref);\n   await audit.log({ ..., ref: row.ref, ... });\n   ```\n   If one of these tables (e.g. `seats` or `sessions`) does **not** have a `ref` column, `row.ref` will be `undefined`, and the `UPDATE` will match nothing (silent no-op) or the audit log will record `ref: undefined`. This is a real data-integrity bug for any table that lacks that column. Please confirm every source table has a `ref` column, or guard with a null-check.\n\n3. **`NotFoundError` not wrapped/translated for API consumers**\n   `throw new NotFoundError(...)` propagates raw to the caller. If the HTTP layer expects a specific error shape (e.g. `{ status: 404, body: … }`), a bare `NotFoundError` may surface as a 500. Verify the error handler catches `NotFoundError` and maps it to a 404 response.\n\n4. **`String(input.id)` on a potentially-`null`/`undefined` `id`**\n   If `input.id` is `undefined`, `String(undefined)` produces the literal string `\"undefined\"`, which will hit the DB (returning `NULL` row → 404), so it's recoverable but wastes a query and produces a confusing error message. A cheap guard (`if (!input.id) throw …`) before the query is preferable.\n\n### Style / Minor\n\n- The `reason: 'over_limit'` addition to the failure return is a good improvement; make sure all API consumers that previously destructured `{ ok }` now also handle the new `reason`/`amount` fields.\n",
+   "prompt_tokens": 3373,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "4e94bc0ca02926dc": {
+   "content": "- Use the admin console to manage a workspace; every change is logged with the user and timestamp, and owners receive a weekly digest.  \n- Admins can delegate tasks (security, billing, team invites, warehouse connection, exporting data, invoicing) to members with the **billing** or **security** role; delegated members cannot remove owners or change the plan.  \n- Settings saved in the console are applied to all seats in the workspace within a few minutes; signed‑in members see the updates after the next page load.  \n- The same operations are available via the API for automation. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.  \n- If a step fails, the console displays an error code: codes starting with **E4** are fixable by the user, while **E5** codes indicate platform‑side issues; check the status page for resolution updates.",
+   "prompt_tokens": 4963,
+   "completion_tokens": 263,
+   "model": "gpt-oss-120b"
+  },
+  "e71fd6754912fd2d": {
+   "content": "{\n  \"category\": \"Billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports duplicate charge of 88.00 EUR on Invoice INV-20268042 for the annual Business plan, with a strict deadline (month-end closing) this Friday. Although support indicated the second charge is a pending authorization, the customer continues to perceive it as a double charge and requests a fix. Team lead approval is required for any refund or credit.\"\n}",
+   "prompt_tokens": 4269,
+   "completion_tokens": 113,
+   "model": "qwen3-32b"
+  },
+  "b0876e834025b697": {
+   "content": "**DOC‑7 – Key admin tasks (under 200 words)**  \n\n- **Delegating work** – Admins can assign the *billing* or *security* role to a member so they can export data, manage the warehouse connection, invite teammates, or change billing settings. Delegated members cannot remove owners or change the plan.  \n\n- **Making changes** – All workspace changes are performed in the admin console. Every action is logged with the user and timestamp, and owners receive a weekly digest of the changes. Settings saved in the console apply to every seat within a few minutes; users see the update after their next page load.  \n\n- **Automation via API** – The same operations are available through the API. Calls are limited to 600 requests per minute per workspace and must include an idempotency key when creating records.  \n\n- **Error handling** – If a step fails, the console shows an error code. Codes that start with **E4** are fixable by the user; codes that start with **E5** are system errors. Check the status page for the resolution timeline.  \n\n- **Exporting data** – Export can be run by an admin or a delegated billing/security member.  \n\n- **Connecting a warehouse** – Configure the connection in the console or via the API; the same logging, limits, and error rules apply.  \n\n- **Inviting the team** – Invite new members from the console or automate with the API, respecting the same rate limits and idempotency requirements.  \n\n- **Billing & invoices** – View and edit billing information in the console or automate via the API; changes propagate quickly across the workspace.  ",
+   "prompt_tokens": 3964,
+   "completion_tokens": 474,
+   "model": "gpt-oss-120b"
+  },
+  "e2d462b2c1b9372c": {
+   "content": "Delivery to Pune, India, takes 6 to 10 working days. Import duties are paid by the recipient.",
+   "prompt_tokens": 219,
+   "completion_tokens": 25,
+   "model": "qwen3-32b"
+  },
+  "c8b918549e501354": {
+   "content": "## Code Review: PR #502, Change 1137\n\n### Real Bugs\n\n1. **Potential `TypeError` on null/undefined `row.amount`**\n   All 24 functions now successfully pass the `if (!row)` guard, but if the row exists and `amount` is `NULL` in the database, `Math.round(row.amount * 100)` throws `TypeError: Cannot read properties of null` or produces `NaN`. The original code had the same latent issue, but since this PR already adds defensive checks, it's a good opportunity to fix it.\n\n2. **No consistent column guarantees across randomly-assigned tables**\n   The diff wires many functions to look up *unrelated* tables (e.g., `closeTicket366` reads from `invoices` → updates `ledger` via `row.ref`; `issueCredit124` reads from `seats` → updates `ledger`). This \"pick any table\" pattern is almost certainly a generation artifact rather than intentional business logic. Each `db.get` + `db.run` pair assumes the chosen table has both `amount` and `ref` columns. If any of `sessions`, `seats`, `orders`, or `invoices` lacks `ref` (which is plausible—e.g., `seats` likely doesn't have a `ref` column), the `db.run` will update zero rows or worse, the initial `SELECT *` may not even include `ref`, making `row.ref` `undefined` and silently no-op'ing the ledger update. **This needs architectural review**: the table-to-function mapping is nonsensical and the `ledger.ref` integrity is at risk.\n\n3. **Missing input validation**\n   `input.id`, `input.limit`, and `input.userId` are used without validation. If `input.id` is `null`/`undefined`, `String(input.id)` becomes `\"null\"`/`\"undefined\"` and the query either throws or returns no row (the new guard catches that, but the error message is confusing). If `input.limit` is `undefined`, `amount > undefined` is `false`, so over-limit checks are silently bypassed. If `input.userId` is missing, the audit log records `by: undefined`.\n\n---\n\n### Style / Minor\n\n- **`String(input.id)` is redundant** if IDs are already strings; if they're numeric, relying on SQLite's implicit type coercion for the `?` parameter is fine and `String()` adds no safety—just noise. Pick one convention.\n- **Audit log calls lack error handling.** If `audit.log` throws (e.g., slow I/O, missing logger), the entire operation fails *after* the ledger mutation has already been persisted, leaving an inconsistent state with no compensation.\n- **Reused `row.ref` may be stale.** The",
+   "prompt_tokens": 5789,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "df94fe3b116fbf00": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports duplicate charge of 314 EUR on invoice INV-20264210, with a strict deadline before month-end close (Friday). System logs show 4 declined payment retries despite agent claims that the second charge is a pending auth that will drop off. This discrepancy, combined with the financial deadline, requires immediate human verification of the billing state.\"\n}",
+   "prompt_tokens": 4647,
+   "completion_tokens": 110,
+   "model": "qwen3-32b"
+  },
+  "2e4f16dc4752211c": {
+   "content": "- **Error handling** – When an export (or other) step fails, the console shows an error code. Codes that start with **E4** can be resolved by the user; codes that start with **E5** are system‑side issues and are tracked on the status page.  \n\n- **Task delegation** – Admins can assign the following tasks to members who hold the **Billing** or **Security** role: getting started, connecting a warehouse, exporting data, inviting team members, billing & invoices, and security settings. Delegated members cannot remove owners or change the workspace plan.  \n\n- **Change tracking** – All changes made in the admin console are logged with the user and timestamp. Workspace owners receive a weekly digest of these changes.  \n\n- **Propagation of settings** – Settings saved in any section (e.g., security, export, warehouse, billing) are applied to every seat in the workspace within a few minutes. Users see the updates after their next page load.  \n\n- **API automation** – The same operations are available via the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.  ",
+   "prompt_tokens": 3306,
+   "completion_tokens": 429,
+   "model": "gpt-oss-120b"
+  },
+  "f75c4a4000c72429": {
+   "content": "The `RangeError` occurs because `row.amount` is `null` or `undefined` when `Math.round(row.amount * 100)` is executed. Multiplying by 100 yields `NaN`, causing `Math.round` to return `NaN`. Passing `NaN` to date/amount logic downstream triggers the \"Invalid time value\" error (often masked by stack traces in libraries).\n\nTo fix this, add a guard clause before calculating `amount`. If `row.amount` is null/undefined, throw a specific error or return a safe default. For example:\n`if (row.amount == null) throw new ValidationError('amount is missing');`\nThis prevents `NaN` propagation and provides a clear debugging signal for data integrity issues.",
+   "prompt_tokens": 751,
+   "completion_tokens": 156,
+   "model": "qwen3-32b"
+  },
+  "b9870d8d91cf31d9": {
+   "content": "Hello,\n\nError E409 occurs when two admins edit the same record simultaneously. To resolve this, please reload the page and repeat your change to seat 23. If the issue persists, please contact us for further assistance.\n\nBest regards,  \nSupport Team",
+   "prompt_tokens": 358,
+   "completion_tokens": 56,
+   "model": "qwen3-32b"
+  },
+  "49e80733a5c1d17e": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports double charge on invoice INV-20268956 due to declined payment retries (do_not_honor), which contradicts the agent's claim that the second charge is a pending authorization that will drop off. Customer has a strict deadline (Friday) for finance closure. Other issues (mobile login, seat count sync, order status) have previous responses.\"\n}",
+   "prompt_tokens": 3278,
+   "completion_tokens": 110,
+   "model": "qwen3-32b"
+  },
+  "2c67b60bb78ca2f2": {
+   "content": "## Bugs\n\n1. **Incorrect table names in SQL queries (mass refactoring error)**\n\nA large number of functions have their `db.get` table name changed to a *different* table than the original, which will query the wrong data or throw errors at runtime (if the substituted table lacks `amount`/`ref` columns, or if the id space differs).\n\nMapping of functions where the table was changed incorrectly (old → new):\n\n| Function | Old table | New table |\n|---|---|---|\n| `formatInvoice274` | `invoices` | `sessions` |\n| `formatInvoice367` | `seats` | `orders` |\n| `loadSession125` | `sessions` | `invoices` |\n| `syncSeats240` | `sessions` | `orders` |\n| `issueCredit10` | `seats` | `sessions` |\n| `issueCredit182` | `orders` | `seats` |\n| `retryPayment111` | `sessions` | `sessions` ✓ (same) |\n| `applyRefund99` | `seats` | `invoices` |\n| `retryPayment380` | `seats` | `seats` ✓ (same) |\n| `formatInvoice185` | `orders` | `sessions` |\n| `issueCredit285` | `orders` | `sessions` |\n| `applyRefund120` | `orders` | `sessions` |\n| `syncSeats88` | `invoices` | `invoices` ✓ (same) |\n| `syncSeats335` | `seats` | `orders` |\n| `retryPayment94` | `orders` | `orders` ✓ (same) |\n| `parseWebhook175` | `seats` | `sessions` |\n| `loadSession40` | `seats` | `sessions` |\n| `formatInvoice221` | `invoices` | `seats` |\n| `retryPayment227` | `invoices` | `orders` |\n| `syncSeats32` | `seats` | `sessions` |\n| `retryPayment279` | `invoices` | `orders` |\n| `parseWebhook272` | `orders` | `seats` |\n| `retryPayment278` | `seats` | `invoices` |\n| `closeTicket338` | `orders` | `seats` |\n| `formatInvoice224` | `orders` | `seats` |\n| `applyRefund323` | `",
+   "prompt_tokens": 6643,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "a9b007cebceef5de": {
+   "content": "*   **API Usage:** The API supports the same operations as the console for automation, with a rate limit of 600 requests per minute per workspace; requests that create new records must include an idempotency key.\n*   **Error Handling:** If a process fails, the console displays an error code. Codes starting with E4 indicate issues you can resolve, while codes starting with E5 indicate our fault, with resolution times tracked on the status page.\n*   **Delegation:** Admins can assign tasks to team members holding the \"billing\" or \"security\" role; however, these delegated members cannot remove owners or change the billing plan.\n*   **Configuration Changes:** You can manage settings via the admin console by selecting the specific workspace. All changes are logged with the user and timestamp, and owners receive a weekly summary of modifications.\n*   **Propagation Time:** Saved settings apply to all seats in the workspace within a few minutes. Currently signed-in members will see the changes after their next page load.",
+   "prompt_tokens": 2745,
+   "completion_tokens": 212,
+   "model": "qwen3-32b"
+  },
+  "0353f904f549111c": {
+   "content": "{\"category\": \"Multi-issue\", \"priority\": \"high\", \"needs_human\": true, \"summary\": \"Customer reports four distinct issues: (1) Alleged double billing for INV-20269893 with a hard deadline of Friday; (2) Order ORD-39881 stuck in processing since Dec 3 with a client visit deadline next week; (3) Seat count not updating in admin panel blocking 18 new hires' onboarding; (4) Mobile app session expiration loops. Agents have provided standard fixes (e.g., 'not a real charge', 'sync forced'), but the volume of concurrent issues and conflicting agent responses (e.g., shipping vs. tech support mix-ups) suggest the ticket is in a stale or automated loop, requiring immediate human review to verify status and resolve conflicting updates.\"}",
+   "prompt_tokens": 4300,
+   "completion_tokens": 175,
+   "model": "qwen3-32b"
+  },
+  "5c41a8d6ad32acb5": {
+   "content": "The error occurs because `Date.toISOString()` is called on an invalid date (e.g., `new Date(NaN)`). This likely happens if `formatInvoice` attempts to serialize a timestamp field (like `row.createdAt` or `row.updatedAt`) that contains `null`, `undefined`, or an unparseable string. The provided snippets do not explicitly show a `Date` conversion, implying `formatInvoice` constructs an ISO string from a database value later in the logic.\n\n**Fix:**\n1. Identify the timestamp variable in `formatInvoice` (likely converting `row.created_at` or similar).\n2. Validate the value before serialization.\n3. Use a safe wrapper or optional chaining.\n\n**Example Fix:**\n```javascript\n// Instead of:\nconst createdAt = new Date(row.created_at).toISOString();\n\n// Do:\nlet createdAt = null;\nif (row.created_at) {\n  const d = new Date(row.created_at);\n  if (!isNaN(d.getTime())) {\n    createdAt = d.toISOString();\n  }\n}\n```\nEnsure your database schema enforces valid ISO strings or properly handled nulls for timestamp columns.",
+   "prompt_tokens": 751,
+   "completion_tokens": 243,
+   "model": "qwen3-32b"
+  },
+  "434d521c8653179d": {
+   "content": "## Real Bugs\n\n### 1. Wrong database table queried in many functions (CRITICAL)\n\nThe diff changes the queried table in several functions, often to an **incorrect** table that doesn't match the function's domain. This will cause `row.amount` / `row.ref` to be pulled from the wrong entity (or the query returns `null` and throws `NotFoundError` where previously a valid row existed). Specifically:\n\n| Function | Old table | New table | Problem |\n|---|---|---|---|\n| `parseWebhook269` | `seats` | **`invoices`** | Webhook parser should look up seats, not invoices |\n| `closeTicket61` | `sessions` | **`invoices`** | Ticket close should look up sessions |\n| `issueCredit277` | `invoices` | **`seats`** | Credit issuance should look up invoices |\n| `issueCredit252` | `sessions` | **`invoices`** | (only if sessions were correct; verify) |\n| `issueCredit342` | `orders` | **`invoices`** | Credit on an order should look up orders |\n| `issueCredit164` | `seats` | **`sessions`** | Credit on seat should look up seats |\n| `retryPayment78` | `orders` | **`seats`** | Payment retry should look up orders |\n| `syncSeats213` | `seats` | **`invoices`** | Seat sync should look up seats |\n| `loadSession326` | `sessions` | **`invoices`** | Session loader should look up sessions |\n| `parseWebhook184` | `orders` | **`sessions`** | Webhook should look up orders |\n| `syncSeats96` | `seats` | **`orders`** | Seat sync should look up seats |\n| `applyRefund263` | `orders` | **`sessions`** | Refund on order should look up orders |\n| `issueCredit395` | `seats` | **`orders`** | Credit on seat should look up seats |\n| `parseWebhook387` | `sessions` | **`orders`** | Webhook should look up sessions |\n| `applyRefund51` | `orders` | **`seats`** | Refund on order should look up orders |\n| `syncSeats143` | `sessions` | **`invoices`** | Seat sync should look up seats |\n| `applyRefund350` | `invoices` | **`seats`** | Refund on invoice should look up invoices |\n\nIt appears the",
+   "prompt_tokens": 4915,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "b879ae2636b7c483": {
+   "content": "{\n  \"category\": \"Billing & Account Management\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer Tom Becker has multiple unresolved or recurring issues: \\n1. Mobile app login failure ('session expired') despite reinstall/clear cache and agent intervention.\\n2. Discrepancy in seat count/display affecting onboarding of 28 new hires; customers continue to report the issue despite syncs.\\n3. Urgent shipping delay for Order ORD-96091 (Team plan) due to warehouse backlog; customer has a client visit next week.\\n4. Potential double billing on Invoice INV-20266388 (300.00 EUR); agent claims it's a pending auth, but card statement shows charges and finance close is Friday. Payment logs show repeated 'do_not_honor' rejections, which may indicate a systemic payment failure rather than just a duplicate auth.\\n\\nHigh priority due to blocked onboarding, urgent shipping deadline, and financial compliance risk.\"\n}",
+   "prompt_tokens": 5838,
+   "completion_tokens": 229,
+   "model": "qwen3-32b"
+  },
+  "7aed41da83549741": {
+   "content": "Delivery to Pune, India, takes 6 to 10 working days. Please note that import duties are paid by the recipient.",
+   "prompt_tokens": 219,
+   "completion_tokens": 28,
+   "model": "qwen3-32b"
+  },
+  "bea2a6a3cd78fbea": {
+   "content": "## Real Bugs\n\n**1. Incorrect table names used in queries (Critical)**\n\nSeveral functions query the wrong table, causing either `TypeError` (when the table lacks `amount`/`ref` columns) or silent data corruption (updating ledger with a `null`/`undefined` ref if the table has those columns but wrong semantics):\n\n| Function | Changed to query | Was querying | Problem |\n|---|---|---|---|\n| `issueCredit118` | `orders` | `sessions` | `sessions` likely has no `amount`/`ref` → `TypeError` |\n| `closeTicket65` | `seats` | `orders` | `seats` likely has no `amount`/`ref` → `TypeError` |\n| `issueCredit367` | `seats` | `orders` | Same as above |\n| `applyRefund357` | `invoices` | `seats` | `seats` likely has no `amount`/`ref` → `TypeError` |\n| `syncSeats47` | `sessions` | `orders` | `sessions` may lack `amount`/`ref` |\n| `issueCredit156` | `seats` | `invoices` | `seats` likely has no `amount`/`ref` |\n| `syncSeats255` | `invoices` | `sessions` | `sessions` may lack `amount`/`ref` |\n| `formatInvoice153` | `invoices` | `seats` | Better, but verify `invoices.ref` exists |\n| `issueCredit369` | `seats` | `invoices` | `seats` likely has no `amount`/`ref` |\n| `issueCredit150` | `sessions` | `invoices` | `sessions` may lack `amount`/`ref` |\n| `formatInvoice227` | `seats` | `invoices` | `seats` likely has no `amount`/`ref` |\n| `applyRefund380` | `orders` | `invoices` | Verify `orders.ref` exists |\n| `parseWebhook206` | `invoices` | `orders` | Verify `invoices.ref` exists |\n| `issueCredit157` | `seats` | `orders` | `seats` likely has no `amount`/`ref` |\n| `applyRefund32` | `invoices` | `seats` | `seats` likely has no `amount`/`ref` |\n| `formatInvoice14` | `sessions` | `seats` | `sessions` may lack `amount`/`ref",
+   "prompt_tokens": 5539,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "5bc50a2d4776ce28": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports duplicate charge (2x 419.00 EUR) on invoice INV-20261491 before month-end close (Friday). Agents claim second charge is a pending auth, but system logs show repeated declined retries (do_not_honor) and customer insists both appear on statement. Additional unresolved issues: mobile app session expiration, and seat count synchronization. Requires team lead review to verify billing state and potentially issue correction/refund.\"\n}",
+   "prompt_tokens": 4054,
+   "completion_tokens": 128,
+   "model": "qwen3-32b"
+  },
+  "f0006657378a36fe": {
+   "content": "*   **Scope and Propagation:** Most settings apply to every seat in the workspace within a few minutes; signed-in members see changes after the next page load.\n*   **Change Logs:** Every change in the admin console is logged with the user and timestamp, and workspace owners receive a weekly digest of these changes.\n*   **Delegation Limits:** Admins can delegate tasks to members with \"billing\" or \"security\" roles, but these members cannot remove owners or change the billing plan.\n*   **Error Handling:** The console displays error codes for failed steps; E4 codes are user-fixable, while E5 codes are provider-side issues tracked on the status page.\n*   **API Automation:** API requests are limited to 600 per minute and require an idempotency key for any operation that creates records.",
+   "prompt_tokens": 3565,
+   "completion_tokens": 174,
+   "model": "qwen3-32b"
+  },
+  "794c5c80da87b11d": {
+   "content": "The error occurs because `Date.toISOString()` is called on an invalid `Date` object. This happens if `row.amount` (or any date source used in `formatInvoice`) is `NaN`, undefined, or a non-numeric string, causing the `Date` constructor to fail.\n\n**Cause:**\nLikely a code path in `formatInvoice` (around line 115) tries to convert an invalid value to a date. Although your provided snippets show arithmetic on `amount`, the production error implies a date conversion exists in the real implementation.\n\n**Fix:**\n1.  **Validate input:** Ensure the value passed to `new Date()` is a valid timestamp, ISO string, or number before converting.\n2.  **Check for `NaN`:** Before calling `.toISOString()`, verify the date is valid:\n    ```javascript\n    const d = new Date(row.createdAt); // or relevant field\n    if (isNaN(d.getTime())) {\n       throw new Error('Invalid date value');\n    }\n    return d.toISOString();\n    ```\n3.  **Defensive coding:** Add null/undefined checks for the source field before creating the `Date` object.",
+   "prompt_tokens": 751,
+   "completion_tokens": 249,
+   "model": "qwen3-32b"
+  },
+  "39c396f0e17b7446": {
+   "content": "Error E409 indicates that two administrators edited the same record simultaneously. To resolve this, please reload the page and repeat your change. This will clear the conflict and allow you to finalize the edit for seat 7.",
+   "prompt_tokens": 357,
+   "completion_tokens": 46,
+   "model": "qwen3-32b"
+  },
+  "75bc32e4c81953f4": {
+   "content": "## Review of Change 1170 (PR #431)\n\n### Bugs\n\n1. **Unrelated table name swaps break business logic**\n\n   Many functions have their source table changed to a completely different table. This is almost certainly wrong unless the schema intentionally unifies these columns across tables—and even then, the *semantics* of each function imply they should read from a specific table.\n\n   | Function | Old table → New table | Likely intended? |\n   |---|---|---|\n   | `applyRefund235` | `sessions` → `orders` | ❌ A refund on a *session* should read from `sessions` |\n   | `closeTicket215` | `orders` → `seats` | ❌ Closing a ticket should reference `seats` (maybe), but the old `orders` may have been correct for the refund amount |\n   | `closeTicket142` | `seats` → `invoices` | ❌ |\n   | `formatInvoice116` | `invoices` → `orders` | ❌ An invoice-formatting function reading from `orders` |\n   | `applyRefund209` | `invoices` → `sessions` | ❌ |\n   | `applyRefund67` | `orders` → `seats` | ❌ |\n   | `closeTicket328` | `sessions` → `seats` | ❌ |\n   | `loadSession65` | `seats` → `orders` | ❌ |\n   | `loadSession228` | `sessions` → `seats` | ❌ |\n   | `loadSession195` | `invoices` → `seats` | ❌ |\n   | `issueCredit159` | `seats` → `invoices` | ❌ |\n   | `issueCredit301` | `seats` → `invoices` | ❌ |\n   | `parseWebhook100` | `seats` → `orders` | ❌ |\n   | `parseWebhook243` | `invoices` → `invoices` | ✅ (only the `String()` cast) |\n   | `parseWebhook336` | `orders` → `orders` | ✅ |\n   | `closeTicket10` | `invoices` → `invoices` | ✅ |\n   | `closeTicket368` | `invoices` → `invoices` | ✅ |\n   | `applyRefund90` | `orders` → `orders` | ✅ |\n   | `loadSession305` | `orders` → `orders` | ✅ |\n   | `loadSession142` *(",
+   "prompt_tokens": 4910,
+   "completion_tokens": 600,
+   "model": "qwen3-32b"
+  },
+  "76b1de6ee24cad3c": {
+   "content": "*   **Change Propagation and Logging:** Changes to workspace settings apply to all seats within minutes (visible after the next page load). The admin console records who made each change and when; owners receive a weekly digest of these logs.\n*   **Delegation and Permissions:** Admins can delegate specific tasks to members with \"billing\" or \"security\" roles. Delegated members have restricted permissions and cannot remove owners or modify the billing plan.\n*   **Error Codes:** The console displays specific error codes for failed steps. Codes beginning with \"E4\" indicate issues you can fix yourself, while \"E5\" codes are systemic issues on our side, with resolution times listed on the status page.\n*   **API Automation:** The API mirrors console operations for automated workflows. Rate limits are set at 600 requests per minute per workspace, and all requests that create records require an idempotency key to prevent duplicates.",
+   "prompt_tokens": 1986,
+   "completion_tokens": 192,
+   "model": "qwen3-32b"
+  },
+  "90765b0e1e0aff13": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports dual charge of 368.00 EUR on invoice INV-20263126, with a strict deadline for reconciliation before Friday's month-end close. Additionally, order ORD-51643 is stalled in the warehouse due to a backlog, impacting a client visit. Support responses in the thread appear disorganized and disconnected from the specific issues raised (e.g., billing agents responding to inventory issues), requiring immediate human review to address the financial discrepancy and coordinate across teams.\"\n}",
+   "prompt_tokens": 3895,
+   "completion_tokens": 138,
+   "model": "qwen3-32b"
+  },
+  "78c28dce60e09317": {
+   "content": "**Cause**\n\n`formatInvoice` calls `new Date(row.someDate).toISOString()`.  \nWhen the `invoices` row contains `NULL`, an empty string, or an unparsable value, `new Date(...)` returns an **Invalid Date** (`NaN`). Calling `toISOString()` on an invalid date throws `RangeError: Invalid time value`. The bug only surfaces when the offending invoice is fetched (request 1176).\n\n**Fix**\n\n1. **Validate the value before converting**  \n   ```js\n   const raw = row.someDate;          // e.g., `created_at`\n   const ts = new Date(raw);\n   if (isNaN(ts)) throw new Error('Bad date in invoice ' + input.id);\n   const iso = ts.toISOString();\n   ```\n2. **Add a database constraint** – make the column `NOT NULL` and store dates in ISO‑8601 or epoch form so the JS parser never receives garbage.\n3. **Optional fallback** – if you want to tolerate empty dates, replace with a default:\n   ```js\n   const iso = (isNaN(ts) ? new Date(0) : ts).toISOString();\n   ```\n\nApply the guard in `formatInvoice` (and similarly in `issueCredit37`, etc.) to avoid the RangeError. This keeps the service stable and logs a clear error for the offending record.",
+   "prompt_tokens": 739,
+   "completion_tokens": 462,
+   "model": "gpt-oss-20b"
+  },
+  "ef7a9bd2a48ae320": {
+   "content": "**Real bugs (functional problems)**  \n\n| # | File / function | What the change does | Why it is a bug |\n|---|-----------------|----------------------|-----------------|\n| 1 | **loadSession397** (and many other `loadSession…` functions) | Switches the query from `sessions` to **`invoices`**. | The function’s contract is to load a *session* record; the rest of the code (e.g. `row.ref`, amount semantics, callers) expects the `sessions` schema. Pulling an invoice row will either return `undefined` (",
+   "prompt_tokens": 2650,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "9e44816b009ff556": {
+   "content": "*   **Repetitive Content:** The draft contains significant duplication, with the same five informational blocks (API limits, auditing logs, delegation rules, propagation times, and error codes) repeated multiple times under every section heading.\n*   **Placing Mismatches:** The content is logically disconnected from its headings; for example, API rate limits appear under \"Getting started\" and \"Connecting your warehouse,\" while billing delegation details are incorrectly placed under \"Connecting your warehouse.\"\n*   **Generic Instructions:** Most entries provide boilerplate text about opening the admin console or API usage rather than specific steps for the distinct actions implied by the titles (e.g., \"Inviting your team\" contains no actual invitation steps).\n*  Missing Specificity: The document lacks unique guidance for individual tasks, relying instead on interchangeable paragraphs that do not explain *how* to connect a warehouse, export data, or configure security settings.\n*   **Structural Flaw:** The layout lists multiple identical or near-identical entries per topic without clear differentiation, making the guide unreadable and unusable for actual customer support.",
+   "prompt_tokens": 1875,
+   "completion_tokens": 225,
+   "model": "qwen3-32b"
+  },
+  "90b3c0eb97cd7786": {
+   "content": "{\n  \"category\": \"Billing & Payments\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Customer reports repeated payment failures (4 declines, do_not_honor) for a Pro plan order, which is impacting seat activation and mobile login. Agents have provided generic or misaligned responses (e.g., mobile session resets for a billing issue) without resolving the root cause of the declined charges or the processing delay, requiring immediate human intervention to fix the payment and confirm inventory/shipping status.\"\n}",
+   "prompt_tokens": 2564,
+   "completion_tokens": 114,
+   "model": "qwen3-32b"
+  },
+  "1ae4f2930944b8ba": {
+   "content": "For order ORD-11847 to Pune, India, delivery takes 6 to 10 working days. Import duties are paid by the recipient. Hardware ships from our Rotterdam warehouse within two working days.",
+   "prompt_tokens": 219,
+   "completion_tokens": 45,
+   "model": "qwen3-32b"
+  },
+  "5b9984127f1b6621": {
+   "content": "*   **Error Handling:** Console errors beginning with E4 are user-fixable, while E5 errors are system-related and tracked on the status page.\n*   **Workspace Configuration:** Settings changes propagate to all seats within minutes; signed-in members see updates after a page load, and every change is logged with owner digests.\n*   **Delegation:** Admins can assign tasks to members with \"billing\" or \"security\" roles, though these members cannot remove owners or change subscription plans.\n*   **API Automation:** The API supports console operations with a limit of 600 requests per minute per workspace, requiring idempotency keys for record creation.\n*   **Documentation Integrity:** The provided draft text is severely corrupted, repeating the same five operational details across all seven topics without any unique content specific to warehouse connecting, invitations, or data exports.",
+   "prompt_tokens": 2978,
+   "completion_tokens": 179,
+   "model": "qwen3-32b"
+  },
+  "4e6edc2cd8ac9938": {
+   "content": "The error occurs because `Date.toISOString()` is called on an invalid `Date` instance. This typically happens when the code attempts to serialize a date field (e.g., `row.created_at`) from the database that is `null`, `undefined`, or in an invalid format.\n\n**Cause:** The database row retrieved in `formatInvoice` likely contains a null or malformed date value. When that value is converted to a `Date` object, it becomes `Invalid Date`. Calling `.toISOString()` on this object throws the `RangeError`.\n\n**Fix:** Add a guard clause to check if the date value exists and is valid before calling `.toISOString()`. For example:\n\n```javascript\nconst dateStr = row.created_at ? new Date(row.created_at).toISOString() : null;\n```\n\nOr, if a default is required:\n\n```javascript\nconst dateStr = row.created_at && !isNaN(new Date(row.created_at).getTime()) \n  ? new Date(row.created_at).toISOString() \n  : new Date().toISOString();\n```\n\nAlso, ensure the database schema or migration script properly initializes this date column to prevent nulls in production.",
+   "prompt_tokens": 751,
+   "completion_tokens": 237,
+   "model": "qwen3-32b"
+  },
+  "69da1b6a17c01af4": {
+   "content": "Error **E409** occurs when two admins edit the same record at the same time—in this case, the seat 31 record. The system detects the conflict and blocks the second edit. To resolve it, simply **reload the page (or refresh the seat list)** so you get the latest version of the record, then repeat your edit. The change should save without further conflict. If you keep seeing the error, make sure no other admin is modifying the same seat simultaneously.",
+   "prompt_tokens": 385,
+   "completion_tokens": 141,
+   "model": "gpt-oss-120b"
+  },
+  "0b86d8028e00063c": {
+   "content": "{\"category\":\"Order and Billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports order ORD-31057 still processing and shipping delay, double charge on invoice INV-20262792, seat count not updated blocking onboarding, and mobile app session expiration.\"}",
+   "prompt_tokens": 5195,
+   "completion_tokens": 262,
+   "model": "gpt-oss-20b"
+  },
+  "60f3a343f2c38aba": {
+   "content": "**Real bugs / regressions introduced by change 1194**\n\n| # | Function (line) | What was changed | Why it is a bug / regression |\n|---|----------------|------------------|------------------------------|\n| 1 | **issueCredit40** – `select * from sessions` → `select * from seats` | The function now reads a *seat* row instead of a *session* row. All downstream code (`row.ref`, `row.amount`) expects a session record; a seat record may not have the same shape, leading to `undefined` fields, wrong ledger updates and silent data corruption. |\n| 2 | **retryPayment25** – `select * from sessions` → `select * from seats` | Same problem as #1 – the business‑logic for retrying a payment is tied to a **session**. Pulling a seat breaks the flow. |\n| 3 | **retryPayment61** – `select * from invoices` → `select * from sessions` | The original query was for an *invoice* (the function name suggests a",
+   "prompt_tokens": 6735,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "40c7fa6d71021dac": {
+   "content": "• **Workflow**\n• **API Access**\n• **Getting Started**\n• **Inviting Your Team**\n• **Security Settings**",
+   "prompt_tokens": 3518,
+   "completion_tokens": 31,
+   "model": "qwen3-32b"
+  },
+  "2ca8ef2e14b72010": {
+   "content": "{\"category\":\"Order & Billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer Priya Nair reports a pending order ORD-80274 still showing \\\"processing\\\" with shipping delay, a duplicate charge on invoice INV-20268903, seat count not updating on admin page, and mobile session expiration. The client visit is next week and finance close is Friday, making this a high‑priority case requiring immediate escalation.\"}",
+   "prompt_tokens": 5276,
+   "completion_tokens": 392,
+   "model": "gpt-oss-20b"
+  },
+  "0186845332f80f8e": {
+   "content": "**Cause**  \n`formatInvoice()` calls `new Date(row.created).toISOString()`.  \nIn production one or more invoices have `row.created` as `null`, `''`, or a non‑ISO string (e.g., a timestamp out of range). When the `Date` constructor receives an invalid value it yields an *Invalid Date*, and calling `toISOString()` throws **RangeError: Invalid time value**.\n\n**Fix**  \n\n1. **Validate before formatting**  \n   ```js\n   const created = row.created;\n   let isoCreated;\n   if (created) {\n     const d = new Date(created);\n     if (!isNaN(d)) isoCreated = d.toISOString();\n     else throw new Error(`bad created value: ${created}`);\n   } else {\n     // decide default, e.g. current time or skip field\n     isoCreated = new Date().toISOString();\n   }\n   ```\n\n2. **Ensure data integrity** – update the DB migration/seed scripts so `created` is stored as a proper ISO string or epoch millisecond that is always convertible.\n\n3. **Optional safety wrapper** – wrap the whole `formatInvoice` in a try/catch to log bad rows instead of crashing.\n\nAfter these changes, the 1200‑request crash will disappear.",
+   "prompt_tokens": 1670,
+   "completion_tokens": 476,
+   "model": "gpt-oss-20b"
+  },
+  "ae10d9beab83aa0e": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": true,\n  \"summary\": \"Urgent billing discrepancy: Customer reports duplicate $220 EUR charges on invoice INV-20261194. System logs show 4 failed payment retries ('do_not_honor') in addition to the reported charges. Customer requires resolution before the next billing run on Friday for month-end close. Other issues (shipping, mobile app, seat sync) have existing agent responses but billing is the primary blocker.\"\n}",
+   "prompt_tokens": 5033,
+   "completion_tokens": 120,
+   "model": "qwen3-32b"
+  },
+  "e34ee7da0898f174": {
+   "content": "**Admin‑Console Overview (DOC‑7)**  \n\nAll workspace‑wide changes are made in the admin console. Choose the workspace, make the change, and it is logged with the user and timestamp; owners receive a weekly digest of these logs. Settings propagate to every seat within a few minutes, and users see the update after their next page load.\n\n**Roles & Delegation**  \nAdmins can delegate tasks (billing, security, warehouse connections, data exports, team invitations) to members with the “billing” or “security” role. Delegated members cannot remove owners or change the subscription plan.\n\n**Error Handling**  \nIf a step fails, the console shows an error code.  \n* Codes starting with **E4** indicate a problem you can resolve (see the error details).  \n* Codes starting with **E5** are internal issues; the status page provides updates on resolution.\n\n**API Usage**  \nThe API supports the same operations for automation. Requests are limited to **600 per minute per workspace** and must include an **idempotency key** when creating records.\n\nFollow these guidelines to manage settings, delegate responsibilities, troubleshoot errors, and use the API safely and efficiently.",
+   "prompt_tokens": 3630,
+   "completion_tokens": 367,
+   "model": "gpt-oss-120b"
+  },
+  "06ad5b766748c5ea": {
+   "content": "**Cause**  \n`Date.toISOString()` throws a *RangeError: Invalid time value* when the `Date` object was created with an invalid input (e.g., `undefined`, `null`, an out‑of‑range number, or a string that can’t be parsed). In your stack trace the error originates in `formatInvoice`, so one of the invoice dates (likely `row.created_at` or `row.due_date`) is missing or malformed. The query returns a row, but the column’s value is `NULL` or an empty string, and the code blindly does `new Date(row.created_at).toISOString()`.\n\n**Fix**  \n1. **Guard the value**  \n   ```js\n   const d = new Date(row.created_at);\n   if (isNaN(d.getTime())) throw new Error('Invalid date for invoice ' + row.id);\n   const iso = d.toISOString();\n   ```\n\n2. **Ensure DB integrity** – add a `CHECK` constraint or default value (`CURRENT_TIMESTAMP`) so the column never contains `NULL` unless intentionally allowed.\n\n3. **Optional fallback** – if a missing date is acceptable, supply a sane default:\n   ```js\n   const iso = (row.created_at ? new Date(row.created_at).toISOString() : null);\n   ```\n\nApply the same guard to any other date fields used by `formatInvoice`. This prevents the RangeError and surfaces data problems early.",
+   "prompt_tokens": 739,
+   "completion_tokens": 364,
+   "model": "gpt-oss-20b"
+  },
+  "407fe29c61648519": {
+   "content": "",
+   "prompt_tokens": 4982,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "ef856cdfd02f168a": {
+   "content": "*   Configuration changes are saved via the admin console by selecting the target workspace; updates propagate to all workspace seats within minutes and appear for signed-in members after a page refresh.\n*   All changes are logged with timestamps and user identifiers, and workspace owners receive a weekly summary of these modifications.\n*   Error codes beginning with E4 indicate issues you can fix, while E5 codes indicate provider-side failures that are tracked on the status page.\n*   Administrators can delegate specific tasks to members with \"billing\" or \"security\" roles, though these delegates cannot remove owners or change the subscription plan.\n*   For automated operations, the API limits requests to 600 per minute per workspace and requires an idempotency key for any request that creates records.",
+   "prompt_tokens": 3233,
+   "completion_tokens": 159,
+   "model": "qwen3-32b"
+  },
+  "7d68cabad2e80143": {
+   "content": "{\"category\":\"Billing and Technical Issues\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports mobile session expiration, duplicate charge on invoice INV-20266401, order ORD-18354 still processing and delayed shipment, and seat count not updating after adding 17 seats. Multiple issues across billing, technical, and account management require investigation and coordination with engineering and warehouse teams.\"}",
+   "prompt_tokens": 3218,
+   "completion_tokens": 254,
+   "model": "gpt-oss-20b"
+  },
+  "95f01a785a770f94": {
+   "content": "**Admin console – key tasks in one place**\n\n- **Workspace changes** – Open the admin console, pick the workspace you want to modify, and make the change. Every change is logged with the user and timestamp, and owners receive a weekly digest of all activity. Settings propagate to every seat in the workspace within a few minutes; signed‑in members see the update after their next page load.\n\n- **Delegation** – Admins can delegate any of the above tasks to a member who has the **Billing** or **Security** role. Delegated members can perform the task but cannot remove owners or change the subscription plan.\n\n- **Error handling** – If a step fails, the console displays an error code. Codes that start with **E4** indicate a problem you can fix (refer to the error description). Codes that start with **E5** are internal issues; check the status page for resolution updates.\n\n- **Automation API** – All of these operations are also available through the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.\n\n- **Rate‑limited actions** – Exporting data, connecting a data warehouse, and billing‑related API calls share the same 600‑requests‑per‑minute limit.\n\nThis short guide covers the most common admin actions, how to delegate them, how to interpret errors, and how to use the API for automation.",
+   "prompt_tokens": 3491,
+   "completion_tokens": 405,
+   "model": "gpt-oss-120b"
+  },
+  "d748bda48c5f0eab": {
+   "content": "For your order to Pune, India, delivery takes 6 to 10 working days. Please note that import duties are paid by the recipient.",
+   "prompt_tokens": 219,
+   "completion_tokens": 31,
+   "model": "qwen3-32b"
+  },
+  "3b0926bf2da6ff86": {
+   "content": "",
+   "prompt_tokens": 3621,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "e380eb1149387b90": {
+   "content": "{\"category\":\"Billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports duplicate charge on INV-20263807, seat count not updating after adding 25 seats, mobile app sessions expiring, and order ORD-50750 stuck in processing. Needs immediate review and resolution before month-end.\"}",
+   "prompt_tokens": 3813,
+   "completion_tokens": 249,
+   "model": "gpt-oss-20b"
+  },
+  "2befff46fe5c4115": {
+   "content": "*   All administrative changes are logged with the user and timestamp, and owners receive a weekly summary of activity.\n*   Automated processes can use the API, which limits requests to 600 per minute per workspace and requires an idempotency key for new records.\n*   Console settings apply to all seats within minutes, with signed-in users seeing changes on their next page reload.\n*   Errors display specific codes: prefix E4 indicates issues the user can fix, while prefix E5 indicates vendor issues tracked on the status page.\n*   Admins can delegate tasks to members with the \"billing\" or \"security\" role, though these members cannot remove owners or change the billing plan.",
+   "prompt_tokens": 3345,
+   "completion_tokens": 145,
+   "model": "qwen3-32b"
+  },
+  "2072e1c2b62c4061": {
+   "content": "**Cause**  \n`RangeError: Invalid time value` is thrown when `Date.toISOString()` receives a `Date` object whose internal time value is `NaN`. In `formatInvoice` (line 111) the code most likely does something like\n\n```js\nconst issued = new Date(row.issued).toISOString();\n```\n\nIf `row.issued` is `NULL`, an empty string, or otherwise not a valid ISO‑8601/Epoch value, `new Date(...)` produces an *Invalid Date*, and calling `toISOString()` raises the error.\n\n**Fix**  \n1. **Validate before formatting**  \n   ```js\n   const issuedStr = row.issued;\n   if (!issuedStr) throw new NotFoundError('missing",
+   "prompt_tokens": 739,
+   "completion_tokens": 600,
+   "model": "gpt-oss-20b"
+  },
+  "b9fea4cb91150447": {
+   "content": "**Exporting data, inviting team members, and managing workspace settings**\n\nAdmins can perform these tasks directly in the admin console or delegate them to a member who has the **billing** or **security** role. Delegated members cannot remove owners or change the subscription plan.\n\n*Console actions* – Open the admin console, select the workspace, and make the change. All changes are logged with the user and timestamp, and owners receive a weekly digest of activity. Settings saved in the console are applied to every seat in the workspace within a few minutes; signed‑in members see the update after their next page load.\n\n*API automation* – The same operations are available via the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency‑key** when creating records.\n\n*Error handling* – If a step fails, the console shows an error code. Codes beginning with **E4** indicate an issue you can resolve; codes beginning with **E5** are platform‑side problems and are tracked on the status page.\n\nThese rules apply uniformly to exporting data, inviting team members, connecting a data warehouse, configuring security settings, and handling billing and invoices.",
+   "prompt_tokens": 2623,
+   "completion_tokens": 394,
+   "model": "gpt-oss-120b"
+  },
+  "f0ab5bca32cf5ba6": {
+   "content": "Error E409 occurs when two administrators edit the same record simultaneously. To resolve this, reload the page and repeat your change. This should allow you to proceed with editing seat 23 without further issues.",
+   "prompt_tokens": 358,
+   "completion_tokens": 44,
+   "model": "qwen3-32b"
+  },
+  "d4031d2fc25731aa": {
+   "content": "{\"category\":\"Account and Billing\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer reports pending payment authorization, seat count not updating, mobile session expired, and starter kit order still processing; urgent resolution required for upcoming client visit.\"}",
+   "prompt_tokens": 2360,
+   "completion_tokens": 314,
+   "model": "gpt-oss-20b"
+  },
+  "3fb1864af4f089c0": {
+   "content": "",
+   "prompt_tokens": 3422,
+   "completion_tokens": 600,
+   "model": "gpt-oss-120b"
+  },
+  "3552ed01c21b82ca": {
+   "content": "*   There are significant consistency errors where operational rules (such as logging, API limits, and error codes) are paired with incorrect topics; for example, API rate limits are listed under \"Billing and invoices,\" and audit logs under \"Exporting data.\"\n*   Critical content is missing: the draft contains no instructions on how to actually invite team members, export data, or get started, offering only generic system behaviors.\n*   Role-based access control is described incorrectly, stating that members with \"billing\" or \"security\" roles can delegate tasks and cannot change plans, which contradicts standard permission logic where billing and security controls are distinct.\n*   The document structure is disorganized, repeating the same generic \"how it works\" paragraphs across nearly every section rather than providing step-by-step guidance specific to each task.\n*   The current text is unusable as customer documentation because it lacks context-specific instructions and mixes incompatible technical details with unrelated administrative features.",
+   "prompt_tokens": 2604,
+   "completion_tokens": 195,
+   "model": "qwen3-32b"
+  },
+  "c75ca9cdaa109a96": {
+   "content": "{\n  \"category\": \"billing\",\n  \"priority\": \"high\",\n  \"needs_human\": false,\n  \"summary\": \"Customer reports duplicate charge on invoice INV-20261022, demand resolution before end-of-month billing cycle (Friday). Agent indicates second charge is likely pending authorisation. Additional resolved issues regarding order fulfillment and mobile session stability.\"\n}",
+   "prompt_tokens": 2421,
+   "completion_tokens": 83,
+   "model": "qwen3-32b"
+  },
+  "b1cfaea04e440d20": {
+   "content": "The error occurs because `row.amount` contains `NaN` or `undefined`, likely due to NULL values in the database. When `Math.round(row.amount * 100)` executes, it yields `NaN`, which corrupts the amount. Although this doesn't directly create `Invalid time value`, downstream logic likely interprets this NaN when constructing a `Date` object for serialization.\n\nTo fix this, validate the data immediately after fetching the row. Ensure `row.amount` is a finite number before any calculations. If it isn’t, throw an error or return a safe default. This prevents `NaN` propagation into date conversions or other operations that expect valid timestamps. Always sanitize database inputs to handle NULLs gracefully.",
+   "prompt_tokens": 751,
+   "completion_tokens": 147,
+   "model": "qwen3-32b"
+  },
+  "fbba67413010f2e0": {
+   "content": "Delivery to Pune, India, takes 6 to 10 working days. As the destination is India beyond the EU, the recipient is responsible for paying any import duties. Hardware ships from the Rotterdam warehouse within two working days.",
+   "prompt_tokens": 219,
+   "completion_tokens": 47,
+   "model": "qwen3-32b"
+  },
+  "7bbb273cd858f37f": {
+   "content": "{\"category\":\"billing_and_provisioning\",\"priority\":\"high\",\"needs_human\":true,\"summary\":\"Customer added 40 seats but admin page unchanged, new hires blocked; duplicate €302 charge on invoice INV-20264824 needing reversal before billing run; mobile app shows session expired despite reinstall. Urgent resolution required.\"}",
+   "prompt_tokens": 2655,
+   "completion_tokens": 333,
+   "model": "gpt-oss-120b"
+  },
+  "2f91c93f1ab5e2ed": {
+   "content": "The `RangeError` occurs because `row.date` (or similar field passed to `new Date()`) contains an invalid timestamp string, resulting in an `Invalid Date` object. Calling `.toISOString()` on an `Invalid Date` throws this error.\n\nThis usually happens because the database stores dates in a format JavaScript’s `Date` constructor cannot parse reliably (e.g., ISO strings without timezone, or inconsistent formats), or the field is `NULL`/`undefined` for some records.\n\n**Fix:**\n1.  **Validate** the date before conversion.\n2.  **Coerce** safely:\n    ```javascript\n    const dateStr = row.date ? new Date(row.date) : null;\n    if (!dateStr || isNaN(dateStr.getTime())) {\n       // Handle invalid date gracefully (e.g., return error or null)\n    } else {\n       const isoDate = dateStr.toISOString();\n    }\n    ```\n3.  **Standardize** date input from the database to ensure consistent, parseable ISO 8601 strings.",
+   "prompt_tokens": 751,
+   "completion_tokens": 226,
+   "model": "qwen3-32b"
+  },
+  "35b64f0b89ba5bb8": {
+   "content": "Error E409 indicates that two administrators edited the same record simultaneously. To resolve this, please reload the page and repeat the change. This ensures the latest version of the data is loaded, allowing your edit to proceed successfully.",
+   "prompt_tokens": 357,
+   "completion_tokens": 47,
+   "model": "qwen3-32b"
+  },
+  "fd38dc5df7717f8a": {
+   "content": "*   **Note on Document Structure:** The current draft is heavily repetitive and disorganised. It contains the same 600+ bullet points assigned to unrelated topics (e.g., \"Delegation rules\" appearing under \"Exporting data,\" \"Billing,\" \"Security,\" etc.) without distinct context. Please provide a clean, structured version for accurate review.\n*   **Redundancy:** Nearly every topic (Exporting data, Billing, Security, etc.) contains the exact same text blocks repeatedly. This makes the documentation unusable for customers searching for specific help.\n*   **Technical Clarity:** API instructions mention an idempotency key requirement for record creation and a 600 requests/minute limit, but these are duplicated dozens of times under unrelated headers.\n*   **Error Handling:** Error codes E4 (user-fixable) and E5 (vendor-fixable) are explained clearly but are also duplicated across nearly every section.\n*   **Action Required:** Consolidate the unique information (delegation rules, error codes, API limits, console navigation, and settings application) into a single, logically structured guide before proceeding.",
+   "prompt_tokens": 2767,
+   "completion_tokens": 236,
+   "model": "qwen3-32b"
+  },
+  "9b3f50bef3b88107": {
+   "content": "**Managing your workspace**\n\n- **Inviting team members**  \n  Use the admin console to add users to a workspace. Changes are logged with the actor and timestamp, and owners receive a weekly digest. Owners can delegate invites to members with the *billing* or *security* role, but delegated members cannot remove owners or change the plan.\n\n- **Exporting data**  \n  Export actions are performed from the admin console. Like invites, every export is logged and included in the owners’ weekly digest. Delegated members with the *billing* or *security* role may run exports, but they cannot modify owners or the subscription plan.\n\n- **Security settings**  \n  Adjust security options in the admin console. All changes are recorded and reported in the weekly digest. Delegation rules are the same as for invites and exports.\n\n- **Automation via API**  \n  The same operations (invite, export, security changes) are available through the API. Calls are limited to **600 requests per minute per workspace** and must include an **idempotency key** when creating records.\n\n- **Error handling**  \n  If a step fails, the console shows an error code. Codes starting with **E4** are fixable by the user; codes starting with **E5** indicate a service issue (see the status page for resolution).\n\n- **Propagation of settings**  \n  Settings saved in the console apply to every seat in the workspace within a few minutes. Signed‑in members see the change after their next page load.",
+   "prompt_tokens": 1836,
+   "completion_tokens": 450,
+   "model": "gpt-oss-120b"
+  },
+  "745c1413a865d60a": {
+   "content": "The `RangeError: Invalid time value` occurs when `Date.toISOString()` is called on a `Date` object initialized with `NaN` or an invalid timestamp. This typically happens because `row.amount` (or another date field) is `null`, `undefined`, or non-numeric, causing the `Math.round` logic to produce an invalid state, or it suggests a `Date` object is being created from `row.amount` elsewhere in the invisible lines (e.g., `new Date(row.amount)` where `row.amount` isn't a valid time).\n\n**Fix:** Instead of relying on `Math.round(row.amount * 100) / 100` (which doesn't create a Date), ensure any `Date` initialization uses a valid timestamp. If `row.amount` is intended to be a number, the error implies a hidden `new Date(row.amount)` or similar logic. Add a guard:\n\n```javascript\nconst amount = typeof row.amount === 'number' ? Math.round(row.amount * 100) / 100 : 0;\nconst dateObj = new Date(row.created_at); // explicit valid field\nif (isNaN(dateObj.getTime())) {\n  throw new Error('Invalid date in invoice');\n}\n// Then call toISOString safely\n```\n\nIf `formatInvoice` is calling `new Date(row.amount).toISOString()`, validate `row.amount` is a valid timestamp before construction.",
+   "prompt_tokens": 751,
+   "completion_tokens": 300,
+   "model": "qwen3-32b"
+  }
+ }
+}

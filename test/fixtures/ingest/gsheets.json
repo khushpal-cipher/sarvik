@@ -1,0 +1,2 @@
+{ "spreadsheetId": "1ExampleSheetId_stores", "title": "Store hours", "range": "Stores!A1:C3",
+  "values": [ ["Store", "Weekdays", "Weekends"], ["Harbour Street", "9:00 to 18:00", "10:00 to 16:00"], ["Hill Road", "8:00 to 20:00", "closed"] ] }

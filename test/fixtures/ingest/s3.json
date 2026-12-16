@@ -1,0 +1,3 @@
+{ "bucket": "example-outfitters-kb",
+  "listXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>example-outfitters-kb</Name><KeyCount>1</KeyCount><Contents><Key>faq/gift-cards.md</Key><LastModified>2026-12-01T10:00:00.000Z</LastModified><ETag>&quot;9b2cf535f27731c974343645a3985328&quot;</ETag><Size>96</Size></Contents></ListBucketResult>",
+  "objects": { "faq/gift-cards.md": "Gift cards from Example Outfitters never expire and can be used online or in any store." } }

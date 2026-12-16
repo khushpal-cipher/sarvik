@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} benchmark: a working day, failures included</title>
+<meta name="description" content="Every figure from the gateway benchmark: tokens, cache hits, escalations, costs estimated at list prices, and each failed request, with what ran live.">
+<link rel="preload" href="/assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main" class="container">
+  <header class="page-head">
+    <h1>{{NAME}} benchmark: one working day, failures included</h1>
+    <p class="lede">A generated day of support tickets, code reviews and docs work, sent through the gateway. Every request is counted, including the ones that failed, and each run says what was live and what was not.</p>
+  </header>
+
+  <section class="block" aria-labelledby="h-read">
+    <h2 id="h-read"><span class="lead">Before the numbers</span>how to read them</h2>
+    <div class="prose">
+      <ul>
+        <li><strong>Costs are estimated at list prices.</strong> The fast run used Groq’s free tier, which billed nothing. Each dollar figure is the measured tokens at the published list price of the model that used them, with the source and date of each price on the <a href="/models">models page</a>.</li>
+        <li><strong>A saving percentage is shown only when every model that served has a public price.</strong> In the fast run all three did. llama-3.3-70b has no public Groq price (Groq lists it as Contact Sales) and served nothing; if it had, the percentage would stay off the homepage, because part of the cost would be a guess.</li>
+        <li><strong>A first measurement, not a final one.</strong> The fast run used the gateway as it was on its run date, before the later hardening (single flight, keyless as the last rung, local-only mode).</li>
+        <li><strong>The first version of the fast table used older, lower prices</strong> and showed a 91.9% saving. That figure is withdrawn. The table below was repriced from the run’s own log and recorded answers, with no new requests; <code>node bench/reprice-fast.mjs</code> repeats it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-fast">
+    <h2 id="h-fast"><span class="lead">Fast run</span>live calls to Groq</h2>
+    <div class="prose">{{benchsection.fast}}</div>
+  </section>
+
+  <section class="block" aria-labelledby="h-keyless">
+    <h2 id="h-keyless"><span class="lead">Keyless run</span>the free tier with no key</h2>
+    <div class="prose">{{benchsection.keyless}}</div>
+  </section>
+
+  <section class="block" aria-labelledby="h-replay">
+    <h2 id="h-replay"><span class="lead">Replay run</span>recorded answers, no network</h2>
+    <div class="prose">{{benchsection.replay}}</div>
+  </section>
+
+  <section class="block" aria-labelledby="h-run">
+    <h2 id="h-run"><span class="lead">Run it yourself</span>three modes</h2>
+    <div class="term" role="region" aria-label="Benchmark commands">
+<pre><span class="prompt"># live, with a Groq key in .env</span>
+KIF_BENCH_MODE=fast npm run bench
+
+<span class="prompt"># the free keyless tier, slow and often down</span>
+npm run bench
+
+<span class="prompt"># recorded answers, no network</span>
+KIF_BENCH_MODE=replay npm run bench</pre>
+    </div>
+  </section>
+</main>
+{{FOOTER}}
+</body>
+</html>

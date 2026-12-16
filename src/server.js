@@ -1,0 +1,403 @@
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { db } from './db.js';
+import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS } from './pipeline.js';
+import { toOpenAI, toAnthropic, toSse } from './anthropic.js';
+import { fromResponses, toResponse, toResponseSse } from './responses.js';
+import { available, config, probeOllama, offline } from './upstream.js';
+import { stats, personSpent, reserve, release } from './ledger.js';
+import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
+import { lastUser } from './cache.js';
+import { resolveTags } from './tagging.js';
+import { POLICY } from './taskpolicy.js';
+import { githubStatus } from './connectors/github.js';
+import { jiraStatus } from './connectors/jira.js';
+import { SLUG } from './brand.js';
+import { handle as mcpHandle } from './mcp.js';
+import { renderPage, asset } from './site.js';
+
+const MAX_BODY = 10 * 1024 * 1024;
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const eq = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b))); // hash first: equal length, no length leak
+const httpErr = (status, message, code = 'invalid_request') => Object.assign(new Error(message), { status, code });
+
+const send = (res, status, body, headers = {}) => {
+  res.writeHead(status, { 'content-type': 'application/json', ...headers });
+  res.end(JSON.stringify(body));
+};
+const fail = (res, status, message, code = 'invalid_request', headers) => send(res, status, errBody(message, code), headers);
+const page = (res, file) => {
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(renderPage(file));
+};
+
+// Anthropic-shaped errors for /v1/messages: {type:'error', error:{type, message, code}}, same codes as the OpenAI door.
+const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rate_limit_error', no_provider: 'overloaded_error',
+  upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error', gate_failed: 'invalid_request_error',
+  key_expired: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'request_too_large',
+  upstream_timeout: 'api_error', model_not_found: 'api_error' };
+const aerr = (res, status, message, code, headers) =>
+  send(res, status, { type: 'error', error: { type: ATYPE[code], message, code } }, headers);
+
+export function auth(req) {
+  const key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1];
+  if (!key) return null;
+  const hash = sha(key);
+  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.person_id, p.person, p.monthly_cap_usd person_cap
+    from keys k left join people p on p.id = k.person_id where k.hash=?`).get(hash);
+  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd,
+    personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
+    expired: row.expires_at != null && row.expires_at <= Date.now() };
+}
+
+// Monthly cap per key, calendar month in UTC, from the ledger's own priced rows. Retry-After = seconds to the 1st.
+function overCap(a, now = new Date()) {
+  if (a.monthlyCap == null) return 0;
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+  const spent = db.prepare('select coalesce(sum(actual_usd),0) s from requests where key_id=? and ts>=?').get(a.keyId, start).s;
+  return spent >= a.monthlyCap ? Math.ceil((next - now) / 1000) : 0;
+}
+// The person's limit covers every key they hold, from the same ledger rows.
+const toNextMonth = (now = new Date()) => Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now) / 1000);
+
+export function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0, chunks = [];
+    req.on('data', c => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        // stop buffering but keep draining, so the 413 reaches the client instead of a reset socket
+        if (chunks) { chunks.length = 0; chunks = null; reject(httpErr(413, 'request body over 10 MB', 'payload_too_large')); }
+      } else chunks.push(c);
+    });
+    req.on('end', () => { if (size > MAX_BODY) return; try { resolve(JSON.parse(Buffer.concat(chunks) || '{}')); } catch { reject(httpErr(400, 'invalid JSON')); } });
+    req.on('error', reject);
+  });
+}
+
+const h = (req, k) => req.headers[k] || undefined;
+// x-kif-tags win; git/GitHub/Jira tags are read from the directory named by x-kif-cwd.
+export const ctxFrom = async (req, a) => ({ ...a,
+  tags: await resolveTags({ headers: req.headers, cwd: h(req, 'x-kif-cwd') }),
+  dataVersion: h(req, 'x-kif-data-version'), task: h(req, 'x-kif-task'), modelHeader: h(req, 'x-kif-model'),
+  compress: req.headers['x-kif-compress'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
+  baseline: h(req, 'x-kif-baseline'), correlationId: req.cid });
+
+// The kif block, flattened into headers so a client that never parses the body still sees it.
+const hv = v => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, 4000);
+export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
+  'x-kif-model': k.served_by?.model, 'x-kif-lane': k.served_by?.lane, 'x-kif-region': k.served_by?.region,
+  'x-kif-routing-mode': k.routing_mode, 'x-kif-rule': k.rule, 'x-kif-reasoning-effort': k.reasoning_effort,
+  'x-kif-cache': k.cache && (k.cache.hit ? 'hit' : 'miss'), 'x-kif-cache-kind': k.cache?.kind,
+  'x-kif-cost-usd': k.cost_usd?.toFixed(8), 'x-kif-saved-usd': k.saved_usd?.toFixed(8), 'x-kif-baseline-model': k.baseline_model_id,
+  'x-kif-fallback': k.fallback && (k.fallback.used ? `${k.fallback.from}:${k.fallback.reason}` : 'none'),
+  'x-kif-cost-by-tag': k.cost_by_tag && JSON.stringify(k.cost_by_tag),
+  'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
+  'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
+}).filter(([, v]) => v != null).map(([n, v]) => [n, hv(v)]));
+
+// Rate limit per gateway key: fixed one-minute window, KIF_RPM requests (default 600, 0 = off).
+// shortcut: in-process counters, reset on restart and not shared across instances; move to the DB or Redis when scaled out.
+const windows = new Map();
+function limited(a) {
+  const rpm = Number(process.env.KIF_RPM ?? 600), now = Date.now();
+  if (!rpm) return 0;
+  const w = windows.get(a.keyId);
+  if (!w || now - w.start >= 60_000) { windows.set(a.keyId, { start: now, n: 1 }); return 0; }
+  return ++w.n > rpm ? Math.ceil((w.start + 60_000 - now) / 1000) : 0;
+}
+
+// Idempotency-Key: the same key and body within 24 h replays the stored result without a model call or a charge.
+async function idempotent(req, a, door, body, run) {
+  const key = req.headers['idempotency-key'];
+  if (!key || offline()) return run(); // offline stores no answers, so no replays either
+  if (key.length > 255) throw httpErr(400, 'Idempotency-Key is over 255 characters');
+  const hash = sha(door + JSON.stringify(body));
+  const row = db.prepare('select hash, result from idempotency where team=? and key=? and created>?').get(a.team, key, Date.now() - 864e5);
+  if (row) {
+    if (row.hash !== hash) throw httpErr(422, 'Idempotency-Key was already used with a different request body');
+    if (!row.result) throw httpErr(409, 'a request with this Idempotency-Key is still running');
+    const r = JSON.parse(row.result);
+    return { ...r, headers: { ...r.headers, 'idempotent-replayed': 'true' } };
+  }
+  db.prepare('insert or replace into idempotency (team,key,hash,result,created) values (?,?,?,null,?)').run(a.team, key, hash, Date.now());
+  const drop = () => db.prepare('delete from idempotency where team=? and key=?').run(a.team, key);
+  try {
+    const r = await run();
+    // retryable outcomes (429, 5xx) are not pinned: the client should be able to try again under the same key
+    if (r.status === 429 || r.status >= 500) drop();
+    else db.prepare('update idempotency set result=? where team=? and key=?').run(JSON.stringify(r), a.team, key);
+    return r;
+  } catch (e) { drop(); throw e; }
+}
+
+// Key checks every spending door shares: a valid unexpired key, the key's monthly cap, the rate limit.
+// Returns null, or [status, message, code, headers] for the door to send in its own error shape.
+function admit(a) {
+  if (!a) return [401, 'invalid API key', 'authentication_error'];
+  if (a.expired) return [401, 'this gateway key has expired', 'key_expired'];
+  const capWait = overCap(a);
+  if (capWait) return [429, `monthly cap of $${a.monthlyCap} reached for this key`, 'quota_exceeded', { 'retry-after': String(capWait) }];
+  const wait = limited(a);
+  if (wait) return [429, `rate limit: ${process.env.KIF_RPM ?? 600} requests a minute per key`, 'rate_limited', { 'retry-after': String(wait) }];
+  return null;
+}
+
+// A person's budget: the pipeline holds each billed call's worst case, at that call's model price, before
+// making it (reserve is atomic across requests and processes). All holds stand until the ledger row is written,
+// so the caller releases `holds` only after handleChat returns. Returns { budget, holds } or { refuse }.
+function personBudget(a, chat) {
+  const holds = [];
+  if (a.personCap == null) return { holds };
+  if (personSpent(a.personId).s >= a.personCap)
+    return { refuse: [429, `monthly budget of $${a.personCap} reached for ${a.person}`, 'quota_exceeded', { 'retry-after': String(toNextMonth()) }] };
+  // out tokens must be bounded for a hold to be a true maximum
+  if (chat.max_tokens == null && chat.max_completion_tokens == null) chat.max_tokens = BUDGET_MAX_TOKENS;
+  return { holds, budget: (usd, m) => {
+    const h = reserve(a.personId, a.personCap, usd, holdTtlMs());
+    if (h.id) { holds.push(h.id); return null; }
+    return `monthly budget of $${a.personCap} for ${a.person}: the call to ${m.id} could cost up to $${usd}, and $${+h.left.toFixed(8)} is left after requests still running`;
+  } };
+}
+
+// Auth, rate limit, body, idempotency, pipeline: shared by the chat-completions, messages and responses doors.
+async function gateway(req, res, door, toChat, onErr) {
+  const a = auth(req), no = admit(a);
+  if (no) return onErr(...no);
+  const body = await readJson(req);
+  // x-kif-gate: off asks for the model's raw token stream: no quality gate, so nothing to wait for
+  let sink;
+  if (req.headers['x-kif-gate'] === 'off') {
+    if (door !== 'openai') return onErr(400, 'x-kif-gate: off (raw token streaming) is available on /v1/chat/completions only; here the gate always runs and a stream arrives buffered', 'invalid_request');
+    if (!body.stream) return onErr(400, 'x-kif-gate: off turns the quality gate off for a raw token stream: send it with "stream": true', 'invalid_request');
+    if (req.headers['idempotency-key']) return onErr(400, 'a raw token stream cannot be replayed: send x-kif-gate: off or Idempotency-Key, not both', 'invalid_request');
+    sink = sseSink(res);
+  }
+  // Retrieval runs before any budget hold, so every hold's maximum covers the retrieved text too.
+  const { body: fresh, withdrawn } = withdrawStale(toChat(body));
+  const want = h(req, 'x-kif-sources'), docs = want ? retrieve(lastUser(fresh) ?? '', { sources: want }) : [];
+  const chat = withSources(fresh, docs), used = trace(docs);
+  const { budget, holds, refuse } = personBudget(a, chat);
+  if (refuse) return onErr(...refuse);
+  try {
+    // the documents' version ids are part of the idempotency fingerprint: a replay after an update is refused, not served stale
+    const r = await idempotent(req, a, door, docs.length ? { body, docs: docs.map(d => d.id) } : body,
+      async () => handleChat(chat, { ...await ctxFrom(req, a), sources: used, withdrawn, hold: budget, door, sink }));
+    return { r, body };
+  } finally { for (const id of holds) release(id); }
+}
+
+// MCP over streamable HTTP (spec 2025-06-18), on this local server only: one JSON-RPC message per POST, answered
+// as application/json; a notification gets 202. Same tools as stdio. A gateway key is required, and `ask` runs under
+// that key's monthly cap, rate limit and person budget, exactly like /v1/chat/completions. `status` and `cost_by_tag`
+// read the whole ledger, so over HTTP they also need the admin key. Browser origins other than localhost are refused
+// (DNS rebinding). shortcut: no Mcp-Session-Id and no server-sent stream, since every tool answers in one reply.
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+const rpcErr = (code, message) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
+async function mcpHttp(req, res) {
+  if (req.headers.origin && !LOCAL_ORIGIN.test(req.headers.origin)) return send(res, 403, rpcErr(-32000, 'origin not allowed'));
+  const a = auth(req), no = admit(a);
+  if (no) return send(res, no[0], rpcErr(-32001, no[1]), no[3]);
+  let msg;
+  try { msg = await readJson(req); } catch (e) { return send(res, e.status ?? 400, rpcErr(-32700, e.message)); }
+  if (Array.isArray(msg)) return send(res, 400, rpcErr(-32600, 'JSON-RPC batches are not supported: send one message per POST'));
+  const want = process.env.KIF_ADMIN_KEY, got = req.headers['x-admin-key'];
+  const admin = !!want && typeof got === 'string' && eq(got, want);
+  const ctx = await ctxFrom(req, a);
+  const r = await mcpHandle(msg, { allow: admin ? undefined : ['ask'], chat: async (body, x) => {
+    const { budget, holds, refuse } = personBudget(a, body);
+    if (refuse) return { status: refuse[0], body: { error: { code: refuse[2], message: refuse[1] } } };
+    try { return await handleChat(body, { ...ctx, task: x.task ?? ctx.task, dataVersion: x.dataVersion ?? ctx.dataVersion, hold: budget, door: 'mcp' }); }
+    finally { for (const id of holds) release(id); }
+  } });
+  if (!r) { res.writeHead(202); return res.end(); }
+  send(res, 200, r);
+}
+
+// Raw token stream (gate off): headers go out with the first delta, each upstream chunk as it arrives, then a last
+// chunk with usage, cost and kif. A failure after the first byte can only be reported in the stream itself.
+const sseSink = res => ({
+  open: kif => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'raw', 'x-kif-gate': 'off', ...kifHeaders(kif) }),
+  write: c => res.write(`data: ${JSON.stringify(c)}\n\n`),
+  close: tail => res.end(`data: ${JSON.stringify(tail)}\n\ndata: [DONE]\n\n`),
+  fail: (message, kif) => res.end(`data: ${JSON.stringify({ ...errBody(message, 'upstream_unavailable'), kif })}\n\ndata: [DONE]\n\n`),
+});
+
+// Gate on: the gate needs the whole answer before anything can be sent, so the stream is buffered: one content chunk
+// and a finish chunk with usage and kif, labelled as such (x-kif-stream: buffered and kif.stream). Not token by token.
+const BUFFERED = 'buffered: the quality gate needs the whole answer first, so it arrives as one chunk, not token by token; send x-kif-gate: off for a raw token stream';
+function sendSse(res, r) {
+  const c = r.body, m = c.choices[0], base = { id: c.id, object: 'chat.completion.chunk', created: c.created, model: c.model };
+  const delta = { role: 'assistant', content: m.message.content ?? '' };
+  if (m.message.tool_calls) delta.tool_calls = m.message.tool_calls.map((t, index) => ({ index, ...t }));
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'buffered', ...kifHeaders(r.kif), ...r.headers });
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: m.finish_reason ?? 'stop' }], usage: c.usage, kif: { ...c.kif, stream: BUFFERED } })}\n\n`);
+  res.end('data: [DONE]\n\n');
+}
+
+// One models-and-prices source of truth: models.json, read through config(); available() says what is live.
+function modelInfo(id) {
+  const bare = id.replace(/^kif\//, ''), live = available(), base = { object: 'model', created: 0, owned_by: SLUG };
+  if (bare === 'auto') return { id: 'kif/auto', ...base, kif: { router: true, task_policy: POLICY,
+    ladder: [...live].sort((x, y) => x.tier - y.tier).map(m => 'kif/' + m.id) } };
+  const m = config().models.find(x => x.id === bare);
+  if (!m) return null;
+  const l = live.find(x => x.id === bare);
+  return { id: 'kif/' + m.id, ...base, kif: { tier: m.tier, licence: m.licence,
+    price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false,
+    reasoning_effort: m.reasoning ? ['low', 'medium', 'high'] : [], live: !!l,
+    endpoints: (l?.providers ?? []).map(p => ({ lane: p.name, upstream_model: p.model })) } }; // never p.key
+}
+
+export function publicConfig() {
+  const cfg = config(), live = available(), lanes = new Set(live.flatMap(m => m.providers.map(p => p.name)));
+  return {
+    models: [...cfg.models].sort((a, b) => a.tier - b.tier).map(m => ({ id: 'kif/' + m.id, tier: m.tier, licence: m.licence,
+      price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false, reasoning: !!m.reasoning, live: live.some(x => x.id === m.id) })),
+    task_policy: POLICY,
+    providers: Object.entries(cfg.providers).map(([name, p]) => ({ name, live: lanes.has(name),
+      keyless: !p.key_env && !p.url_env, enabled_by: p.key_env ?? p.url_env ?? null })), // the variable's name, never its value
+    provider_order: ['configured key', 'local Ollama (if running)', 'keyless (last resort)'],
+    offline: offline(),
+    baselines: Object.keys(cfg.baselines), default_baseline: cfg.default_baseline,
+  };
+}
+
+export function settings() {
+  const env = process.env;
+  return {
+    cache: { kind: 'semantic', enabled: !offline(), on_when: 'no tools and x-kif-data-version set', ttl_days: 7,
+      min_similarity: Number(env.KIF_SEM_MIN ?? 0.82),
+      embedder: env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
+    compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },
+    routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
+    rate_limit: { requests_per_minute_per_key: Number(env.KIF_RPM ?? 600) },
+    keyless: env.KIF_KEYLESS !== '0' && !offline(),
+    offline: offline(),
+  };
+}
+
+// Connectors read git for the server's own folder; x-kif-cwd is honoured only with a gateway key.
+const connectorCwd = req => (auth(req) && h(req, 'x-kif-cwd')) || process.cwd();
+
+// OpenAI Responses API, translated onto the same pipeline (cache, ledger, budget). Errors use the OpenAI shape.
+async function responsesDoor(req, res) {
+  const g = await gateway(req, res, 'responses', fromResponses, (s, m, c, hd) => fail(res, s, m, c, hd));
+  if (!g) return;
+  const { r, body } = g, hd = { ...kifHeaders(r.kif), ...r.headers };
+  if (r.status !== 200) return send(res, r.status, r.body, hd);
+  const resp = toResponse(r.body, body, r.kif);
+  Object.assign(resp, { usage: { ...resp.usage, cost: r.kif.cost_usd }, kif: r.kif });
+  if (!body.stream) return send(res, 200, resp, hd);
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'buffered', ...hd });
+  res.end(toResponseSse(resp));
+}
+
+export const routes = {
+  'GET /health': (req, res) => send(res, 200, { ok: true }),
+  'GET /': (req, res) => page(res, 'home.html'),
+  'GET /models': (req, res) => page(res, 'models.html'),
+  'GET /setup': (req, res) => page(res, 'setup.html'),
+  'GET /benchmark': (req, res) => page(res, 'benchmark.html'),
+  'GET /dashboard': (req, res) => page(res, 'dashboard.html'),
+  'GET /chat': (req, res) => page(res, 'chat.html'),
+  'GET /assets/*': (req, res, url) => {
+    const a = asset(url.pathname);
+    if (!a) return fail(res, 404, 'not found');
+    res.writeHead(200, { 'content-type': a.type, 'cache-control': a.cache });
+    res.end(a.body);
+  },
+  'GET /api/config': (req, res) => send(res, 200, publicConfig()),
+  'GET /api/settings': (req, res) => send(res, 200, settings()),
+  'GET /api/connectors/github/status': async (req, res) => send(res, 200, await githubStatus(connectorCwd(req))),
+  'GET /api/connectors/jira/status': async (req, res) => send(res, 200, await jiraStatus(connectorCwd(req))),
+
+  'GET /api/stats': (req, res) => {
+    const want = process.env.KIF_ADMIN_KEY, got = req.headers['x-admin-key'];
+    if (!want) return fail(res, 403, 'KIF_ADMIN_KEY is not set', 'authentication_error');
+    if (typeof got !== 'string' || !eq(got, want)) return fail(res, 401, 'bad admin key', 'authentication_error');
+    send(res, 200, stats());
+  },
+
+  'GET /v1/models': (req, res) => {
+    if (!auth(req)) return fail(res, 401, 'invalid API key', 'authentication_error');
+    send(res, 200, { object: 'list', data: ['kif/auto', ...available().map(m => 'kif/' + m.id)].map(modelInfo) });
+  },
+  // GET /v1/models/{id} and /v1/models/{id}/endpoints; ids may carry the kif/ prefix
+  'GET /v1/models/*': (req, res, url) => {
+    if (!auth(req)) return fail(res, 401, 'invalid API key', 'authentication_error');
+    const rest = decodeURIComponent(url.pathname.slice('/v1/models/'.length)), ep = rest.endsWith('/endpoints');
+    const m = modelInfo(ep ? rest.slice(0, -'/endpoints'.length) : rest);
+    if (!m) return fail(res, 404, `unknown model "${rest}"`, 'invalid_request');
+    send(res, 200, ep ? { id: m.id, object: 'list', data: m.kif.endpoints ?? [] } : m);
+  },
+
+  'POST /v1/chat/completions': async (req, res) => {
+    const g = await gateway(req, res, 'openai', b => b, (s, m, c, hd) => fail(res, s, m, c, hd));
+    if (!g) return;
+    const { r, body } = g;
+    if (r.streamed) return; // raw token stream: already sent
+    if (r.status !== 200) return send(res, r.status, r.body, { ...kifHeaders(r.kif), ...r.headers });
+    if (body.stream) return sendSse(res, r);
+    send(res, 200, r.body, { ...kifHeaders(r.kif), ...r.headers });
+  },
+  'POST /v1/messages': async (req, res) => {
+    const g = await gateway(req, res, 'anthropic', toOpenAI, (s, m, c, hd) => aerr(res, s, m, c, hd));
+    if (!g) return;
+    const { r, body } = g, hd = { ...kifHeaders(r.kif), ...r.headers };
+    if (r.status !== 200) return aerr(res, r.status, r.body.error.message, r.body.error.code, hd);
+    const msg = toAnthropic(r.body, body.model);
+    Object.assign(msg, { usage: { ...msg.usage, cost: r.kif.cost_usd }, kif: r.kif });
+    if (!body.stream) return send(res, 200, msg, hd);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'buffered', ...hd });
+    res.end(toSse(msg));
+  },
+
+  'POST /mcp': (req, res) => mcpHttp(req, res),
+  'GET /mcp': (req, res) => send(res, 405, rpcErr(-32000, 'this server offers no server-sent stream: POST one JSON-RPC message to /mcp'), { allow: 'POST' }),
+  'POST /v1/responses': (req, res) => responsesDoor(req, res),
+  'POST /responses': (req, res) => responsesDoor(req, res), // clients configured with a base URL that has no /v1
+
+  // shortcut: chars/4 estimate, not a real tokenizer; upgrade if Claude Code's context budgeting needs accuracy
+  'POST /v1/messages/count_tokens': async (req, res) => {
+    if (!auth(req)) return aerr(res, 401, 'invalid API key', 'authentication_error');
+    const body = await readJson(req);
+    send(res, 200, { input_tokens: Math.ceil(JSON.stringify([body.system, body.messages, body.tools]).length / 4) });
+  },
+};
+
+const CID = /^[\w.:-]{1,128}$/;
+export function createApp() {
+  return http.createServer(async (req, res) => {
+    // every response, refusals included, carries the correlation id (the client's own if it sent a sane one)
+    const sent = req.headers['x-correlation-id'];
+    req.cid = typeof sent === 'string' && CID.test(sent) ? sent : crypto.randomUUID();
+    for (const n of ['x-correlation-id', 'x-request-id', 'request-id']) res.setHeader(n, req.cid);
+    const url = new URL(req.url, 'http://x');
+    const anthropic = url.pathname.startsWith('/v1/messages');
+    try {
+      const key = `${req.method} ${url.pathname}`;
+      const handler = routes[key] || (req.method === 'GET' && url.pathname.startsWith('/v1/models/') && routes['GET /v1/models/*'])
+        || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*']);
+      if (!handler) return fail(res, 404, 'not found');
+      await handler(req, res, url);
+    } catch (e) {
+      if (res.headersSent) return res.end();
+      // name and stack frames only: an error message can quote request or upstream text
+      if (!e.status) console.error(`internal error ${req.cid}: ${e.name}\n${String(e.stack).split('\n').slice(1).join('\n')}`);
+      const [status, msg, code] = e.status ? [e.status, e.message, e.code ?? 'invalid_request'] : [500, 'internal error', 'upstream_unavailable'];
+      anthropic ? aerr(res, status, msg, code) : fail(res, status, msg, code);
+    }
+  });
+}
+
+if (import.meta.main) {
+  // localhost by default; set HOST=0.0.0.0 only behind TLS when deploying
+  const port = process.env.PORT || 8787, host = process.env.HOST || '127.0.0.1';
+  await probeOllama(); setInterval(probeOllama, 60_000).unref(); // Ollama counts only while it answers
+  // a request that was running when the process died can never finish: free its Idempotency-Key instead of a 24 h 409
+  // shortcut: assumes one gateway process per database file; with several, clear only this process's own rows
+  db.prepare('delete from idempotency where result is null').run();
+  const app = createApp().listen(port, host, () => console.log(`${SLUG} listening on http://${host}:${app.address().port}`)); // real port, also when PORT=0
+}

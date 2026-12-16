@@ -1,0 +1,44 @@
+import { callModel } from './upstream.js';
+
+export const LOW = 0.35, HIGH = 0.65;
+
+export const textOf = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(p => p.text ?? '').join('\n') : '';
+
+const HARD = ['architect', 'design', 'refactor', 'race', 'security', 'prove', 'migrat', 'optimi'];
+const EASY = ['summari', 'translat', 'classif', 'extract', 'renam', 'format'];
+const CODE = /```|\b(code|function|bug|compile|python|javascript|typescript|sql|regex|script|stack ?trace|unit test)\b/i;
+
+export function features(body) {
+  const msgs = body.messages ?? [];
+  const last = textOf(msgs.findLast(m => m.role === 'user')?.content).toLowerCase();
+  const all = msgs.map(m => textOf(m.content)).join('\n');
+  const tools = body.tools?.length ?? 0;
+  const type = body.response_format && body.response_format.type !== 'text' ? 'json'
+    : tools ? 'agent_step' : CODE.test(last) ? 'code' : 'text';
+  return {
+    type, tokens: Math.ceil(all.length / 4), tools, depth: msgs.length,
+    hard: HARD.filter(k => last.includes(k)).length, easy: EASY.filter(k => last.includes(k)).length,
+  };
+}
+
+// Hand weights; v2 replaces them with a model fitted on the logged outcomes.
+export function score(f) {
+  const s = 0.3 + Math.min(f.tokens / 8000, 1) * 0.25 + Math.min(f.tools, 5) / 5 * 0.15
+    + Math.min(f.depth, 10) / 10 * 0.1 + Math.min(f.hard, 2) * 0.2 - Math.min(f.easy, 2) * 0.15
+    + ({ code: 0.15, agent_step: 0.15, json: -0.05, text: 0 })[f.type];
+  return Math.min(1, Math.max(0, +s.toFixed(3)));
+}
+
+// Ambiguous band: ask the tier-0 model for one word. shortcut: a reasoning model may burn its 3 tokens
+// and answer nothing, then we default to MEDIUM; upgrade when the fitted classifier lands (v2).
+export async function askTier(body, model, timer) {
+  const last = textOf(body.messages.findLast(m => m.role === 'user')?.content).slice(0, 2000);
+  const resp = await callModel(model, {
+    messages: [
+      { role: 'system', content: 'Rate how hard the user task is. Answer with exactly one word: EASY, MEDIUM or HARD.' },
+      { role: 'user', content: last }],
+    max_tokens: 3, temperature: 0,
+  }, timer);
+  const word = /EASY|MEDIUM|HARD/i.exec(resp.choices?.[0]?.message?.content ?? '')?.[0].toUpperCase() ?? 'MEDIUM';
+  return { word, tier: { EASY: 0, MEDIUM: 1, HARD: 2 }[word], resp };
+}

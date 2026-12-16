@@ -1,0 +1,71 @@
+import { DatabaseSync } from 'node:sqlite';
+import { NAME, SLUG } from './brand.js';
+
+const SAVED = 'case when r.verified then r.baseline_usd - r.actual_usd else 0 end';
+const UNIT = { s: 1e3, m: 6e4, h: 36e5, d: 864e5 };
+// "1h" -> ms epoch of one hour ago; null when the text is not <number><s|m|h|d>.
+export const sinceMs = s => { const m = /^(\d+)([smhd])$/.exec(s ?? ''); return m ? Date.now() - m[1] * UNIT[m[2]] : null; };
+
+// Cost per result: one query behind kif.cost_by_tag, the terminal view, the dashboard and the MCP tool.
+// team: only that team's rows; tag: only requests carrying "k=v"; tags: only these "k=v" groups.
+export function costByTag(db, { since = 0, tag, team, tags } = {}) {
+  const w = ['r.ts >= :since', "j.key in ('pr','ticket','feature','task')"], p = { since };
+  if (team !== undefined) { w.push('r.team is :team'); p.team = team; }
+  if (tag) {
+    const i = tag.indexOf('=');
+    w.push('exists (select 1 from json_each(r.tags) t where t.key = :tk and t.value = :tv)');
+    Object.assign(p, { tk: tag.slice(0, i), tv: tag.slice(i + 1) });
+  }
+  if (tags) { w.push("j.key || '=' || j.value in (select value from json_each(:only))"); p.only = JSON.stringify(tags); }
+  return db.prepare(`select j.key || '=' || j.value tag, count(*) requests, round(sum(r.actual_usd), 8) cost_usd,
+    round(sum(${SAVED}), 8) saved_usd from requests r, json_each(r.tags) j where ${w.join(' and ')}
+    group by tag order by cost_usd desc, tag limit 200`).all(p);
+}
+
+// Read-only summary of the ledger. since: ms epoch; tag: "key=value".
+export function report(path, { since = 0, tag } = {}) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const where = ['r.ts >= :since'], p = { since };
+    if (tag) {
+      const i = tag.indexOf('=');
+      where.push('exists (select 1 from json_each(r.tags) j where j.key = :tk and j.value = :tv)');
+      Object.assign(p, { tk: tag.slice(0, i), tv: tag.slice(i + 1) });
+    }
+    const W = `from requests r where ${where.join(' and ')}`;
+    const t = db.prepare(`select count(*) n, coalesce(sum(r.actual_usd),0) paid, coalesce(sum(${SAVED}),0) saved,
+      coalesce(sum(case when r.verified then r.baseline_usd else 0 end),0) vbase, coalesce(sum(r.cache_hit),0) hits,
+      coalesce(sum(case when r.escalations > 0 then 1 else 0 end),0) esc, coalesce(sum(1 - r.cache_hit),0) live,
+      coalesce(sum(r.gate_failed),0) gate_failures ${W}`).get(p);
+    const pct = (a, b) => b ? +(100 * a / b).toFixed(1) : 0;
+    return {
+      requests: t.n, saved_usd: t.saved, saved_pct: pct(t.saved, t.vbase), paid_usd: t.paid,
+      cache_hit_pct: pct(t.hits, t.n), escalation_pct: pct(t.esc, t.live), gate_failures: t.gate_failures,
+      models: db.prepare(`select r.served_model model, count(*) n, sum(r.actual_usd) cost ${W} and r.served_model is not null
+        group by r.served_model order by n desc`).all(p).map(m => ({ ...m, share_pct: pct(m.n, t.n) })),
+      tags: costByTag(db, { since, tag }),
+      recent: db.prepare(`select r.ts, r.served_model model, r.route_reason reason, r.actual_usd cost, r.cache_hit
+        ${W} order by r.id desc limit 12`).all(p),
+    };
+  } finally { db.close(); }
+}
+
+const usd = x => '$' + (x ?? 0).toFixed(x >= 1 ? 2 : 6);
+
+export function render(d, { color = false, oneline = false } = {}) {
+  const c = (code, s) => color ? `\x1b[${code}m${s}\x1b[0m` : s, b = s => c(1, s), g = s => c(32, s), dim = s => c(2, s);
+  const line = `${SLUG}: ${d.requests} req · saved ${d.saved_pct}% (${usd(d.saved_usd)}) · paid ${usd(d.paid_usd)}` +
+    ` · cache ${d.cache_hit_pct}% · escalation ${d.escalation_pct}% · gate failures ${d.gate_failures}`;
+  if (oneline) return line;
+  const out = [b(`${NAME} · savings against list price`),
+    `requests ${d.requests}   saved ${g(`${d.saved_pct}% · ${usd(d.saved_usd)}`)}   paid ${usd(d.paid_usd)}`,
+    `cache hit ${d.cache_hit_pct}%   escalation ${d.escalation_pct}%   gate failures ${d.gate_failures}`, '', b('Model mix')];
+  for (const m of d.models) out.push(`  ${m.model.padEnd(16)} ${String(m.share_pct).padStart(5)}%  ${String(m.n).padStart(5)} req  ${usd(m.cost)}`);
+  out.push('', b('Cost per tag'));
+  if (!d.tags.length) out.push(dim('  no pr/ticket/feature/task tags yet (send x-kif-tags or x-kif-cwd)'));
+  for (const t of d.tags) out.push(`  ${t.tag.padEnd(24)} ${String(t.requests).padStart(5)} req  cost ${usd(t.cost_usd)}  saved ${usd(t.saved_usd)}`);
+  out.push('', b('Last 12 requests'));
+  for (const r of d.recent) out.push(`  ${new Date(r.ts).toISOString().slice(11, 19)}  ${(r.cache_hit ? 'cache' : r.model ?? 'failed').padEnd(14)} ` +
+    `${usd(r.cost).padStart(10)}  ${dim((r.reason ?? '').slice(0, 90))}`);
+  return out.join('\n');
+}

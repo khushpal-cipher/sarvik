@@ -1,0 +1,165 @@
+{
+ "_note": "synthetic: a made-up shop, no real people or data",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are the support assistant for Example Outfitters, a made-up outdoor shop. Answer from the conversation."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about tents."
+  },
+  {
+   "role": "assistant",
+   "content": "Our winter tent range uses a double wall with taped seams. Pitching takes about ten minutes with two people, and the poles are colour coded so the inner and outer sit the right way round.\n\nWalking boots should be worn in over a few short walks before a long trip. Leather uppers need wax twice a season, and the laces are replaceable from the spares page."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about boots."
+  },
+  {
+   "role": "assistant",
+   "content": "Walking boots should be worn in over a few short walks before a long trip. Leather uppers need wax twice a season, and the laces are replaceable from the spares page.\n\nThe compact gas stove boils a litre of water in about four minutes at sea level. At altitude it takes longer, and a windshield makes a large difference in exposed spots."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about stoves."
+  },
+  {
+   "role": "assistant",
+   "content": "The compact gas stove boils a litre of water in about four minutes at sea level. At altitude it takes longer, and a windshield makes a large difference in exposed spots.\n\nRain jackets keep their water repellent finish longer if washed with a technical cleaner. Tumble drying on low after washing helps the finish recover."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about jackets."
+  },
+  {
+   "role": "assistant",
+   "content": "Rain jackets keep their water repellent finish longer if washed with a technical cleaner. Tumble drying on low after washing helps the finish recover.\n\nPaper maps are sold folded or flat. The flat ones come in a tube and are popular for planning routes at home before a trip."
+  },
+  {
+   "role": "user",
+   "content": "What is the refund window for my order KIF-12?"
+  },
+  {
+   "role": "assistant",
+   "content": "For order KIF-12 the refund window is 30 days from delivery, and the refund goes back to the original card."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about maps."
+  },
+  {
+   "role": "assistant",
+   "content": "Paper maps are sold folded or flat. The flat ones come in a tube and are popular for planning routes at home before a trip.\n\nThe Example Outfitters walking club meets on the first Saturday of each month. New members are welcome, and the route is posted a week before."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about club."
+  },
+  {
+   "role": "assistant",
+   "content": "The Example Outfitters walking club meets on the first Saturday of each month. New members are welcome, and the route is posted a week before.\n\nOur winter tent range uses a double wall with taped seams. Pitching takes about ten minutes with two people, and the poles are colour coded so the inner and outer sit the right way round."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about tents."
+  },
+  {
+   "role": "assistant",
+   "content": "Our winter tent range uses a double wall with taped seams. Pitching takes about ten minutes with two people, and the poles are colour coded so the inner and outer sit the right way round.\n\nWalking boots should be worn in over a few short walks before a long trip. Leather uppers need wax twice a season, and the laces are replaceable from the spares page."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about boots."
+  },
+  {
+   "role": "assistant",
+   "content": "Walking boots should be worn in over a few short walks before a long trip. Leather uppers need wax twice a season, and the laces are replaceable from the spares page.\n\nThe compact gas stove boils a litre of water in about four minutes at sea level. At altitude it takes longer, and a windshield makes a large difference in exposed spots."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about stoves."
+  },
+  {
+   "role": "assistant",
+   "content": "The compact gas stove boils a litre of water in about four minutes at sea level. At altitude it takes longer, and a windshield makes a large difference in exposed spots.\n\nRain jackets keep their water repellent finish longer if washed with a technical cleaner. Tumble drying on low after washing helps the finish recover."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about jackets."
+  },
+  {
+   "role": "assistant",
+   "content": "Rain jackets keep their water repellent finish longer if washed with a technical cleaner. Tumble drying on low after washing helps the finish recover.\n\nPaper maps are sold folded or flat. The flat ones come in a tube and are popular for planning routes at home before a trip."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about maps."
+  },
+  {
+   "role": "assistant",
+   "content": "Paper maps are sold folded or flat. The flat ones come in a tube and are popular for planning routes at home before a trip.\n\nThe Example Outfitters walking club meets on the first Saturday of each month. New members are welcome, and the route is posted a week before."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about club."
+  },
+  {
+   "role": "assistant",
+   "content": "The Example Outfitters walking club meets on the first Saturday of each month. New members are welcome, and the route is posted a week before.\n\nOur winter tent range uses a double wall with taped seams. Pitching takes about ten minutes with two people, and the poles are colour coded so the inner and outer sit the right way round."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about tents."
+  },
+  {
+   "role": "assistant",
+   "content": "Our winter tent range uses a double wall with taped seams. Pitching takes about ten minutes with two people, and the poles are colour coded so the inner and outer sit the right way round.\n\nWalking boots should be worn in over a few short walks before a long trip. Leather uppers need wax twice a season, and the laces are replaceable from the spares page."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about boots."
+  },
+  {
+   "role": "assistant",
+   "content": "Walking boots should be worn in over a few short walks before a long trip. Leather uppers need wax twice a season, and the laces are replaceable from the spares page.\n\nThe compact gas stove boils a litre of water in about four minutes at sea level. At altitude it takes longer, and a windshield makes a large difference in exposed spots."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about stoves."
+  },
+  {
+   "role": "assistant",
+   "content": "The compact gas stove boils a litre of water in about four minutes at sea level. At altitude it takes longer, and a windshield makes a large difference in exposed spots.\n\nRain jackets keep their water repellent finish longer if washed with a technical cleaner. Tumble drying on low after washing helps the finish recover."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about jackets."
+  },
+  {
+   "role": "assistant",
+   "content": "Rain jackets keep their water repellent finish longer if washed with a technical cleaner. Tumble drying on low after washing helps the finish recover.\n\nPaper maps are sold folded or flat. The flat ones come in a tube and are popular for planning routes at home before a trip."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about maps."
+  },
+  {
+   "role": "assistant",
+   "content": "Paper maps are sold folded or flat. The flat ones come in a tube and are popular for planning routes at home before a trip.\n\nThe Example Outfitters walking club meets on the first Saturday of each month. New members are welcome, and the route is posted a week before."
+  },
+  {
+   "role": "user",
+   "content": "Tell me about club."
+  },
+  {
+   "role": "assistant",
+   "content": "The Example Outfitters walking club meets on the first Saturday of each month. New members are welcome, and the route is posted a week before.\n\nOur winter tent range uses a double wall with taped seams. Pitching takes about ten minutes with two people, and the poles are colour coded so the inner and outer sit the right way round."
+  },
+  {
+   "role": "user",
+   "content": "Remind me: what is the refund window for order KIF-12?"
+  }
+ ]
+}

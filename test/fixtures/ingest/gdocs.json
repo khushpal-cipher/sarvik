@@ -1,0 +1,5 @@
+{ "documents": [
+  { "documentId": "1ExampleDocId_returns", "title": "How to send a return", "revisionId": "ALm37BVexamplerev1",
+    "body": { "content": [ { "sectionBreak": {} },
+      { "paragraph": { "elements": [ { "textRun": { "content": "Print the prepaid label from your order page. " } }, { "textRun": { "content": "Drop the parcel at any post office.\n" } } ] } } ] } }
+] }

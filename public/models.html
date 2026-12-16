@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} {{TAGLINE}}: models, prices and routing</title>
+<meta name="description" content="The {{NAME}} gateway's model ladder with tier and price per million tokens, the task-to-model map, live providers and the cache and compression settings in use.">
+<link rel="preload" href="/assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main" class="container">
+  <header class="page-head">
+    <h1>{{NAME}} models, prices and routing</h1>
+    <p class="lede">The cheapest model that passes the quality check answers. A failed check climbs the ladder, and a repeated question is answered from the cache without a model call. Everything below is read live from this gateway.</p>
+    <p id="status" class="status" role="status" aria-live="polite">Loading the live configuration.</p>
+  </header>
+
+  <section class="block" aria-labelledby="h-ladder">
+    <h2 id="h-ladder"><span class="lead">The ladder</span>models, tiers and list prices</h2>
+    <p class="note">Prices are list prices in US dollars per million tokens, each with where and when it was checked. A model marked “no public price” has none; the figure shown is the estimate the ledger uses.</p>
+    <div class="wrap"><table class="data" id="ladder"><caption class="visually-hidden">Model ladder</caption></table></div>
+  </section>
+  <section class="block" aria-labelledby="h-tasks">
+    <h2 id="h-tasks"><span class="lead">The task map</span>which model starts each task</h2>
+    <div class="wrap"><table class="data" id="tasks"><caption class="visually-hidden">Task map</caption></table></div>
+  </section>
+  <section class="block" aria-labelledby="h-providers">
+    <h2 id="h-providers"><span class="lead">Providers</span>in the order they are tried</h2>
+    <div class="wrap"><table class="data" id="providers"><caption class="visually-hidden">Providers</caption></table></div>
+  </section>
+  <section class="block" aria-labelledby="h-settings">
+    <h2 id="h-settings"><span class="lead">Settings</span>in use on this gateway</h2>
+    <div class="wrap"><table class="data" id="settings"><caption class="visually-hidden">Settings in use</caption></table></div>
+  </section>
+</main>
+{{FOOTER}}
+<script>
+const $ = id => document.getElementById(id);
+// textContent only: nothing from the server is parsed as markup.
+function table(el, head, rows) {
+  const cap = el.caption;
+  el.replaceChildren(cap);
+  const tr = el.createTHead().insertRow();
+  head.forEach(h => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = h; tr.append(th); });
+  const body = el.createTBody();
+  rows.forEach(r => { const row = body.insertRow(); r.forEach(v => { const c = row.insertCell(); c.textContent = v; if (/^\$|^\d+$/.test(v)) c.className = 'n'; }); });
+}
+const usd = n => '$' + Number(n).toFixed(2);
+
+Promise.all(['/api/config', '/api/settings'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' answered ' + r.status); return r.json(); })))
+  .then(([c, s]) => {
+    table($('ladder'), ['Model', 'Tier', 'Input', 'Output', 'Price source', 'Licence', 'Live'], c.models.map(m => [
+      m.id.replace(/^kif\//, ''), String(m.tier),
+      (m.price_public ? '' : 'no public price, est. ') + usd(m.price_usd_per_mtok.input), usd(m.price_usd_per_mtok.output),
+      m.price_source ?? 'not recorded', m.licence, m.live ? 'yes' : 'no']));
+    table($('tasks'), ['Task', 'Starts on'], [...Object.entries(c.task_policy.tasks), ['anything else', c.task_policy.default],
+      ['on a failed check', `${c.task_policy.on_failure}, up to ${c.task_policy.max_rungs} rungs`]]);
+    table($('providers'), ['Provider', 'Live', 'How it is enabled'], c.providers.map(p =>
+      [p.name, p.live ? 'yes' : 'no', p.keyless ? 'keyless, always on, tried last' : 'set ' + p.enabled_by]));
+    table($('settings'), ['Setting', 'Value'], [
+      ['Cache', `${s.cache.kind}, on when ${s.cache.on_when}, similarity at least ${s.cache.min_similarity}, kept ${s.cache.ttl_days} days`],
+      ['Compression', s.compression.default_on ? 'on for every request' : `off; per request: ${s.compression.per_request_header}`],
+      ['Minimum tier', String(s.routing.min_tier)],
+      ['Rate limit', `${s.rate_limit.requests_per_minute_per_key} requests a minute per key`],
+      ['Local-only mode', s.offline ? 'on: nothing leaves this machine' : 'off'],
+      ['Baseline', c.default_baseline]]);
+    $('status').textContent = '';
+  })
+  .catch(e => { $('status').textContent = 'Could not load the configuration: ' + e.message; $('status').className = 'status error'; });
+</script>
+</body>
+</html>

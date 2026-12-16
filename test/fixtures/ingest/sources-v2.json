@@ -1,0 +1,5 @@
+[ { "name": "help-centre", "type": "postgres", "fixture": "postgres-v2.json" },
+  { "name": "product-notes", "type": "mongo", "fixture": "mongo.json" },
+  { "name": "returns-doc", "type": "gdocs", "fixture": "gdocs.json" },
+  { "name": "store-hours", "type": "gsheets", "fixture": "gsheets.json" },
+  { "name": "kb-bucket", "type": "s3", "fixture": "s3.json" } ]

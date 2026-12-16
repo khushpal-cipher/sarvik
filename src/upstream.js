@@ -1,0 +1,146 @@
+import { readFileSync } from 'node:fs';
+
+const cfg = JSON.parse(readFileSync(new URL('../models.json', import.meta.url)));
+export const config = () => cfg;
+// a model that takes images must say how many tokens an image can cost, or a budget hold could not bound it
+for (const m of cfg.models) if (m.vision && !(m.image_tokens_max > 0)) throw new Error(`models.json: ${m.id} has vision but no image_tokens_max`);
+
+// Provider order, fixed: a configured key first, then a local Ollama that is actually running, then the keyless
+// tier (a free third-party endpoint that can be down or rate limited: the zero-setup fallback, never the foundation).
+// KIF_OFFLINE=1 keeps only local providers. FAKE_UPSTREAM_URL is a test hook: one provider serving every model by id.
+export const RANK = { key: 0, local: 1, keyless: 2 };
+const kind = p => p.key_env ? 'key' : p.url_env ? 'local' : 'keyless';
+export const offline = (env = process.env) => env.KIF_OFFLINE === '1';
+
+// Ollama counts as running only when its tag list answered; then only the models it has pulled are offered.
+export const local = { ollama: null }; // null = not probed or not running; else a Set of pulled model names
+export async function probeOllama(env = process.env) {
+  const base = (env.OLLAMA_URL || 'http://localhost:11434/v1').replace(/\/v1\/?$/, '');
+  try {
+    const r = await fetch(base + '/api/tags', { signal: AbortSignal.timeout(800) });
+    local.ollama = r.ok ? new Set((await r.json()).models?.map(m => m.name) ?? []) : null;
+  } catch { local.ollama = null; }
+  return local.ollama;
+}
+
+export function available(env = process.env, ollama = local.ollama) {
+  const off = offline(env);
+  return cfg.models.map(m => {
+    const providers = env.FAKE_UPSTREAM_URL
+      ? (off && !env.FAKE_UPSTREAM_LOCAL ? [] : [{ name: 'fake', kind: 'local', base_url: env.FAKE_UPSTREAM_URL, model: m.id }])
+      : Object.entries(cfg.providers).flatMap(([name, p]) => {
+          const model = m.upstream[name], k = kind(p);
+          if (!model || (off && k !== 'local')) return [];
+          if (k === 'keyless' && env.KIF_KEYLESS === '0') return []; // keyless tier switched off
+          if (k === 'key') return env[p.key_env] ? [{ name, kind: k, base_url: p.base_url, key: env[p.key_env], model }] : [];
+          if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model }] : [];
+          return [{ name, kind: k, base_url: p.base_url, model }];
+        }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
+    return { ...m, providers };
+  }).filter(m => m.providers.length)
+    .sort((a, b) => RANK[a.providers[0].kind] - RANK[b.providers[0].kind]); // stable; the router then sorts by tier
+}
+
+export const upstreamTimeoutMs = () => Number(process.env.KIF_UPSTREAM_TIMEOUT_MS) || 60_000;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const delay = (res, i) => {
+  const ra = Number(res?.headers.get('retry-after'));
+  return ra > 0 ? Math.min(ra, 10) * 1000 : Number(process.env.KIF_BACKOFF_MS ?? 500) * 2 ** i;
+};
+
+// Non-streaming chat completion. 3 tries per provider on 5xx/network, then next provider.
+// 429 moves on at once (the next rung is faster than waiting out a free-tier limit); other 4xx, incl. the
+// keyless tier's 402, are client errors and never retried. Errors carry .status for the caller's ladder.
+export async function callModel(model, body, timer) {
+  const t0 = Date.now();
+  try { return await tryProviders(model, body); } finally { if (timer) timer.ms += Date.now() - t0; }
+}
+
+// Streaming chat completion for the gate-off path: the provider's own SSE deltas, handed to onChunk as they arrive.
+// Providers in order until one answers 200 (no retries: a retry after bytes went out would send them twice).
+// onOpen runs once, before the first delta. The timeout is per silence (no byte for upstreamTimeoutMs), not total,
+// so a long answer is not cut off while tokens are still coming. Returns { usage, chars, id, created }.
+export async function streamModel(model, body, timer, onOpen, onChunk) {
+  const t0 = Date.now();
+  let last = new Error('no provider');
+  try {
+    for (const p of model.providers) {
+      const ac = new AbortController();
+      let quiet, opened = false;
+      const arm = () => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(new DOMException('upstream sent nothing in time', 'TimeoutError')), upstreamTimeoutMs()); };
+      arm();
+      try {
+        const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
+          method: 'POST', signal: ac.signal,
+          headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
+          body: JSON.stringify({ ...body, model: p.model, stream: true, stream_options: { include_usage: true },
+            reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
+        });
+        if (!res.ok) {
+          const code = await res.json().then(j => j?.error?.code, () => undefined); // the code only; the body never goes further
+          last = Object.assign(new Error(`${p.name} returned ${res.status}${code ? ' ' + code : ''}`),
+            { status: res.status, code, retryAfter: res.headers.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
+          if (res.status < 500 && res.status !== 429) break;
+          continue;
+        }
+        opened = true;
+        onOpen({ lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined });
+        const dec = new TextDecoder();
+        let buf = '', usage = null, chars = 0, id, created;
+        for await (const part of res.body) {
+          arm();
+          buf += dec.decode(part, { stream: true });
+          for (let i; (i = buf.indexOf('\n')) >= 0;) {
+            const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+            if (!line.startsWith('data:')) continue;
+            const data = line.slice(5).trim();
+            if (data === '[DONE]') continue;
+            let c;
+            try { c = JSON.parse(data); } catch { throw new Error('malformed stream chunk from upstream'); } // never quote it
+            const u = c.usage ?? c.x_groq?.usage;
+            if (u) usage = u;
+            id ??= c.id; created ??= c.created;
+            if (c.choices?.length) { chars += (c.choices[0].delta?.content ?? '').length; onChunk(c); }
+          }
+        }
+        return { usage, chars, id, created };
+      } catch (e) {
+        last = Object.assign(e, { model: model.id, upstreamModel: p.model });
+        if (opened) throw last; // bytes already went to the client: no second provider
+        if (e.name === 'TimeoutError') break;
+      } finally { clearTimeout(quiet); }
+    }
+    throw last;
+  } finally { if (timer) timer.ms += Date.now() - t0; }
+}
+
+async function tryProviders(model, body) {
+  let last = new Error('no provider');
+  for (const p of model.providers) {
+    for (let i = 0; i < 3; i++) {
+      try {
+        const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
+          // reasoning_effort goes only to models that take it; the rest would 400 on an unknown field
+          body: JSON.stringify({ ...body, model: p.model, stream: false, stream_options: undefined,
+            reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
+          signal: AbortSignal.timeout(upstreamTimeoutMs()),
+        });
+        // lane/region ride as a non-enumerable property, so spreading the answer never leaks them
+        if (res.ok) return Object.defineProperty(await res.json(), 'lane',
+          { value: { lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined } });
+        const code = await res.json().then(j => j?.error?.code, () => undefined); // the code only; the body never goes further
+        last = Object.assign(new Error(`${p.name} returned ${res.status}${code ? ' ' + code : ''}`),
+          { status: res.status, code, retryAfter: res.headers.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
+        if (res.status < 500) break;
+        if (i < 2) await sleep(delay(res, i));
+      } catch (e) {
+        last = Object.assign(e, { model: model.id, upstreamModel: p.model });
+        if (e.name === 'TimeoutError') break; // retrying a timeout would make the client wait the timeout again
+        if (i < 2) await sleep(delay(null, i));
+      }
+    }
+  }
+  throw last;
+}

@@ -1,0 +1,135 @@
+{
+ "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
+ "providers": {
+  "groq": {
+   "base_url": "https://api.groq.com/openai/v1",
+   "key_env": "GROQ_API_KEY"
+  },
+  "openrouter": {
+   "base_url": "https://openrouter.ai/api/v1",
+   "key_env": "OPENROUTER_API_KEY"
+  },
+  "ollama": {
+   "base_url": "http://localhost:11434/v1",
+   "url_env": "OLLAMA_URL"
+  },
+  "pollinations": {
+   "base_url": "https://text.pollinations.ai/openai",
+   "_note": "keyless: no account, one reply per 45 s per IP, HTTP 402 when over"
+  }
+ },
+ "models": [
+  {
+   "id": "gpt-oss-20b",
+   "tier": 0,
+   "licence": "Apache-2.0",
+   "reasoning": true,
+   "price": {
+    "in": 0.17,
+    "out": 0.36
+   },
+   "price_source": "Groq list price for openai/gpt-oss-20b, groq.com/pricing, checked 2026-12-15",
+   "upstream": {
+    "groq": "openai/gpt-oss-20b",
+    "openrouter": "openai/gpt-oss-20b:free",
+    "ollama": "gpt-oss:20b"
+   }
+  },
+  {
+   "id": "qwen3-32b",
+   "tier": 1,
+   "licence": "Apache-2.0",
+   "price": {
+    "in": 0.8,
+    "out": 4.0
+   },
+   "price_source": "Groq list price for qwen/qwen3.8-27b, the model Groq serves for this rung, groq.com/pricing, checked 2026-12-15",
+   "upstream": {
+    "groq": "qwen/qwen3.8-27b",
+    "openrouter": "qwen/qwen3-32b:free"
+   },
+   "_note": "tier-1 rung. Groq serves qwen/qwen3.8-27b on this account (qwen/qwen3-32b answers 404 model_not_found, checked 2026-12-15)"
+  },
+  {
+   "id": "gpt-oss-120b",
+   "tier": 2,
+   "licence": "Apache-2.0",
+   "reasoning": true,
+   "price": {
+    "in": 0.33,
+    "out": 0.71
+   },
+   "price_source": "Groq list price for openai/gpt-oss-120b, groq.com/pricing, checked 2026-12-15",
+   "upstream": {
+    "groq": "openai/gpt-oss-120b",
+    "openrouter": "openai/gpt-oss-120b:free"
+   }
+  },
+  {
+   "id": "llama-3.3-70b",
+   "tier": 2,
+   "licence": "Llama Community (flagged)",
+   "price": {
+    "in": 0.59,
+    "out": 0.79
+   },
+   "price_public": false,
+   "price_source": "no public price: Groq lists llama-3.3-70b-versatile as Contact Sales (checked 2026-12-15). 0.59 / 0.79 is its last published Groq price, kept only so the ledger can estimate; not a current list price",
+   "upstream": {
+    "openrouter": "meta-llama/llama-3.3-70b-instruct:free"
+   },
+   "_note": "Groq stopped serving llama-3.3-70b-versatile (not in its model list, checked 2026-12-15)"
+  },
+  {
+   "id": "openai-fast",
+   "tier": 0,
+   "licence": "Pollinations provider terms (keyless)",
+   "price": {
+    "in": 0.17,
+    "out": 0.36
+   },
+   "price_public": false,
+   "price_source": "no public price for the keyless tier; priced at the tier-0 reference (gpt-oss-20b on Groq, checked 2026-12-15)",
+   "_note": "listed last so keyed tier-0 models win when present; price = the tier-0 reference price, the keyless model's own list price is not published",
+   "upstream": {
+    "pollinations": "openai-fast"
+   }
+  },
+  {
+   "id": "gemma3-4b",
+   "tier": 0,
+   "licence": "Gemma Terms of Use",
+   "vision": true,
+   "image_tokens_max": 256,
+   "price": {
+    "in": 0,
+    "out": 0
+   },
+   "price_source": "runs on your own machine in Ollama: no per-token charge",
+   "_note": "the only image-capable entry: live only when a local Ollama has gemma3:4b pulled; Gemma 3 encodes each image as 256 tokens; listed last so it never displaces the text models",
+   "upstream": {
+    "ollama": "gemma3:4b"
+   }
+  }
+ ],
+ "baselines": {
+  "claude-opus-5-5": {
+   "in": 4,
+   "out": 20
+  },
+  "claude-sonnet-5-5": {
+   "in": 2,
+   "out": 10
+  },
+  "claude-haiku-5-5": {
+   "in": 0.1,
+   "out": 0.5
+  },
+  "claude-fable-5-2": {
+   "in": 8,
+   "out": 40
+  }
+ },
+ "default_baseline": "claude-sonnet-5-5",
+ "baseline_token_factor": 1.0
+}

@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+
+# Secrets: every .env variant (an example file without values may be committed)
+.env
+.env.*
+!.env.example
+
+# Local data: SQLite ledgers, caches and benchmark ledgers
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+tmp/
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+
+# Downloaded model files (fetch with: node scripts/get-embed-model.mjs)
+embed-model/
+*.safetensors
+*.onnx
+*.gguf
+
+# Private research notes and third-party material: kept on disk, never published
+PLAN.md
+REFERENCE-*.md
+*.pdf
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

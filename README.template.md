@@ -198,15 +198,16 @@ Open http://127.0.0.1:8787/dashboard and enter `KIF_ADMIN_KEY`.
 `node scripts/ingest.js sources.json` runs a full sync of each listed source. A changed document gets a new version and the old version loses its text and its index entry, so retrieval can never return it; a document gone from the source is superseded too. Real connectors, all read-only:
 
 ```json
-[ { "name": "policy-docs", "type": "gdocs", "documents": ["<document id>"] },
-  { "name": "store-hours", "type": "gsheets", "spreadsheets": [{ "id": "<spreadsheet id>", "range": "Sheet1" }] },
-  { "name": "kb-bucket", "type": "s3", "bucket": "<bucket>", "prefix": "kb/", "region": "eu-west-1" } ]
+[ { "name": "policy-docs", "type": "gdocs", "documents": ["<document id>"], "access": { "teams": ["support"] } },
+  { "name": "store-hours", "type": "gsheets", "spreadsheets": [{ "id": "<spreadsheet id>", "range": "Sheet1" }], "access": { "teams": ["support", "web"] } },
+  { "name": "kb-bucket", "type": "s3", "bucket": "<bucket>", "prefix": "kb/", "region": "eu-west-1",
+    "access": { "people": [{ "team": "support", "person": "alice" }] } } ]
 ```
 
 - **Google Docs and Sheets** need an OAuth client from the Google Cloud console with the Docs and Sheets APIs on and the `documents.readonly` and `spreadsheets.readonly` scopes, plus a refresh token: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`. Or `GOOGLE_APPLICATION_CREDENTIALS` naming a service account key file the documents are shared with. A Doc is refetched only when its `revisionId` changes; Sheets has no revision id without the Drive API, so each row's text is compared instead (one document per row, keyed by the first column).
 - **S3** needs an IAM access key with `s3:ListBucket` and `s3:GetObject` on the one bucket: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. An object is refetched only when its ETag changes. Only text objects (`.md`, `.txt`, `.html`, `.json`, `.csv`) up to 1 MB are read.
 
-**Who may read a source.** Add `"access": { "teams": ["<team>"], "people": [{ "team": "<team>", "person": "<name>" }] }` to a source to limit it: a listed team lets every key of that team read it, a listed person only that person's keys. Without `access` a source is open to every key. Each sync records which source type owns the source name; at request time the gateway asks that owner, for this person, before any of its documents are retrieved, and a source name with no recorded owner is never retrieved. A ledger made before this check has no owners recorded: run the sync once more. Files attached in the chat keep their own rule: only the team that uploaded them.
+**Who may read a source.** A source with no access list is closed to everyone until one is set: no key can retrieve its documents. Add `"access": { "teams": ["<team>"], "people": [{ "team": "<team>", "person": "<name>" }] }` to a source to limit it: a listed team lets every key of that team read it, a listed person only that person's keys. Each sync records which source type owns the source name; at request time the gateway asks that owner, for this person, before any of its documents are retrieved, and a source name with no recorded owner is never retrieved. A ledger made before this check has no owners or access lists recorded: add `access` to each source and run the sync once more. Files attached in the chat keep their own rule: only the team that uploaded them.
 
 Each connector is tested offline against a local stand-in of its API; none has been run against the real Google or AWS service yet. A source with `"fixture"` reads that file instead (Postgres and Mongo are fixture-only until their drivers are approved).
 

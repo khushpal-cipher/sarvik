@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HEADER_PREFIX, MODEL_PREFIX } from '../src/brand.js';
 const { source, sync } = await import('../src/sources.js');
-const { history } = await import('../src/ingest.js');
+const { history, claim } = await import('../src/ingest.js');
 const { uploads, uploadPrefix } = await import('../src/uploads.js');
 const gdocs = (await import('../src/connectors/gdocs.js')).default;
 const gsheets = (await import('../src/connectors/gsheets.js')).default;
@@ -20,7 +20,7 @@ const memo = {
   list: ({ pages }) => [...pages.entries()].map(([id, p]) => ({ ext_id: id, version: p.rev })),
   fetch: ({ pages }, item) => { fetched.push(item.ext_id); const p = pages.get(item.ext_id); return { ext_id: item.ext_id, title: p.title, content: p.text, version: p.rev }; },
 };
-const CFG = { name: 'team-wiki', pages: wiki }, ENV = { env: { MEMO_TOKEN: 't' } };
+const CFG = { name: 'team-wiki', pages: wiki, access: { teams: ['web'] } }, ENV = { env: { MEMO_TOKEN: 't' } };
 wiki.set('returns', { title: 'Returns', text: 'Unused items can be returned within 14 days of delivery.', rev: 'r1' });
 wiki.set('shipping', { title: 'Shipping', text: 'Standard shipping to Harbourtown takes 3 working days.', rev: 's1' });
 
@@ -74,8 +74,12 @@ test('an item gone from the listing is superseded and never retrieved', async ()
   assert.ok(!source(memo).retrieve('team-wiki', 'How long does shipping to Harbourtown take?').some(h => h.ext_id === 'shipping'));
 });
 
-test('permission: the default allows everyone; an adapter can decide per person; uploads allow only their own team', () => {
+test('permission: the default reads the access list and denies without one; an adapter can decide per person; uploads allow only their own team', () => {
   assert.equal(source(memo).allowed('team-wiki', { team: 'web', person: 'alice' }), true);
+  assert.equal(source(memo).allowed('team-wiki', { team: 'other', person: 'alice' }), false);
+  claim('no-list-wiki', 'memo', null);
+  assert.equal(source(memo).allowed('no-list-wiki', { team: 'web', person: 'alice' }), false, 'no access list: closed to everyone');
+  assert.equal(source(memo).allowed('never-synced', { team: 'web', person: 'alice' }), false, 'no owner: closed to everyone');
   const private_ = source({ ...memo, allowed: (name, who) => who.person === 'alice' });
   assert.equal(private_.allowed('team-wiki', { team: 'web', person: 'alice' }), true);
   assert.equal(private_.allowed('team-wiki', { team: 'web', person: 'bob' }), false);

@@ -382,7 +382,7 @@ ${h2('use', 'Using files in a request')}
 ${pre(`
 ${H}sources: upload/<12 hex>/chat-1a2b3c/refund-policy.md,upload/<12 hex>/chat-1a2b3c/prices.csv`)}
 <p>Attached files are always sent in full (current version): you picked them, so a low match score never drops one. Any other source you name is searched by meaning, and ${c('*')} searches every ingested source except uploads. An upload source works only for the team that made it; another team naming it gets nothing.</p>
-<p>Every other source is read only by the people its config allows: ${c('"access": {"teams": [...], "people": [{"team", "person"}]}')}. Without an access list a source is open to every key. A source name with no recorded owner (never synced, or of a type this gateway has no adapter for) is never retrieved.</p>
+<p>Every other source is read only by the people its config allows: ${c('"access": {"teams": [...], "people": [{"team", "person"}]}')}. A listed team admits every key of that team; a listed person only that person's keys. A source with no access list is closed to everyone until one is set. A source name with no recorded owner (never synced, or of a type this gateway has no adapter for) is never retrieved either.</p>
 ${h2('report', 'What the answer reports')}
 <p>${c(H + 'sources-used')} is a JSON list of ${c('{doc, source, id, title, version}')}, and ${c('sources')} in the metadata block has the same entries plus a match ${c('score')} (${c('null')} for an attached file). The ledger row keeps them too.</p>
 ${h2('withdrawn', 'Answers based on a replaced version')}

@@ -106,3 +106,15 @@ test('removing a person from the access list takes effect on the next sync', asy
   assert.deepEqual((await ask(ALICE, 'policy-docs', RETURNS)).used, []);
   assert.deepEqual((await ask(BOB, 'policy-docs', RETURNS)).used, ['policy-docs']);
 });
+
+test('no access list: a synced source is closed to everyone until a list is set', async () => {
+  await syncSource({ name: 'unlisted-docs', type: 'gdocs', documents: ['doc-returns'] }, { env: ENV });
+  assert.equal((await ownerOf('unlisted-docs')).type, 'gdocs', 'the owner is known');
+  for (const k of [ALICE, BOB, ACME, OTHER]) {
+    const r = await ask(k, 'unlisted-docs', RETURNS);
+    assert.deepEqual(r.used, []);
+    assert.doesNotMatch(r.sent, /Example Outfitters accepts returns/);
+  }
+  await syncSource({ name: 'unlisted-docs', type: 'gdocs', documents: ['doc-returns'], access: { teams: ['acme'] } }, { env: ENV });
+  assert.deepEqual((await ask(ACME, 'unlisted-docs', RETURNS)).used, ['unlisted-docs']);
+});

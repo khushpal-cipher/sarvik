@@ -42,7 +42,8 @@ test.after(() => { app.close(); upstream.close(); });
 const KEY = 'kif_ingest_test';
 db.prepare('insert into keys (hash,team,created) values (?,?,?)').run(crypto.createHash('sha256').update(KEY).digest('hex'), 'docs', Date.now());
 
-const sync = which => { for (const s of JSON.parse(readFileSync(FX(`sources-${which}.json`), 'utf8'))) ingest(s.name, load({ ...s, fixture: FX(s.fixture) })); };
+// every fixture source is readable by this test's team: a source with no access list is closed to everyone
+const sync = which => { for (const s of JSON.parse(readFileSync(FX(`sources-${which}.json`), 'utf8'))) ingest(s.name, load({ ...s, fixture: FX(s.fixture), access: { teams: ['docs'] } })); };
 const ask = (q, headers = {}) => fetch(base + '/v1/chat/completions', { method: 'POST',
   headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json', 'x-kif-sources': '*', 'x-kif-data-version': 'chat', ...headers },
   body: JSON.stringify({ model: 'kif/gpt-oss-20b', messages: Array.isArray(q) ? q : [{ role: 'user', content: q }] }) });

@@ -30,11 +30,10 @@ export const source = a => ({
 
 // The access list a source config may carry: { "teams": ["<team>"], "people": [{ "team": "<team>", "person": "<name>" }] }.
 // A listed team lets every key of that team read; a listed person lets only that person's keys read. A source whose
-// config has no access list is open to every key, as before this check existed. A name with no recorded owner: no.
+// config has no access list is closed to everyone until one is set, the same as a name with no recorded owner.
 export function allowedByAccess(name, who = {}) {
   const row = ownerRow(name);
-  if (!row) return false;
-  if (row.access == null) return true;
+  if (!row || row.access == null) return false;
   const { teams = [], people = [] } = JSON.parse(row.access);
   return teams.includes(who.team) || (who.person != null && people.some(p => p.team === who.team && p.person === who.person));
 }

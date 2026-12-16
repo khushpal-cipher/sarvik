@@ -9,10 +9,10 @@ import { stats, personSpent, reserve, release } from './ledger.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
 import { resolveTags } from './tagging.js';
-import { POLICY } from './taskpolicy.js';
+import { POLICY, bareModel } from './taskpolicy.js';
 import { githubStatus } from './connectors/github.js';
 import { jiraStatus } from './connectors/jira.js';
-import { SLUG } from './brand.js';
+import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
 import { handle as mcpHandle } from './mcp.js';
 import { renderPage, asset } from './site.js';
 
@@ -23,7 +23,7 @@ const httpErr = (status, message, code = 'invalid_request') => Object.assign(new
 
 const send = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers });
-  res.end(JSON.stringify(body));
+  res.end(JSON.stringify(body, withAliases));
 };
 const fail = (res, status, message, code = 'invalid_request', headers) => send(res, status, errBody(message, code), headers);
 const page = (res, file) => {
@@ -218,9 +218,9 @@ async function mcpHttp(req, res) {
 // chunk with usage, cost and kif. A failure after the first byte can only be reported in the stream itself.
 const sseSink = res => ({
   open: kif => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'raw', 'x-kif-gate': 'off', ...kifHeaders(kif) }),
-  write: c => res.write(`data: ${JSON.stringify(c)}\n\n`),
-  close: tail => res.end(`data: ${JSON.stringify(tail)}\n\ndata: [DONE]\n\n`),
-  fail: (message, kif) => res.end(`data: ${JSON.stringify({ ...errBody(message, 'upstream_unavailable'), kif })}\n\ndata: [DONE]\n\n`),
+  write: c => res.write(`data: ${JSON.stringify(c, withAliases)}\n\n`),
+  close: tail => res.end(`data: ${JSON.stringify(tail, withAliases)}\n\ndata: [DONE]\n\n`),
+  fail: (message, kif) => res.end(`data: ${JSON.stringify({ ...errBody(message, 'upstream_unavailable'), kif }, withAliases)}\n\ndata: [DONE]\n\n`),
 });
 
 // Gate on: the gate needs the whole answer before anything can be sent, so the stream is buffered: one content chunk
@@ -231,20 +231,20 @@ function sendSse(res, r) {
   const delta = { role: 'assistant', content: m.message.content ?? '' };
   if (m.message.tool_calls) delta.tool_calls = m.message.tool_calls.map((t, index) => ({ index, ...t }));
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'buffered', ...kifHeaders(r.kif), ...r.headers });
-  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
-  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: m.finish_reason ?? 'stop' }], usage: c.usage, kif: { ...c.kif, stream: BUFFERED } })}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: null }] }, withAliases)}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: m.finish_reason ?? 'stop' }], usage: c.usage, kif: { ...c.kif, stream: BUFFERED } }, withAliases)}\n\n`);
   res.end('data: [DONE]\n\n');
 }
 
 // One models-and-prices source of truth: models.json, read through config(); available() says what is live.
 function modelInfo(id) {
-  const bare = id.replace(/^kif\//, ''), live = available(), base = { object: 'model', created: 0, owned_by: SLUG };
-  if (bare === 'auto') return { id: 'kif/auto', ...base, kif: { router: true, task_policy: POLICY,
-    ladder: [...live].sort((x, y) => x.tier - y.tier).map(m => 'kif/' + m.id) } };
+  const bare = bareModel(id), live = available(), base = { object: 'model', created: 0, owned_by: SLUG };
+  if (bare === 'auto') return { id: MODEL_PREFIX + 'auto', ...base, kif: { router: true, task_policy: POLICY,
+    ladder: [...live].sort((x, y) => x.tier - y.tier).map(m => MODEL_PREFIX + m.id) } };
   const m = config().models.find(x => x.id === bare);
   if (!m) return null;
   const l = live.find(x => x.id === bare);
-  return { id: 'kif/' + m.id, ...base, kif: { tier: m.tier, licence: m.licence,
+  return { id: MODEL_PREFIX + m.id, ...base, kif: { tier: m.tier, licence: m.licence,
     price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false,
     reasoning_effort: m.reasoning ? ['low', 'medium', 'high'] : [], live: !!l,
     endpoints: (l?.providers ?? []).map(p => ({ lane: p.name, upstream_model: p.model })) } }; // never p.key
@@ -253,7 +253,7 @@ function modelInfo(id) {
 export function publicConfig() {
   const cfg = config(), live = available(), lanes = new Set(live.flatMap(m => m.providers.map(p => p.name)));
   return {
-    models: [...cfg.models].sort((a, b) => a.tier - b.tier).map(m => ({ id: 'kif/' + m.id, tier: m.tier, licence: m.licence,
+    models: [...cfg.models].sort((a, b) => a.tier - b.tier).map(m => ({ id: MODEL_PREFIX + m.id, tier: m.tier, licence: m.licence,
       price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false, reasoning: !!m.reasoning, live: live.some(x => x.id === m.id) })),
     task_policy: POLICY,
     providers: Object.entries(cfg.providers).map(([name, p]) => ({ name, live: lanes.has(name),
@@ -322,9 +322,9 @@ export const routes = {
 
   'GET /v1/models': (req, res) => {
     if (!auth(req)) return fail(res, 401, 'invalid API key', 'authentication_error');
-    send(res, 200, { object: 'list', data: ['kif/auto', ...available().map(m => 'kif/' + m.id)].map(modelInfo) });
+    send(res, 200, { object: 'list', data: [MODEL_PREFIX + 'auto', ...available().map(m => MODEL_PREFIX + m.id)].map(modelInfo) });
   },
-  // GET /v1/models/{id} and /v1/models/{id}/endpoints; ids may carry the kif/ prefix
+  // GET /v1/models/{id} and /v1/models/{id}/endpoints; ids may carry the <slug>/ prefix or the old kif/ one
   'GET /v1/models/*': (req, res, url) => {
     if (!auth(req)) return fail(res, 401, 'invalid API key', 'authentication_error');
     const rest = decodeURIComponent(url.pathname.slice('/v1/models/'.length)), ep = rest.endsWith('/endpoints');
@@ -368,12 +368,26 @@ export const routes = {
 };
 
 const CID = /^[\w.:-]{1,128}$/;
+// Old and new header names side by side. A request may send x-<slug>-* or x-kif-* (the new name wins when both come);
+// every x-kif-* response header also goes out as x-<slug>-*. Inside, the code reads and writes the kif names.
+const OLD_HEADER = 'x-kif-';
+function aliasHeaders(req, res) {
+  for (const [k, v] of Object.entries(req.headers)) if (k.startsWith(HEADER_PREFIX)) req.headers[OLD_HEADER + k.slice(HEADER_PREFIX.length)] = v;
+  const both = hs => {
+    if (hs && typeof hs === 'object' && !Array.isArray(hs))
+      for (const k of Object.keys(hs)) if (k.toLowerCase().startsWith(OLD_HEADER) && hs[k] != null) hs[HEADER_PREFIX + k.slice(OLD_HEADER.length)] = hs[k];
+    return hs;
+  };
+  const writeHead = res.writeHead.bind(res);
+  res.writeHead = (status, ...rest) => writeHead(status, ...rest.map(both));
+}
 export function createApp() {
   return http.createServer(async (req, res) => {
     // every response, refusals included, carries the correlation id (the client's own if it sent a sane one)
     const sent = req.headers['x-correlation-id'];
     req.cid = typeof sent === 'string' && CID.test(sent) ? sent : crypto.randomUUID();
     for (const n of ['x-correlation-id', 'x-request-id', 'request-id']) res.setHeader(n, req.cid);
+    aliasHeaders(req, res);
     const url = new URL(req.url, 'http://x');
     const anthropic = url.pathname.startsWith('/v1/messages');
     try {

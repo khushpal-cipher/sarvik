@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withAliases } from './brand.js';
 
 // OpenAI Responses API <-> chat completions, so /v1/responses runs on the same pipeline, cache, ledger and budget.
 // Stateless: nothing is stored server side, so previous_response_id and the hosted tools are refused, never faked.
@@ -86,7 +87,7 @@ export function toResponse(c, b, kif) {
 // Finished Response -> Responses SSE (the gates need the whole answer first, so each item arrives as one delta).
 export function toResponseSse(r) {
   let n = 0;
-  const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data })}\n\n`;
+  const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data }, withAliases)}\n\n`;
   const start = { ...r, status: 'in_progress', output: [], usage: null, incomplete_details: null,
     kif_stream: 'buffered: the quality gate needs the whole answer, so each output item arrives as one delta, not token by token' };
   let s = ev('response.created', { response: start }) + ev('response.in_progress', { response: start });

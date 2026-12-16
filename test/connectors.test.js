@@ -1,3 +1,4 @@
+import { MODEL_PREFIX as P } from '../src/brand.js';
 import { base, close, KEY } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,8 +19,8 @@ test('/api/config has the ladder, task map and live providers, and no value that
     for (const v of Object.values(SECRETS)) assert.ok(!text.includes(v), 'leaked a secret value');
     assert.doesNotMatch(text, /gsk_|sk-or-|ghp_|Bearer|[A-Za-z0-9_-]{32,}/);
     assert.equal(c.models[0].tier, 0);
-    assert.deepEqual(c.models.find(m => m.id === 'kif/qwen3-32b').price_usd_per_mtok, { input: 0.8, output: 4 });
-    assert.equal(c.task_policy.tasks.code, 'kif/qwen3-32b');
+    assert.deepEqual(c.models.find(m => m.id === P + 'qwen3-32b').price_usd_per_mtok, { input: 0.8, output: 4 });
+    assert.equal(c.task_policy.tasks.code, 'qwen3-32b');
     assert.equal(c.providers.find(p => p.name === 'groq').live, true);
     assert.equal(c.providers.find(p => p.name === 'groq').enabled_by, 'GROQ_API_KEY');
     assert.equal(c.providers.find(p => p.name === 'pollinations').keyless, true);

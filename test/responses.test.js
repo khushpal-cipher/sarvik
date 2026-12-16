@@ -2,6 +2,7 @@ process.env.KIF_DB = ':memory:';
 process.env.KIF_KEYLESS = '0';
 process.env.KIF_JUDGE_RATE = '0';
 process.env.KIF_EMBED_URL = 'off';
+import { MODEL_PREFIX as P } from '../src/brand.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -138,10 +139,10 @@ test('an image passes through as an image_url part, and the request is never cac
 
 test('/responses without /v1 is the same door, and no model means the same default as chat completions', async () => {
   const j = await (await post('/responses', { input: 'Default model?' })).json();
-  assert.equal(j.model, 'kif/auto');
-  assert.equal(lastRow().requested_model, 'kif/auto');
+  assert.equal(j.model, P + 'auto');
+  assert.equal(lastRow().requested_model, P + 'auto');
   const c = await (await post('/v1/chat/completions', { messages: [{ role: 'user', content: 'Default model?' }] })).json();
-  assert.equal(c.kif.requested_model, 'kif/auto');
+  assert.equal(c.kif.requested_model, P + 'auto');
 });
 
 test('function tools on chat completions: the call and the result are both in the cost trail', async () => {
@@ -171,7 +172,7 @@ test('an image on chat completions goes only to a vision model, with the image p
 test('an image sent to a text-only model is refused by name, not silently dropped', async () => {
   const r = await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: [{ role: 'user', content: [{ type: 'input_image', image_url: RED }] }] });
   assert.equal(r.status, 400);
-  assert.match((await r.json()).error.message, /kif\/gpt-oss-20b cannot take images/);
+  assert.match((await r.json()).error.message, new RegExp(P + 'gpt-oss-20b cannot take images'));
 });
 
 test('a text request never lands on the vision-only local model while the text models are live', async () => {

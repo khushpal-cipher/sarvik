@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { SLUG } from './brand.js';
 import { readFileSync } from 'node:fs';
 import { db } from './db.js';
 import { embedder } from './embed.js';
@@ -13,13 +14,15 @@ const add = db.prepare(`insert into documents (source, ext_id, version, hash, ti
   values (?,?,?,?,?,?,?,?,?)`);
 const docText = d => `${d.title ?? ''}\n${d.content}`;
 
-// docs: [{ ext_id, title, content, version? }] is the full current set of one source.
+// docs: [{ ext_id, title, content, version? }] is the full current set of one source. A connector that saw the
+// same version as currentVersions() sends { ext_id, unchanged: true } instead of the text: kept as is, not refetched.
 export function ingest(source, docs, now = Date.now()) {
   const n = { added: 0, updated: 0, unchanged: 0, removed: 0 };
   db.exec('begin immediate');
   try {
     const seen = new Set();
     for (const d of docs) {
+      if (d.unchanged) { if (!seen.has(String(d.ext_id)) && cur.get(source, String(d.ext_id))) { seen.add(String(d.ext_id)); n.unchanged++; } continue; }
       const ext = String(d.ext_id), content = String(d.content ?? '').trim();
       if (!content || seen.has(ext)) continue;
       seen.add(ext);
@@ -37,6 +40,10 @@ export function ingest(source, docs, now = Date.now()) {
   } catch (e) { db.exec('rollback'); throw e; }
   return n;
 }
+
+// ext_id -> version of every current document of one source: what a connector compares its cheap check against.
+export const currentVersions = source => new Map(db.prepare('select ext_id, version from documents where source=? and superseded is null')
+  .all(source).map(r => [r.ext_id, r.version]));
 
 const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 // Current documents close in meaning to the question: at most k, each at least min and within `near` of the
@@ -68,14 +75,15 @@ export function withSources(body, docs) {
   return { ...body, messages: [{ role: 'system', content: text }, ...body.messages] };
 }
 // An earlier reply in the conversation that was built from a document version since superseded must not keep
-// steering the model. Clients echo each reply's document ids back as kif_sources on that assistant message;
-// such a reply's text is replaced by a short note before anything goes upstream. kif_sources never goes upstream.
+// steering the model. Clients echo each reply's document ids back as <slug>_sources (or the older kif_sources) on that
+// assistant message; such a reply's text is replaced by a short note before anything goes upstream. Neither goes upstream.
+const SOURCES = SLUG + '_sources';
 const versionOf = db.prepare('select id, title, version, superseded from documents where id=?');
 export function withdrawStale(body) {
-  if (!body.messages?.some(m => 'kif_sources' in m)) return { body, withdrawn: [] };
+  if (!body.messages?.some(m => SOURCES in m || 'kif_sources' in m)) return { body, withdrawn: [] };
   const withdrawn = [];
   const messages = body.messages.map((m, turn) => {
-    const { kif_sources: ids, ...msg } = m;
+    const { [SOURCES]: ids0, kif_sources: ids1, ...msg } = m, ids = ids0 ?? ids1;
     if (msg.role !== 'assistant' || !Array.isArray(ids)) return msg;
     const old = ids.map(id => versionOf.get(Number(id))).filter(d => d?.superseded);
     if (!old.length) return msg;
@@ -90,8 +98,8 @@ export const trace = docs => docs.map(d => ({ doc: d.id, source: d.source, id: d
 export const history = (source, ext) => db.prepare(`select id, version, hash, ingested, superseded, superseded_reason,
   content is not null has_text from documents where source=? and ext_id=? order by id`).all(source, ext);
 
-// Each source's native shape, normalised to { ext_id, title, content, version }. The real connectors would
-// fetch these same shapes and reuse these mappers; until their packages are approved only fixtures feed them.
+// Each source's native shape, normalised to { ext_id, title, content, version }. Fixtures and the real connectors
+// (src/connectors/gdocs.js, gsheets.js, s3.js, run through src/sync.js) feed these same mappers.
 const text = v => typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
 export const NORMALISE = {
   // rows from: select id, title, body, updated_at from <table>
@@ -113,17 +121,13 @@ export const NORMALISE = {
   }),
 };
 
-// What each real connector needs and is not installed. The adapter refuses rather than half-working.
-export const NEEDS = {
-  postgres: 'the "pg" package (node-postgres)', mongo: 'the "mongodb" package (official driver)',
-  gdocs: 'the "googleapis" package, or "google-auth-library" for service-account tokens',
-  gsheets: 'the "googleapis" package, or "google-auth-library" for service-account tokens',
-  s3: 'the "@aws-sdk/client-s3" package',
-};
+// Sources with no real connector yet. The adapter refuses rather than half-working.
+export const NEEDS = { postgres: 'the "pg" package (node-postgres)', mongo: 'the "mongodb" package (official driver)' };
 
 // Adapter: { name, type, fixture? } -> full current set of that source.
 export function load(src) {
   if (!NORMALISE[src.type]) throw new Error(`unknown source type "${src.type}" (use ${Object.keys(NORMALISE).join(', ')})`);
-  if (!src.fixture) throw new Error(`the real ${src.type} connector for "${src.name}" needs ${NEEDS[src.type]}, which is not installed; give a fixture instead`);
+  if (!src.fixture) throw new Error(NEEDS[src.type] ? `the real ${src.type} connector for "${src.name}" needs ${NEEDS[src.type]}, which is not installed; give a fixture instead`
+    : `the ${src.type} source "${src.name}" has a real connector: sync it with syncSource() in src/sync.js, or give a fixture`);
   return NORMALISE[src.type](JSON.parse(readFileSync(src.fixture, 'utf8')));
 }

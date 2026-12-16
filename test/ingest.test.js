@@ -61,7 +61,7 @@ test("each source's native shape becomes documents with an id, a version and tex
 
 test('a real connector refuses and names the package it needs', () => {
   assert.throws(() => load({ name: 'live', type: 'postgres' }), /needs the "pg" package/);
-  assert.throws(() => load({ name: 'live', type: 's3' }), /@aws-sdk\/client-s3/);
+  assert.throws(() => load({ name: 'live', type: 's3' }), /has a real connector: sync it with syncSource\(\)/);
 });
 
 test('before the update, the answer comes from version 1, and a repeat is served from cache', async () => {

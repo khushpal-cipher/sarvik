@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withAliases } from './brand.js';
 
 const text = c => typeof c === 'string' ? c : (c ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n');
 const imageUrl = s => s.type === 'base64' ? `data:${s.media_type};base64,${s.data}` : s.url;
@@ -64,7 +65,7 @@ export function toAnthropic(c, requestedModel) {
 
 // Finished message -> Anthropic SSE body (one delta per block; gates need the whole answer first).
 export function toSse(msg) {
-  const ev = (event, data) => `event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`;
+  const ev = (event, data) => `event: ${event}\ndata: ${JSON.stringify({ type: event, ...data }, withAliases)}\n\n`;
   let s = ev('message_start', { message: { ...msg, content: [], stop_reason: null, usage: { input_tokens: msg.usage.input_tokens, output_tokens: 0 } } });
   msg.content.forEach((b, index) => {
     const tool = b.type === 'tool_use';

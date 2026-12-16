@@ -4,11 +4,11 @@ import { features, score, askTier, textOf, LOW, HIGH } from './router.js';
 import { runGate, judge } from './gates.js';
 import { cacheable, cacheKey, lastUser, lookup, store } from './semcache.js';
 import { compressMessages } from './compress.js';
-import { POLICY, decide, ladder } from './taskpolicy.js';
+import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
 import { settle, record, cost, r8, teamId } from './ledger.js';
 import { costByTag } from './status.js';
 import { db } from './db.js';
-import { NAME } from './brand.js';
+import { NAME, MODEL_PREFIX } from './brand.js';
 
 // The error contract: every error is {error:{message, type, code}} with one of these codes.
 const TYPE = { rate_limited: 'rate_limit_error', upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error',
@@ -73,7 +73,7 @@ export async function handleChat(body, ctx = {}) {
 async function chat(body, ctx, sf) {
   const t0 = Date.now(), timer = { ms: 0 }, cfg = config(), rand = ctx.rand ?? Math.random;
   const cid = ctx.correlationId ?? randomUUID();
-  const requested = body?.model ?? 'kif/auto';
+  const requested = canonModel(body?.model ?? MODEL_PREFIX + 'auto');
   const kif = { gateway: NAME, requested_model: requested, correlation_id: cid, ...(ctx.sources?.length && { sources: ctx.sources }),
     ...(ctx.withdrawn?.length && { withdrawn: ctx.withdrawn }) };
   const fail = (status, message, code, extra) => err(status, message, code, { kif, ...extra });
@@ -90,7 +90,7 @@ async function chat(body, ctx, sf) {
   const baseId = [ctx.baseline, requested].find(b => cfg.baselines[b]) ?? cfg.default_baseline;
   const baseline = cfg.baselines[baseId];
   const f = features(body);
-  const task = ctx.task ?? (requested.startsWith('kif/task:') ? requested.slice(9) : f.type);
+  const task = ctx.task ?? (requested.startsWith(MODEL_PREFIX + 'task:') ? requested.slice(MODEL_PREFIX.length + 5) : f.type);
   const tags = { task, ...ctx.tags };
   const mbody = { ...body, reasoning_effort: effort };
   if (effort) kif.reasoning_effort = effort;
@@ -165,10 +165,10 @@ async function chat(body, ctx, sf) {
   let reason = d.rule, first;
   if (d.pick !== 'auto') {
     first = models.find(m => m.id === d.pick);
-    if (!first && images(body) && live.some(m => m.id === d.pick)) return fail(400, `kif/${d.pick} cannot take images; pick a vision model or kif/auto`, 'invalid_request', { param: 'model' });
+    if (!first && images(body) && live.some(m => m.id === d.pick)) return fail(400, `${MODEL_PREFIX}${d.pick} cannot take images; pick a vision model or ${MODEL_PREFIX}auto`, 'invalid_request', { param: 'model' });
     if (!first) {
       const known = cfg.models.find(m => m.id === d.pick);
-      if (!known && d.rule.startsWith('override')) return fail(400, `unknown model "kif/${d.pick}"`, 'invalid_request', { param: 'model' });
+      if (!known && d.rule.startsWith('override')) return fail(400, `unknown model "${MODEL_PREFIX}${d.pick}"`, 'invalid_request', { param: 'model' });
       first = byTier.find(m => m.tier >= (known?.tier ?? 0)) ?? byTier.at(-1);
       reason += `; ${d.pick} has no configured provider, starting at ${first.id}`;
       Object.assign(fallback, { used: true, from: d.pick, reason: 'no_provider' });

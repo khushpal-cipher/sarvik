@@ -1,3 +1,4 @@
+import { MODEL_PREFIX as P } from '../src/brand.js';
 import { base, bodies, chat, close, lastRow, KEY } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ const ask = content => ({ messages: [{ role: 'user', content }] });
 test('a pinned request reports routing_mode pinned and the pinned model in served_by', async () => {
   const r = await chat({ model: 'kif/gpt-oss-120b', ...ask('hello pinned') });
   const { kif, usage } = await r.json();
-  assert.equal(kif.requested_model, 'kif/gpt-oss-120b');
+  assert.equal(kif.requested_model, P + 'gpt-oss-120b', 'the old kif/ id is accepted and reported in the canonical form');
   assert.equal(kif.routing_mode, 'pinned');
   assert.deepEqual(kif.served_by, { model: 'gpt-oss-120b', lane: 'fake', region: 'eu-test-1' });
   assert.equal(kif.rule, 'override:model->gpt-oss-120b');
@@ -97,8 +98,11 @@ test('Idempotency-Key replays within 24 h without a second model call or charge'
 test('model list and per-model detail come from models.json', async () => {
   const auth = { authorization: 'Bearer ' + KEY };
   const list = await (await fetch(base + '/v1/models', { headers: auth })).json();
-  assert.ok(list.data.some(m => m.id === 'kif/auto' && m.kif.router));
+  assert.ok(list.data.some(m => m.id === P + 'auto' && m.kif.router));
+  assert.ok(list.data.every(m => m.id.startsWith(P)), 'the list shows only the canonical form');
   const m = await (await fetch(base + '/v1/models/kif/qwen3-32b', { headers: auth })).json();
+  assert.equal(m.id, P + 'qwen3-32b', 'the old kif/ id still resolves');
+  assert.equal((await (await fetch(base + '/v1/models/' + P + 'qwen3-32b', { headers: auth })).json()).id, P + 'qwen3-32b');
   assert.deepEqual(m.kif.price_usd_per_mtok, { input: 0.8, output: 4 });
   const ep = await (await fetch(base + '/v1/models/qwen3-32b/endpoints', { headers: auth })).json();
   assert.deepEqual(ep.data, [{ lane: 'fake', upstream_model: 'qwen3-32b' }]);

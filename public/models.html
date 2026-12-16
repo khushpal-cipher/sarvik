@@ -53,7 +53,7 @@ const usd = n => '$' + Number(n).toFixed(2);
 Promise.all(['/api/config', '/api/settings'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' answered ' + r.status); return r.json(); })))
   .then(([c, s]) => {
     table($('ladder'), ['Model', 'Tier', 'Input', 'Output', 'Price source', 'Licence', 'Live'], c.models.map(m => [
-      m.id.replace(/^kif\//, ''), String(m.tier),
+      m.id.replace(/^[^/]+\//, ''), String(m.tier),
       (m.price_public ? '' : 'no public price, est. ') + usd(m.price_usd_per_mtok.input), usd(m.price_usd_per_mtok.output),
       m.price_source ?? 'not recorded', m.licence, m.live ? 'yes' : 'no']));
     table($('tasks'), ['Task', 'Starts on'], [...Object.entries(c.task_policy.tasks), ['anything else', c.task_policy.default],

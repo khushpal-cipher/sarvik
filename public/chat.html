@@ -61,7 +61,7 @@
     <div class="bar">
       <div>
         <label for="model">Model</label>
-        <select id="model"><option value="kif/auto">Auto: cheapest that passes the check</option></select>
+        <select id="model"><option value="{{SLUG}}/auto">Auto: cheapest that passes the check</option></select>
       </div>
       <p id="total" aria-live="polite">This chat: no requests yet.</p>
       <label class="check"><input type="checkbox" id="docs"> Answer from ingested documents</label>
@@ -159,7 +159,7 @@ $('send').addEventListener('submit', async e => {
 });
 
 fetch('/api/config').then(r => r.json()).then(c => {
-  for (const m of c.models.filter(m => m.live)) $('model').append(new Option(m.id.replace(/^kif\//, ''), 'kif/' + m.id.replace(/^kif\//, '')));
+  for (const m of c.models.filter(m => m.live)) $('model').append(new Option(m.id.replace(/^[^/]+\//, ''), m.id));
 }).catch(() => status('Model list unavailable; Auto still works.', true));
 reset(); open();
 </script>

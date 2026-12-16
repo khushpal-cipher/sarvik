@@ -2,12 +2,12 @@
 // streamable HTTP at POST /mcp in server.js (ctx.chat runs `ask` under the caller's key; ctx.allow limits the tools).
 import { report, render, costByTag, sinceMs } from './status.js';
 import { DatabaseSync } from 'node:sqlite';
-import { NAME, SLUG, DB_FILE } from './brand.js';
+import { NAME, SLUG, DB_FILE, MODEL_PREFIX } from './brand.js';
 
 const PROTOCOL = '2025-06-18';
 const since = { type: 'string', description: 'Window such as 1h, 24h or 7d. Default: everything.' };
 export const TOOLS = [
-  { name: 'ask', description: `Ask the ${NAME} gateway. Returns the answer, then the kif metadata (model, rule, cache, cost, saving).`,
+  { name: 'ask', description: `Ask the ${NAME} gateway. Returns the answer, then the ${NAME} metadata (model, rule, cache, cost, saving).`,
     inputSchema: { type: 'object', required: ['prompt'], properties: {
       prompt: { type: 'string' },
       task: { type: 'string', description: 'code, json, agent_step or text; picks the model from task-policy.json' },
@@ -37,7 +37,7 @@ async function call(name, a = {}, ctx = {}) {
   if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(`tool "${name}" reads the whole ledger: over HTTP it needs the admin key (x-admin-key)`), { rpc: -32602 });
   if (name === 'ask') {
     if (typeof a.prompt !== 'string' || !a.prompt) throw Object.assign(new Error('prompt is required'), { rpc: -32602 });
-    const r = await (ctx.chat ?? localChat)({ model: 'kif/auto', messages: [{ role: 'user', content: a.prompt }] },
+    const r = await (ctx.chat ?? localChat)({ model: MODEL_PREFIX + 'auto', messages: [{ role: 'user', content: a.prompt }] },
       { task: a.task, dataVersion: a.data_version });
     if (r.status !== 200) return { ...text(`${r.body.error.code}: ${r.body.error.message}`), isError: true };
     return { content: [{ type: 'text', text: r.body.choices[0].message.content ?? '' },

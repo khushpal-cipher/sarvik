@@ -1,10 +1,10 @@
-# Kifayat — AI cost gateway
+# Sarvik — AI cost gateway
 
 One OpenAI- and Anthropic-compatible endpoint that routes each request to the cheapest free open-weight model that passes a quality check, escalates on failure, caches repeat answers when freshness is provable, and records cost vs a baseline per PR/ticket/feature.
 
 ## Requirements and setup
 
-Node 24+, nothing else to install. The gateway picks a provider in a fixed order:
+Node 24+. The gateway itself needs nothing else; `npm install` is only for the document connectors (Google Docs, Google Sheets, S3). The gateway picks a provider in a fixed order:
 
 1. **A configured key**: `GROQ_API_KEY` or `OPENROUTER_API_KEY`, free tiers, no card. Put it in `.env` (git-ignored); `npm start` loads it.
 2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`). Set `OLLAMA_URL` if it is not on `http://localhost:11434`.
@@ -27,7 +27,7 @@ The ledger still records cost, tokens, tags and a hashed key id per request. It 
 ```sh
 echo 'GROQ_API_KEY=...' >> .env         # or run Ollama; see the order above
 export KIF_ADMIN_KEY=<any long random string>
-node scripts/keys.js create my-team   # prints a gateway key (kif_...) once; only its hash is stored
+node scripts/keys.js create my-team   # prints a gateway key (sarvik_...) once; only its hash is stored
 npm start                             # listens on 127.0.0.1:8787; set HOST / PORT to change
 npm test
 ```
@@ -36,8 +36,8 @@ npm test
 
 ```sh
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
-export ANTHROPIC_AUTH_TOKEN=kif_...
-export ANTHROPIC_CUSTOM_HEADERS="x-kif-tags: pr=431,ticket=KIF-12"   # optional
+export ANTHROPIC_AUTH_TOKEN=sarvik_...
+export ANTHROPIC_CUSTOM_HEADERS="x-sarvik-tags: pr=431,ticket=KIF-12"   # optional
 ```
 
 Warnings:
@@ -59,27 +59,27 @@ Add this to `~/.claude/settings.json` (every project) or a project's `.claude/se
 }
 ```
 
-It shows one line such as `kifayat: 10 req · saved 84.2% ($0.007052) · paid $0.002468 · cache 0% · escalation 20% · gate failures 1`, or `kifayat: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
+It shows one line such as `sarvik: 10 req · saved 84.2% ($0.007052) · paid $0.002468 · cache 0% · escalation 20% · gate failures 1`, or `sarvik: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
 
 ## Use from Codex
 
 Codex reads custom providers from `~/.codex/config.toml` only (a project's `.codex/config.toml` ignores them). The gateway serves the Responses API, which is the only `wire_api` Codex supports:
 
 ```toml
-model = "kif/auto"
-model_provider = "kifayat"
+model = "sarvik/auto"
+model_provider = "sarvik"
 
-[model_providers.kifayat]
-name = "Kifayat gateway"
+[model_providers.sarvik]
+name = "Sarvik gateway"
 base_url = "http://127.0.0.1:8787/v1"
 env_key = "KIF_API_KEY"
 wire_api = "responses"
 # optional: tag the work, read from an environment variable
-env_http_headers = { "x-kif-tags" = "KIF_TAGS" }
+env_http_headers = { "x-sarvik-tags" = "KIF_TAGS" }
 ```
 
 ```sh
-export KIF_API_KEY=kif_...
+export KIF_API_KEY=sarvik_...
 export KIF_TAGS="pr=431,ticket=KIF-12"   # optional
 ```
 
@@ -94,11 +94,11 @@ import OpenAI from "openai";
 
 const client = new OpenAI({
   baseURL: "http://127.0.0.1:8787/v1",
-  apiKey: "kif_...",
+  apiKey: "sarvik_...",
 });
 
 const res = await client.chat.completions.create({
-  model: "kif/auto",
+  model: "sarvik/auto",
   messages: [{ role: "user", content: "Summarise: ..." }],
 });
 console.log(res.choices[0].message.content);
@@ -108,29 +108,30 @@ curl:
 
 ```sh
 curl http://127.0.0.1:8787/v1/chat/completions \
-  -H "Authorization: Bearer kif_..." \
+  -H "Authorization: Bearer sarvik_..." \
   -H "content-type: application/json" \
-  -H "x-kif-tags: team=web,feature=search" \
-  -H "x-kif-data-version: 2026-12-01" \
-  -d '{"model":"kif/auto","messages":[{"role":"user","content":"Classify: refund request"}]}'
+  -H "x-sarvik-tags: team=web,feature=search" \
+  -H "x-sarvik-data-version: 2026-12-01" \
+  -d '{"model":"sarvik/auto","messages":[{"role":"user","content":"Classify: refund request"}]}'
 ```
 
 Headers:
 
-- `x-kif-tags`: comma-separated `key=value` pairs. The dashboard groups cost by these.
-- `x-kif-data-version`: a git SHA, dataset version, or `static`. Needed for caching (see below).
+- `x-sarvik-tags`: comma-separated `key=value` pairs. The dashboard groups cost by these.
+- `x-sarvik-data-version`: a git SHA, dataset version, or `static`. Needed for caching (see below).
 
 ## Streaming
 
-With the quality gate on (the default), `"stream": true` is buffered: the gate needs the whole answer before it can pass it, so the answer arrives as one chunk, not token by token. The response says so: header `x-kif-stream: buffered`, and `kif.stream` (or `kif_stream` on `/v1/responses`) in the stream.
+With the quality gate on (the default), `"stream": true` is buffered: the gate needs the whole answer before it can pass it, so the answer arrives as one chunk, not token by token. The response says so: header `x-sarvik-stream: buffered`, and `kif.stream` (or `kif_stream` on `/v1/responses`) in the stream.
 
-For a real token-by-token stream, turn the gate off on `/v1/chat/completions` with `x-kif-gate: off` and `"stream": true`. The routed model's own deltas then pass straight through as they arrive (header `x-kif-stream: raw`), followed by a last chunk with `usage`, `cost` and `kif`. The price of that: no quality gate, so no escalation on a bad answer, no cache, and no saving claimed for the request (the ledger row is marked unverified with a saving of 0). The budget still holds: the model's worst case is reserved before the call, and if the provider sends no usage the row is charged that worst case. `x-kif-gate: off` without `"stream": true`, with an `Idempotency-Key`, or on `/v1/messages` or `/v1/responses` is refused with a 400; those doors always run the gate and buffer.
+For a real token-by-token stream, turn the gate off on `/v1/chat/completions` with `x-sarvik-gate: off` and `"stream": true`. The routed model's own deltas then pass straight through as they arrive (header `x-sarvik-stream: raw`), followed by a last chunk with `usage`, `cost` and `sarvik`. The price of that: no quality gate, so no escalation on a bad answer, no cache, and no saving claimed for the request (the ledger row is marked unverified with a saving of 0). The budget still holds: the model's worst case is reserved before the call, and if the provider sends no usage the row is charged that worst case. `x-sarvik-gate: off` without `"stream": true`, with an `Idempotency-Key`, or on `/v1/messages` or `/v1/responses` is refused with a 400; those doors always run the gate and buffer.
 
 ## Models
 
-- `kif/auto`: the router picks a tier.
-- `kif/<id>`: uses one model directly, with no routing.
-- Any other model name (e.g. `claude-sonnet-5-5`): routed as `kif/auto`, and that model becomes the savings baseline.
+- `sarvik/auto`: the router picks a tier.
+- `sarvik/<id>`: uses one model directly, with no routing.
+- Any other model name (e.g. `claude-sonnet-5-5`): routed as `sarvik/auto`, and that model becomes the savings baseline.
+- `kif/auto` and `kif/<id>`, the ids from before the rename, are still accepted and mean the same; responses and the ledger show the `sarvik/` form.
 
 Model ids from `models.json`:
 
@@ -142,19 +143,19 @@ Model ids from `models.json`:
 
 ## Caching
 
-A response is cached only when the request declares no tools and sends `x-kif-data-version`. Otherwise it is always a miss, by design.
+A response is cached only when the request declares no tools and sends `x-sarvik-data-version`. Otherwise it is always a miss, by design.
 
 ## Context compression
 
-Older passages that don't relate to the current question are dropped, and the ones kept are byte-identical. System messages, tool results, the last message and short constraint lines ("must", "only", "JSON"…) are never touched. The cache still keys on the original messages. Turn it on per request with `x-kif-compress: 1`, or for every request with `KIF_COMPRESS=1`.
+Older passages that don't relate to the current question are dropped, and the ones kept are byte-identical. System messages, tool results, the last message and short constraint lines ("must", "only", "JSON"…) are never touched. The cache still keys on the original messages. Turn it on per request with `x-sarvik-compress: 1`, or for every request with `KIF_COMPRESS=1`.
 
 ## Semantic cache
 
-Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs cosine ≥ `KIF_SEM_MIN` (0.82) and the same numbers in both questions, so "order 12" never answers "order 45". It is on whenever the request has no tools and sends `x-kif-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
+Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs cosine ≥ `KIF_SEM_MIN` (0.82) and the same numbers in both questions, so "order 12" never answers "order 45". It is on whenever the request has no tools and sends `x-sarvik-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
 
 ## Automatic tags
 
-Kifayat reads the branch, last commit and GitHub remote of the directory you name, and tags requests with `ticket`, `pr`, `branch` and `repo`, then looks up the PR on GitHub (`GITHUB_TOKEN` optional) and the parent epic on Jira (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`) as `feature`. Explicit `x-kif-tags` always win. Turn it on with `x-kif-cwd: /path/to/repo` (Claude Code: `ANTHROPIC_CUSTOM_HEADERS="x-kif-cwd: $PWD"`).
+Sarvik reads the branch, last commit and GitHub remote of the directory you name, and tags requests with `ticket`, `pr`, `branch` and `repo`, then looks up the PR on GitHub (`GITHUB_TOKEN` optional) and the parent epic on Jira (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`) as `feature`. Explicit `x-sarvik-tags` always win. Turn it on with `x-sarvik-cwd: /path/to/repo` (Claude Code: `ANTHROPIC_CUSTOM_HEADERS="x-sarvik-cwd: $PWD"`).
 
 ## Terminal status
 
@@ -162,16 +163,16 @@ Kifayat reads the branch, last commit and GitHub remote of the directory you nam
 
 ## Per-task model policy
 
-`task-policy.json` maps a task (`code`, `json`, `agent_step`, `text`) to a model before the router runs, and climbs to the next tier (max 3 rungs) on a failed gate or a 429/5xx/timeout. Every `route_reason` starts with the rule, e.g. `policy:code->qwen3-32b`, `override:header->gpt-oss-120b`, plus `fallback:rate_limited qwen3-32b->gpt-oss-120b` when it moves. Set the task with `x-kif-task: code` or `model: "kif/task:code"`, and override with `x-kif-model: kif/<id>` or `model: "kif/<id>"`.
+`task-policy.json` maps a task (`code`, `json`, `agent_step`, `text`) to a model before the router runs, and climbs to the next tier (max 3 rungs) on a failed gate or a 429/5xx/timeout. Every `route_reason` starts with the rule, e.g. `policy:code->qwen3-32b`, `override:header->gpt-oss-120b`, plus `fallback:rate_limited qwen3-32b->gpt-oss-120b` when it moves. Set the task with `x-sarvik-task: code` or `model: "sarvik/task:code"`, and override with `x-sarvik-model: sarvik/<id>` or `model: "sarvik/<id>"`.
 
 ## MCP server
 
-`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio with three tools: `ask` (an answer through the gateway plus its kif metadata), `status` (savings, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
+`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio with three tools: `ask` (an answer through the gateway plus its routing metadata: model, rule, cache, cost, saving), `status` (savings, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
 
 ```json
 {
   "mcpServers": {
-    "kifayat": { "command": "node", "args": ["scripts/kif-mcp.mjs"] }
+    "sarvik": { "command": "node", "args": ["scripts/kif-mcp.mjs"] }
   }
 }
 ```
@@ -181,7 +182,7 @@ Use `node` directly in a client config, not `npm run mcp`: npm prints its own ba
 Over HTTP, the running gateway also serves the same tools at `POST /mcp` (MCP streamable HTTP, one JSON-RPC message per request, answered as JSON), on its own local address only. It needs a gateway key, and `ask` runs under that key's monthly cap, rate limit and person budget like any other request. `status` and `cost_by_tag` read the whole ledger, so over HTTP they also need the admin key in `x-admin-key`; without it only `ask` is listed. Requests from a browser origin other than localhost are refused. For Claude Code:
 
 ```sh
-claude mcp add --transport http kifayat http://127.0.0.1:8787/mcp --header "Authorization: Bearer kif_..."
+claude mcp add --transport http sarvik http://127.0.0.1:8787/mcp --header "Authorization: Bearer sarvik_..."
 ```
 
 The server side is tested offline (initialize, the 202 for notifications, tools/list, an `ask` that lands in the ledger, the budget refusal, and the bad-key, bad-origin, batch and bad-JSON refusals). No MCP client was connected to it here.
@@ -189,6 +190,36 @@ The server side is tested offline (initialize, the 202 for notifications, tools/
 ## Dashboard
 
 Open http://127.0.0.1:8787/dashboard and enter `KIF_ADMIN_KEY`.
+
+## Document sources
+
+`node scripts/ingest.js sources.json` runs a full sync of each listed source. A changed document gets a new version and the old version loses its text and its index entry, so retrieval can never return it; a document gone from the source is superseded too. Real connectors, all read-only:
+
+```json
+[ { "name": "policy-docs", "type": "gdocs", "documents": ["<document id>"] },
+  { "name": "store-hours", "type": "gsheets", "spreadsheets": [{ "id": "<spreadsheet id>", "range": "Sheet1" }] },
+  { "name": "kb-bucket", "type": "s3", "bucket": "<bucket>", "prefix": "kb/", "region": "eu-west-1" } ]
+```
+
+- **Google Docs and Sheets** need an OAuth client from the Google Cloud console with the Docs and Sheets APIs on and the `documents.readonly` and `spreadsheets.readonly` scopes, plus a refresh token: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`. Or `GOOGLE_APPLICATION_CREDENTIALS` naming a service account key file the documents are shared with. A Doc is refetched only when its `revisionId` changes; Sheets has no revision id without the Drive API, so each row's text is compared instead (one document per row, keyed by the first column).
+- **S3** needs an IAM access key with `s3:ListBucket` and `s3:GetObject` on the one bucket: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. An object is refetched only when its ETag changes. Only text objects (`.md`, `.txt`, `.html`, `.json`, `.csv`) up to 1 MB are read.
+
+Each connector is tested offline against a local stand-in of its API; none has been run against the real Google or AWS service yet. A source with `"fixture"` reads that file instead (Postgres and Mongo are fixture-only until their drivers are approved).
+
+## Compatibility after the rename
+
+The API names changed with the product name, and the old ones keep working, so nothing that already talks to the gateway has to change:
+
+| New name | Old name, still accepted | How the old one is handled |
+| --- | --- | --- |
+| `sarvik/<id>` model ids | `kif/<id>` | read as the new id; responses and the ledger show the new form |
+| `x-sarvik-*` request headers | `x-kif-*` | both read; if a request sends both, the new one wins |
+| `x-sarvik-*` response headers | `x-kif-*` | both sent, same values |
+| `sarvik` and `sarvik_*` response fields | `kif`, `kif_*` | both sent, same values |
+| `sarvik_` key prefix | `kif_` | new keys get the new prefix; old keys keep working, because a key is looked up by its hash, not its prefix |
+| `sarvik_sources` on a message | `kif_sources` | both read; neither is sent upstream |
+
+The `KIF_` environment variables, the `scripts/kif-*.mjs` file names and the default ledger file keep their names: they are configuration on your own machine, and renaming them would break existing setups for no gain. The old API names will only be dropped in a release that says so in advance.
 
 ## Honest limits
 

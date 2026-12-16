@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { KEY_PREFIX } from '../src/brand.js';
 import { parseArgs } from 'node:util';
 import { db } from '../src/db.js';
 import { personId } from '../src/ledger.js';
@@ -26,7 +27,7 @@ if (cmd === 'budget') {
   const cap = o.cap == null ? null : money(o.cap, '--cap'), expires = o.expires == null ? null : Date.parse(o.expires);
   if (o.expires != null && !Number.isFinite(expires)) usage('--expires must be a date such as 2027-01-31');
   const pid = o.person == null ? null : addPerson(team, o.person);
-  const key = 'kif_' + crypto.randomBytes(32).toString('base64url');
+  const key = KEY_PREFIX + crypto.randomBytes(32).toString('base64url'); // old kif_ keys still work: lookup is by hash
   db.prepare('insert into keys (hash,team,created,monthly_cap_usd,expires_at,person_id) values (?,?,?,?,?,?)')
     .run(crypto.createHash('sha256').update(key).digest('hex'), team, Date.now(), cap, expires, pid);
   console.log(key); // shown once; only the hash is stored

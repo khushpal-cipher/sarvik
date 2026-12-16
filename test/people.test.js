@@ -2,6 +2,7 @@ process.env.KIF_DB = ':memory:';
 process.env.KIF_ADMIN_KEY = 'admin-secret';
 process.env.KIF_KEYLESS = '0';
 process.env.KIF_JUDGE_RATE = '0';
+import { KEY_PREFIX } from '../src/brand.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -152,7 +153,7 @@ test('the dashboard stats list each person with budget, spend this month and req
 test('keys.js creates a person key and sets a budget', () => {
   const env = { ...process.env, KIF_DB: join(mkdtempSync(join(tmpdir(), 'kif-people-')), 'k.db') };
   const run = (...a) => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/keys.js', ...a], { env, encoding: 'utf8' }).trim();
-  assert.match(run('create', 'acme', '--person', 'cy'), /^kif_[\w-]{43}$/);
+  assert.match(run('create', 'acme', '--person', 'cy'), new RegExp(`^${KEY_PREFIX}[\\w-]{43}$`), 'new keys carry the new prefix');
   assert.equal(run('budget', 'acme', 'cy', '12.5'), 'cy in acme: $12.5 a month');
   assert.equal(run('budget', 'acme', 'cy', 'none'), 'cy in acme: no monthly budget');
   assert.throws(() => execFileSync(process.execPath, ['scripts/keys.js', 'budget', 'acme', 'cy', '-3'], { env, stdio: 'pipe' }));

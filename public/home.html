@@ -100,7 +100,7 @@
       </div>
       <div class="show">
         <div class="term" role="region" aria-label="Example response metadata">
-<pre><span class="prompt">"kif": {</span>
+<pre><span class="prompt">"{{SLUG}}": {</span>
   "gateway": "{{NAME}}",
   "routing_mode": "auto",
   "rule": "task support.answer uses tier 0; gate passed",
@@ -167,7 +167,7 @@
         <div class="term" role="region" aria-label="Claude Code and MCP configuration">
 <pre><span class="prompt"># Claude Code</span>
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
-export ANTHROPIC_AUTH_TOKEN=kif_...
+export ANTHROPIC_AUTH_TOKEN={{SLUG}}_...
 
 <span class="prompt"># any MCP client</span>
 { "mcpServers": {
@@ -236,7 +236,7 @@ fetch('/api/config').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(
   const ul = document.getElementById('live-models');
   ul.replaceChildren(...live.map(m => {
     const li = document.createElement('li'), tier = document.createElement('span');
-    li.textContent = m.id.replace(/^kif\//, '') + ' ';
+    li.textContent = m.id.replace(/^[^/]+\//, '') + ' ';
     tier.textContent = 'tier ' + m.tier;
     li.append(tier);
     return li;

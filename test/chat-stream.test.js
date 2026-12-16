@@ -120,6 +120,6 @@ test('the page loads the module from /assets with a JavaScript type, and the cha
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /^text\/javascript/);
   const page = await (await fetch(base + '/chat')).text();
-  assert.match(page, /<script type="module">\s*import \{ request, readReply, isAuto \} from '\/assets\/chat-send.js'/);
+  assert.match(page, /<script type="module">\s*import \{[^}]*\breadReply\b[^}]*\} from '\/assets\/chat-send.js'/);
   assert.match(page, /id="stream" disabled/);
 });

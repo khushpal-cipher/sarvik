@@ -4,11 +4,12 @@ export const isAuto = model => /\/auto$/.test(model);
 
 // Token by token is honest only on a pinned model with the quality gate off: Auto routing checks the whole answer
 // before choosing whether to escalate, so an Auto reply is always buffered, whatever the stream box says.
-export function request({ key, model, messages, chatId, docs = false, stream = false }) {
-  const raw = stream && !isAuto(model);
+// files: the upload sources attached in this chat; docs: also every ingested source ("*").
+export function request({ key, model, messages, chatId, docs = false, stream = false, files = [] }) {
+  const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
   return { raw, init: { method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', 'x-kif-tags': 'feature=' + chatId,
-      'x-kif-data-version': 'chat', ...(docs && { 'x-kif-sources': '*' }), ...(raw && { 'x-kif-gate': 'off' }) },
+      'x-kif-data-version': 'chat', ...(sources && { 'x-kif-sources': sources }), ...(raw && { 'x-kif-gate': 'off' }) },
     body: JSON.stringify({ model, messages, ...(raw && { stream: true }) }) } };
 }
 
@@ -41,4 +42,16 @@ export async function readReply(r, onDelta = () => {}) {
   }
   const k = tail?.kif ?? {};
   return { ...common, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };
+}
+
+// Attach a file to a chat: the gateway extracts its text and ingests it as a source of that chat. The size limit is
+// checked here first so a large file is refused without being sent. Returns the gateway's JSON, or { error }.
+export const MAX_UPLOAD_BYTES = 256 * 1024;
+const toBase64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+export async function attach({ key, chatId, name, bytes, base = '' }) {
+  if (bytes.length > MAX_UPLOAD_BYTES) return { error: `"${name}" is ${bytes.length} bytes; the limit is ${MAX_UPLOAD_BYTES} bytes (256 KB)` };
+  const r = await fetch(base + '/api/chat/files', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+    body: JSON.stringify({ chat: chatId, name, data: toBase64(bytes) }) });
+  const j = await r.json().catch(() => ({}));
+  return r.ok ? j : { error: j.error?.message ?? `upload failed (${r.status})`, status: r.status };
 }

@@ -14,6 +14,7 @@ import { githubStatus } from './connectors/github.js';
 import { jiraStatus } from './connectors/jira.js';
 import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
 import { handle as mcpHandle } from './mcp.js';
+import { ingestUpload, sourcesFor } from './uploads.js';
 import { renderPage, asset } from './site.js';
 
 const MAX_BODY = 10 * 1024 * 1024;
@@ -175,7 +176,7 @@ async function gateway(req, res, door, toChat, onErr) {
   }
   // Retrieval runs before any budget hold, so every hold's maximum covers the retrieved text too.
   const { body: fresh, withdrawn } = withdrawStale(toChat(body));
-  const want = h(req, 'x-kif-sources'), docs = want ? retrieve(lastUser(fresh) ?? '', { sources: want }) : [];
+  const want = h(req, 'x-kif-sources'), docs = want ? sourcesFor(want, a.team, lastUser(fresh) ?? '', retrieve) : [];
   const chat = withSources(fresh, docs), used = trace(docs);
   const { budget, holds, refuse } = personBudget(a, chat);
   if (refuse) return onErr(...refuse);
@@ -307,6 +308,13 @@ export const routes = {
     if (!a) return fail(res, 404, 'not found');
     res.writeHead(200, { 'content-type': a.type, 'cache-control': a.cache });
     res.end(a.body);
+  },
+  // A file attached in the chat: { chat, name, data (base64) } -> ingested as its own source, see src/uploads.js
+  'POST /api/chat/files': async (req, res) => {
+    const a = auth(req), no = admit(a);
+    if (no) return fail(res, ...no);
+    const r = ingestUpload({ ...await readJson(req), team: a.team });
+    send(res, 200, r);
   },
   'GET /api/config': (req, res) => send(res, 200, publicConfig()),
   'GET /api/settings': (req, res) => send(res, 200, settings()),

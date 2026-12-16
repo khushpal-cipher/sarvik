@@ -18,6 +18,7 @@ import { handle as mcpHandle } from './mcp.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
+import { renderDocs } from './docs.js';
 
 const MAX_BODY = 10 * 1024 * 1024;
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -29,6 +30,12 @@ const send = (res, status, body, headers = {}) => {
   res.end(JSON.stringify(body, withAliases));
 };
 const fail = (res, status, message, code = 'invalid_request', headers) => send(res, status, errBody(message, code), headers);
+// /docs and /docs/<page>; /docs/search?q= renders the results; an unknown page is a 404 in the docs layout
+const docsPage = (res, slug, q) => {
+  const d = renderDocs(slug, q);
+  res.writeHead(d.status, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(d.html);
+};
 const page = (res, file) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(renderPage(file));
@@ -320,6 +327,8 @@ export const routes = {
   'GET /dashboard': (req, res) => page(res, 'dashboard.html'),
   'GET /chat': (req, res) => page(res, 'chat.html'),
   'GET /orgs': (req, res) => page(res, 'orgs.html'),
+  'GET /docs': (req, res) => docsPage(res, ''),
+  'GET /docs/*': (req, res, url) => docsPage(res, url.pathname.slice('/docs/'.length).replace(/\/$/, ''), url.searchParams.get('q') ?? ''),
   'GET /assets/*': (req, res, url) => {
     const a = asset(url.pathname);
     if (!a) return fail(res, 404, 'not found');
@@ -429,6 +438,7 @@ export function createApp() {
       const key = `${req.method} ${url.pathname}`;
       const handler = routes[key] || (req.method === 'GET' && url.pathname.startsWith('/v1/models/') && routes['GET /v1/models/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
+        || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
         || (url.pathname.startsWith('/api/orgs/') && routes[`${req.method} /api/orgs/*`]);
       if (!handler) return fail(res, 404, 'not found');

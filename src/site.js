@@ -56,7 +56,7 @@ export function benchSection(md, mode) {
   return out.join('\n');
 }
 
-const ROUTE = { 'home.html': '/', 'models.html': '/models', 'setup.html': '/setup', 'benchmark.html': '/benchmark', 'dashboard.html': '/dashboard', 'chat.html': '/chat' };
+const ROUTE = { 'home.html': '/', 'models.html': '/models', 'setup.html': '/setup', 'benchmark.html': '/benchmark', 'dashboard.html': '/dashboard', 'chat.html': '/chat', 'docs.html': '/docs' };
 export function renderPage(file, md) {
   const b = benchFacts(md), vars = { NAME, TAGLINE, SLUG };
   if (b) {

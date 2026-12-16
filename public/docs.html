@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{DOCS_TITLE}}</title>
+<meta name="description" content="{{DOCS_DESC}}">
+<link rel="preload" href="/assets/fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+{{HEADER}}
+<div class="container docs">
+  <aside class="docs-side">
+    <form class="docs-search" action="/docs/search" method="get" role="search">
+      <label for="docs-q">Search the docs</label>
+      <div class="docs-search-row">
+        <input id="docs-q" name="q" type="search" value="{{DOCS_Q}}" maxlength="200" autocomplete="off">
+        <button class="btn btn-primary btn-small" type="submit">Search</button>
+      </div>
+    </form>
+    <nav class="docs-nav" aria-label="Documentation">{{DOCS_NAV}}</nav>
+  </aside>
+  <main id="main" class="docs-main prose">
+    <header class="page-head">
+      <h1>{{DOCS_H1}}</h1>
+      <p class="lede">{{DOCS_LEDE}}</p>
+    </header>
+    {{DOCS_BODY}}
+  </main>
+</div>
+{{FOOTER}}
+</body>
+</html>

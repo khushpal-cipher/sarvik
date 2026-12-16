@@ -1,0 +1,553 @@
+// The docs site at /docs: pages written from the shipped code (request and response shapes, headers, limits), a
+// grouped sidebar, and a search over the same text. Names come from brand.js, so the docs follow a rename.
+import { NAME, SLUG, MODEL_PREFIX as M, KEY_PREFIX as K, HEADER_PREFIX as H } from './brand.js';
+import { renderPage } from './site.js';
+
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const c = s => `<code>${esc(s)}</code>`;
+const pre = s => `<pre class="code"><code>${esc(s.replace(/^\n/, ''))}</code></pre>`;
+const table = (head, rows) => `<div class="wrap"><table class="data"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${
+  rows.map(r => `<tr>${r.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const h2 = (id, text) => `<h2 id="${id}">${text}</h2>`;
+const BASE = 'http://127.0.0.1:8787';
+
+// Sidebar groups, in order. Each page: slug ('' is /docs), group, title, desc (meta description), lede, body.
+export const GROUPS = ['Start', 'Models and routing', 'Chat API', 'Chat page', 'Teams and budgets', 'Reference'];
+export const PAGES = [
+  { slug: '', group: 'Start', title: 'Overview', h1: `${NAME} documentation`,
+    desc: `How to call the ${NAME} gateway: keys, models, chat completions, streaming, function tools, the Responses endpoint, files, saved chats, budgets and headers.`,
+    lede: `${NAME} is a self-hosted gateway that speaks the OpenAI and Anthropic APIs. Each request goes to the cheapest model that passes a quality check, and every cost lands in a ledger on your machine.`,
+    body: `
+${h2('doors', 'Endpoints')}
+<p>The gateway listens on ${c(BASE)} by default (set ${c('HOST')} and ${c('PORT')} to change it). These are its routes:</p>
+${table(['Route', 'What it does', 'Key'], [
+  [c('POST /v1/chat/completions'), `OpenAI chat completions, with streaming and function tools. See <a href="/docs/chat-completions">Chat completions</a>.`, 'gateway key'],
+  [`${c('POST /v1/responses')}, ${c('POST /responses')}`, `OpenAI Responses, translated onto the same pipeline. See <a href="/docs/responses">The Responses endpoint</a>.`, 'gateway key'],
+  [c('POST /v1/messages'), 'Anthropic Messages. The quality gate always runs here, so a stream arrives buffered.', 'gateway key'],
+  [c('POST /v1/messages/count_tokens'), 'An estimate of input tokens (characters divided by 4), not a real tokenizer.', 'gateway key'],
+  [`${c('GET /v1/models')}, ${c('GET /v1/models/{id}')}`, `The model list. See <a href="/docs/models">Models and the auto router</a>.`, 'gateway key'],
+  [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
+  [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
+  [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
+  [c('GET /api/stats'), 'The ledger totals behind the dashboard.', 'admin key'],
+  [`${c('GET /api/config')}, ${c('GET /api/settings')}`, 'Models, prices, providers and the settings in use. No secret values, only the names of the variables.', 'none'],
+  [c('POST /mcp'), 'The MCP tools over HTTP, from a local origin only.', 'gateway key'],
+  [c('GET /health'), `Returns ${c('{"ok": true}')}.`, 'none'],
+])}
+${h2('metadata', 'What every answer carries')}
+<p>A successful answer has the provider's usual shape plus ${c('usage.cost')} (US dollars at list price) and a metadata block, sent twice under two names: ${c(SLUG)} and ${c('kif')}, with the same value. The same facts are flattened into response headers, so a client that never parses the body still sees the model, the rule that picked it and the cost. See <a href="/docs/headers">Response headers</a>.</p>
+${h2('rename', 'Names from before the rename')}
+<p>The old API names keep working: ${c('kif/<id>')} model ids, ${c('x-kif-*')} headers (read, and also sent on every response), ${c('kif')} and ${c('kif_*')} body fields, and keys that start with ${c('kif_')}. New names win when a request sends both.</p>
+${h2('scope', 'What these pages cover')}
+<p>Each page describes what the code does today, with the request and response fields it actually reads and writes. Where a feature has a known gap, the page says so.</p>` },
+
+  { slug: 'keys', group: 'Start', title: 'Keys and authentication',
+    desc: `Create ${NAME} gateway keys, send them as a Bearer token or x-api-key, and read the refusals for bad, expired, capped or rate-limited keys and the admin key.`,
+    lede: 'Every spending route needs a gateway key. The admin key opens the ledger-wide routes: stats and organisations.',
+    body: `
+${h2('create', 'Create a key')}
+<p>Keys are made on the machine that runs the gateway. The key is printed once; only its SHA-256 hash is stored.</p>
+${pre(`
+node scripts/keys.js create my-team
+node scripts/keys.js create my-team --person alice --cap 25 --expires 2027-01-31`)}
+${table(['Option', 'Effect'], [
+  [c('--person <name>'), `Binds the key to a person in the team, so the person's budget and the organisation cap apply. See <a href="/docs/organisations">Organisations and budgets</a>.`],
+  [c('--cap <usd>'), 'A monthly cap for this key alone, in US dollars, counted per calendar month in UTC from the ledger.'],
+  [c('--expires <date>'), `The key stops working at this date or ISO time, with ${c('401 key_expired')}.`],
+])}
+<p>New keys start with ${c(K)}. Keys from before the rename start with ${c('kif_')} and still work, because a key is looked up by its hash, not its prefix.</p>
+${h2('send', 'Send a key')}
+<p>Every door accepts both forms:</p>
+${pre(`
+Authorization: Bearer ${K}...
+x-api-key: ${K}...`)}
+${h2('refusals', 'Refusals')}
+${table(['Status', 'Code', 'When'], [
+  ['401', c('authentication_error'), 'No key, or a key the ledger does not know.'],
+  ['401', c('key_expired'), 'The key passed its expiry.'],
+  ['429', c('quota_exceeded'), `The key's monthly cap is reached. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
+  ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests in one minute for this key (default 600, 0 turns it off). ${c('retry-after')} says when the window ends.`],
+])}
+<p>The rate limit counts in the gateway process: it resets on restart and is not shared between several gateway processes.</p>
+${h2('admin', 'The admin key')}
+<p>Set ${c('KIF_ADMIN_KEY')} before starting the gateway and send it as ${c('x-admin-key')}. It is needed for ${c('/api/stats')}, every ${c('/api/orgs')} route, and the ${c('status')} and ${c('cost_by_tag')} MCP tools over HTTP. Without the variable those routes answer ${c('403')}; with a wrong key, ${c('401')}. The dashboard and the organisations page ask for it and keep it in the browser tab's session storage only.</p>
+${h2('correlation', 'Correlation ids')}
+<p>Every response, refusals included, carries ${c('x-correlation-id')}, ${c('x-request-id')} and ${c('request-id')} with one value. Send your own ${c('x-correlation-id')} (1 to 128 letters, digits, ${c('_ . : -')}) to have it used; otherwise the gateway makes one. It is also written to the ledger row and to ${c('correlation_id')} in the metadata block.</p>
+${h2('idempotency', 'Idempotency-Key')}
+<p>With ${c('Idempotency-Key')}, the same key and the same body within 24 hours replays the stored result, without a model call or a charge, and adds ${c('idempotent-replayed: true')}. The same key with a different body is a ${c('422')}; a request still running under that key is a ${c('409')}; a key over 255 characters is a ${c('400')}. A ${c('429')} or ${c('5xx')} result is not kept, so you can retry under the same key. Local-only mode (${c('KIF_OFFLINE=1')}) stores no answers, so it replays nothing.</p>` },
+
+  { slug: 'models', group: 'Models and routing', title: 'Models and the auto router',
+    desc: `The ${NAME} model list from /v1/models, model ids and pins, the task map, how ${M}auto scores a request and climbs the ladder, and where to see the rule used.`,
+    lede: `${M}auto picks a tier for each request; ${M}<id> pins one model. Either way the answer is checked, and a failed check or a provider error climbs to the next tier.`,
+    body: `
+${h2('list', 'The model list')}
+<p>${c('GET /v1/models')} needs a gateway key. It lists ${c(M + 'auto')} first, then every model with a live provider. Model ids and prices come from ${c('models.json')}.</p>
+${pre(`
+{
+  "object": "list",
+  "data": [
+    { "id": "${M}auto", "object": "model", "created": 0, "owned_by": "${SLUG}",
+      "${SLUG}": { "router": true, "task_policy": { ... }, "ladder": ["${M}gpt-oss-20b", "${M}qwen3-32b", "..."] } },
+    { "id": "${M}gpt-oss-20b", "object": "model", "created": 0, "owned_by": "${SLUG}",
+      "${SLUG}": { "tier": 0, "licence": "Apache-2.0",
+        "price_usd_per_mtok": { "input": 0.17, "output": 0.36 },
+        "price_source": "Groq list price for openai/gpt-oss-20b, ...", "price_public": true,
+        "reasoning_effort": ["low", "medium", "high"], "live": true,
+        "endpoints": [{ "lane": "groq", "upstream_model": "openai/gpt-oss-20b" }] } }
+  ]
+}`)}
+<p>${c('GET /v1/models/{id}')} returns one model (either prefix, or none), and ${c('GET /v1/models/{id}/endpoints')} returns ${c('{"id", "object": "list", "data": [endpoints]}')}. An unknown id is a ${c('404')}. The metadata block appears under ${c('kif')} too. ${c('GET /api/config')} has the whole list, live or not, with providers and the task map, and needs no key; the <a href="/models">models page</a> shows it.</p>
+${h2('ids', 'Choosing a model')}
+${table(['You send', 'What happens'], [
+  [`${c('"model": "' + M + 'auto"')} (or no model)`, 'The router picks the first tier.'],
+  [c(`"model": "${M}<id>"`), 'That model answers first, with no routing. A failure still climbs from there.'],
+  [c(`"model": "${M}task:code"`), 'The task map picks the model for that task.'],
+  [`any other name, such as ${c('"claude-sonnet-5-5"')}`, 'Routed as auto. If the name is one of the baselines in models.json, it becomes the savings baseline for this request.'],
+  [c(`${H}model: ${M}<id>`), 'Header override, ahead of everything else.'],
+  [c(`${H}task: code`), 'Sets the task: code, json, agent_step or text.'],
+  [c(`${H}baseline: <model>`), 'The baseline the saving is measured against, if it is one of the baselines in models.json.'],
+])}
+<p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. An unknown id sent as an override is a ${c('400')}. A request with an image goes only to a model marked ${c('"vision": true')}; if none is live, it is a ${c('400')}.</p>
+${h2('router', 'How auto picks a tier')}
+<p>The first model is chosen in this order: the ${c(H + 'model')} header, a pinned ${c(M + '<id>')}, the task map, then the router. The task map is ${c('task-policy.json')}:</p>
+${pre(`
+{
+  "default": "auto",
+  "tasks": { "code": "qwen3-32b", "json": "gpt-oss-20b", "agent_step": "gpt-oss-120b", "text": "auto" },
+  "on_failure": "next_tier",
+  "max_rungs": 3
+}`)}
+<p>When no header sets it, the task is inferred: ${c('json')} when ${c('response_format')} asks for JSON, ${c('agent_step')} when tools are sent, ${c('code')} when the last message is about code, and ${c('text')} otherwise. A task mapped to ${c('auto')} goes to the router, which scores the request from 0 to 1 on its length, tools, conversation depth, words that mark a hard or an easy task, and its type:</p>
+<ul>
+  <li>below 0.35: the cheapest tier;</li>
+  <li>above 0.65: tier 2;</li>
+  <li>in between: the tier-0 model is asked for one word, EASY, MEDIUM or HARD (tier 0, 1 or 2). If that call fails, tier 1.</li>
+</ul>
+<p>Two floors raise the result: ${c('KIF_MIN_TIER')}, and ${c('reasoning_effort: "high"')} (or xhigh, max), which starts at tier 1 or above.</p>
+${h2('ladder', 'The ladder')}
+<p>A failed quality check, or a ${c('429')}, ${c('5xx')}, ${c('404')} or timeout from the provider, moves to the next tier, up to 3 rungs. The keyless tier, when it is on, is tried last, after every keyed or local rung. Another ${c('4xx')} from the provider stops the climb and is returned as a ${c('400')}.</p>
+${h2('rule', 'Seeing the rule that picked the model')}
+<p>Every answer says why: ${c('rule')} in the metadata block and the ${c(H + 'rule')} header, for example ${c('policy:code->qwen3-32b (task=code, header)')} or ${c('policy:default->auto (task=text, inferred); score 0.3 < 0.35')}, followed by any fallback or escalation. ${c('routing_mode')} is ${c('auto')} or ${c('pinned')}, and ${c('served_by.model')} is the model that answered. The same reason is kept in the ledger row.</p>` },
+
+  { slug: 'chat-completions', group: 'Chat API', title: 'Chat completions',
+    desc: `POST /v1/chat/completions on ${NAME}: the body fields it reads, request headers, the answer with usage.cost and metadata, the quality gate and error codes.`,
+    lede: 'The OpenAI chat completions shape, in and out. The gateway reads a few fields and headers; everything else in the body goes to the model as you sent it.',
+    body: `
+${h2('request', 'Request')}
+${pre(`
+curl ${BASE}/v1/chat/completions \\
+  -H "Authorization: Bearer ${K}..." \\
+  -H "content-type: application/json" \\
+  -H "${H}tags: team=web,feature=search" \\
+  -H "${H}data-version: 2026-12-01" \\
+  -d '{"model":"${M}auto","messages":[{"role":"user","content":"Classify: refund request"}]}'`)}
+${table(['Body field', 'What the gateway does with it'], [
+  [c('messages'), `Required, a non-empty array; otherwise ${c('400')}.`],
+  [c('model'), `Picks the route. See <a href="/docs/models">Models and the auto router</a>.`],
+  [c('reasoning_effort'), `One of ${c('minimal low medium high xhigh max')}, mapped to low, medium or high for the providers. Anything else is a ${c('400')}.`],
+  [`${c('max_tokens')}, ${c('max_completion_tokens')}`, 'Sent to the model. With a person or organisation budget and neither set, max_tokens becomes 4096, so the most a call can cost is known before it runs.'],
+  [c('response_format'), 'JSON formats make the task json: the answer must parse, and a json_schema\'s required top-level keys and their types are checked.'],
+  [`${c('tools')}, ${c('tool_choice')}`, `Function tools, sent to the model. See <a href="/docs/tools">Function tools and the tool trail</a>.`],
+  [c('stream'), `See <a href="/docs/streaming">Streaming and the raw stream</a>.`],
+  [`${c('image_url')} parts`, 'Sent only to a vision model.'],
+])}
+<p>The request body is limited to 10 MB (${c('413 payload_too_large')}).</p>
+${h2('headers', 'Request headers')}
+${table(['Header', 'Effect'], [
+  [c(H + 'tags'), `Comma-separated ${c('key=value')} pairs. The ledger and the dashboard group cost by them; ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} also come back in ${c('cost_by_tag')}.`],
+  [c(H + 'data-version'), `A git SHA, dataset version or ${c('static')}. Needed for the cache.`],
+  [`${c(H + 'model')}, ${c(H + 'task')}, ${c(H + 'baseline')}`, 'Routing and the savings baseline.'],
+  [c(H + 'compress: 1'), 'Drops older passages unrelated to the question (never rewrites them). Skipped with tools or without a data version.'],
+  [c(H + 'gate'), `${c('strict')}: an answer no rung could pass is a ${c('422 gate_failed')}. ${c('off')}: the raw token stream.`],
+  [c(H + 'sources'), `Documents to answer from. See <a href="/docs/files">Attached files</a>.`],
+  [c(H + 'cwd'), 'A repository folder to read branch, PR, ticket and repo tags from.'],
+  [`${c('Idempotency-Key')}, ${c('x-correlation-id')}`, `See <a href="/docs/keys">Keys and authentication</a>.`],
+])}
+${h2('response', 'Response')}
+${pre(`
+{
+  "id": "...", "object": "chat.completion", "created": 1765000000,
+  "model": "gpt-oss-20b",
+  "choices": [{ "index": 0, "message": { "role": "assistant", "content": "..." }, "finish_reason": "stop" }],
+  "usage": { "prompt_tokens": 100, "completion_tokens": 50, "cost": 0.000035 },
+  "${SLUG}": {
+    "gateway": "${NAME}", "requested_model": "${M}auto", "correlation_id": "...",
+    "routing_mode": "auto", "baseline_model_id": "claude-sonnet-5-5",
+    "cache": { "hit": false },
+    "served_by": { "model": "gpt-oss-20b", "lane": "groq", "region": "..." },
+    "fallback": { "used": false },
+    "rule": "policy:default->auto (task=text, inferred); score 0.3 < 0.35",
+    "gate": { "passed": true, "escalations": 0 },
+    "cost_usd": 0.000035, "baseline_usd": 0.00105, "saved_usd": 0.001015,
+    "cost_by_tag": { "feature=search": { ... } }
+  }
+}`)}
+<p>The numbers above show the shape only (example). The block is sent again under ${c('kif')}. It can also hold ${c('reasoning_effort')}, ${c('failures')} (each rung that failed, with why), ${c('compression')} (the measured effect when it ran), ${c('sources')} and ${c('withdrawn')} (see <a href="/docs/files">Attached files</a>), and ${c('warning')} (see <a href="/docs/streaming">Streaming</a>).</p>
+${h2('gate', 'The quality gate')}
+<p>Each answer is checked before it is returned: not empty and not truncated; JSON that parses (and matches a json_schema's required top-level keys and types) when JSON was asked for; code blocks syntax-checked where a checker is available; tool calls that name a declared tool, with arguments that parse as JSON and carry the required parameters. A failed check climbs the ladder. If no rung passes, the last answer is returned with ${c('gate.passed: false')} and the reason, unless ${c(H + 'gate: strict')} asked for a ${c('422')}. The gate catches broken answers, not subtly wrong ones.</p>
+${h2('cache', 'Cache')}
+<p>An answer is cached only when the request sends no tools and sends ${c(H + 'data-version')}. Matches are by meaning, within the same team and data version, and only between questions with the same numbers in them. A hit costs 0 and says ${c('cache.hit: true')} and ${c(H + 'cache: hit')}.</p>
+${h2('errors', 'Errors')}
+<p>Every error has the shape ${c('{"error": {"message", "type", "code"}}')}; an upstream failure adds ${c('failures')}, and ${c(H + 'cost-usd')} says what the failed attempts cost.</p>
+${table(['Status', 'Code', 'Meaning'], [
+  ['400', c('invalid_request'), 'A bad body, header or model, or a client error the provider returned.'],
+  ['401', `${c('authentication_error')}, ${c('key_expired')}`, 'The key.'],
+  ['402', c('rate_limited'), 'The keyless tier is over its limit.'],
+  ['413', c('payload_too_large'), 'The body is over 10 MB.'],
+  ['422', c('gate_failed'), `No rung produced valid JSON, or no rung passed under ${c('strict')}.`],
+  ['429', `${c('rate_limited')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],
+  ['502', `${c('upstream_unavailable')}, ${c('model_not_found')}`, 'Every provider failed, or a model id in models.json is wrong for that provider.'],
+  ['503', c('no_provider'), 'No provider is configured or running.'],
+  ['504', c('upstream_timeout'), 'The provider did not answer in time.'],
+])}` },
+
+  { slug: 'streaming', group: 'Chat API', title: 'Streaming and the raw stream',
+    desc: `How ${NAME} streams: buffered with the quality gate on, token by token with ${H}gate: off, what the last chunk carries, the refusals, and the Auto warning.`,
+    lede: `With the gate on, a stream is buffered: the gate needs the whole answer first. With ${H}gate: off, the model's own deltas pass straight through, unchecked.`,
+    body: `
+${h2('buffered', 'Buffered (the default)')}
+<p>${c('"stream": true')} on its own returns ${c('text/event-stream')} with ${c(H + 'stream: buffered')}: one chunk with the whole answer (and any tool calls), then a finish chunk with ${c('usage')} and the metadata block, whose ${c('stream')} field says it was buffered, then ${c('data: [DONE]')}.</p>
+${pre(`
+data: {"id":"...","object":"chat.completion.chunk","created":1765000000,"model":"...","choices":[{"index":0,"delta":{"role":"assistant","content":"..."},"finish_reason":null}]}
+
+data: {"id":"...","object":"chat.completion.chunk",...,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{...},"${SLUG}":{...,"stream":"buffered: ..."}}
+
+data: [DONE]`)}
+${h2('raw', 'The raw token stream')}
+<p>Send ${c(H + 'gate: off')} with ${c('"stream": true')} on ${c('/v1/chat/completions')} or ${c('/v1/responses')}. The response has ${c(H + 'stream: raw')} and ${c(H + 'gate: off')}, and the headers go out with the first delta. Each chunk from the provider is passed on as it arrives, with ${c('model')} set to the model id. The last chunk carries the totals:</p>
+${pre(`
+data: {"id":"...","object":"chat.completion.chunk","created":1765000000,"model":"gpt-oss-20b","choices":[],
+       "usage":{"prompt_tokens":100,"completion_tokens":50,"total_tokens":150,"cost":0.000035},"${SLUG}":{...}}
+
+data: [DONE]`)}
+<p>On ${c('/v1/responses')} the same deltas arrive as Responses events; see <a href="/docs/responses#streaming">The Responses endpoint</a>.</p>
+${h2('cost', 'What the raw stream gives up')}
+<ul>
+  <li>No quality gate, so no escalation on a bad answer.</li>
+  <li>No cache read or write.</li>
+  <li>No saving claimed: the ledger row has ${c('verified = 0')}, ${c('saved_usd = 0')}, gates ${c('{"gate":"off"}')}, and a route reason that ends in "gate off: raw token stream, no gate, no escalation, no cache".</li>
+</ul>
+<p>Budgets still hold: the model's worst case is reserved before the call. If the provider sends no usage, the row is charged that worst case, so a person's cap stays a hard limit.</p>
+${h2('failures', 'Failures')}
+<p>A failure before the first byte is an ordinary JSON error (${c('429')}, ${c('504')}, ${c('400')} or ${c('502')}). After the first byte it can only be reported in the stream: a last ${c('data:')} line with ${c('{"error": {..., "code": "upstream_unavailable"}}')} and the metadata block, then ${c('[DONE]')}.</p>
+${h2('refusals', 'Refusals')}
+${table(['Request', 'Answer'], [
+  [`${c(H + 'gate: off')} on ${c('/v1/messages')}`, c('400') + ': that door always runs the gate and buffers.'],
+  [`${c(H + 'gate: off')} without ${c('"stream": true')}`, c('400')],
+  [`${c(H + 'gate: off')} with ${c('Idempotency-Key')}`, c('400') + ': a raw stream cannot be replayed.'],
+])}
+${h2('auto', 'Auto with the gate off')}
+<p>Allowed, and marked. With ${c(M + 'auto')} the router still picks the model, but nothing checks the answer and nothing can escalate. Every such response carries ${c(H + 'warning')} and a ${c('warning')} field in the last chunk's metadata, saying which model the router picked and that no gate checked it. The ledger row keeps ${c('verified = 0')} and the route reason. Pin a model, or leave the gate on, if the answer must be checked.</p>
+<p>The <a href="/chat">chat page</a> streams only with a pinned model; with Auto it stays buffered.</p>` },
+
+  { slug: 'tools', group: 'Chat API', title: 'Function tools and the tool trail',
+    desc: `Function tools on ${NAME}: the request shape, how the gate checks tool calls, sending tool results back, streamed calls, and the tool trail in the ledger.`,
+    lede: 'Function tools go to the model as you send them. The gate checks every call the model makes, and the ledger keeps a trail of tools offered, called and answered.',
+    body: `
+${h2('request', 'Offering tools')}
+${pre(`
+{
+  "model": "${M}auto",
+  "messages": [{ "role": "user", "content": "What is the weather in Lisbon?" }],
+  "tools": [{
+    "type": "function",
+    "function": {
+      "name": "get_weather",
+      "description": "Current weather for a city",
+      "parameters": { "type": "object", "properties": { "city": { "type": "string" } }, "required": ["city"] }
+    }
+  }],
+  "tool_choice": "auto"
+}`)}
+<p>A request with tools is the ${c('agent_step')} task (by default ${c('gpt-oss-120b')} first, from the task map). It is never cached and never compressed.</p>
+${h2('gate', 'How tool calls are checked')}
+<p>An answer with ${c('tool_calls')} passes only if every call names a tool that was declared, its ${c('arguments')} parse as JSON, and every ${c('required')} parameter is present. Otherwise the gate fails with a reason such as ${c('tool "get_weather" missing param "city"')} and the request climbs to the next tier. The name the model sent is never copied into the reason.</p>
+${h2('roundtrip', 'Sending results back')}
+<p>Run the tool, then send the assistant turn with its ${c('tool_calls')} and one ${c('tool')} message per call:</p>
+${pre(`
+"messages": [
+  { "role": "user", "content": "What is the weather in Lisbon?" },
+  { "role": "assistant", "content": null, "tool_calls": [
+    { "id": "call_1", "type": "function", "function": { "name": "get_weather", "arguments": "{\\"city\\":\\"Lisbon\\"}" } } ] },
+  { "role": "tool", "tool_call_id": "call_1", "content": "{\\"temp_c\\":18}" }
+]`)}
+${h2('streaming', 'Streamed tool calls')}
+<p>Buffered, the tool calls arrive whole in the first chunk's delta, each with its ${c('index')}. On the raw stream the provider's ${c('tool_calls')} deltas pass through as they arrive, and the calls are still recorded in the tool trail. On ${c('/v1/responses')} they arrive as ${c('response.function_call_arguments.delta')} events.</p>
+${h2('trail', 'The tool trail in the ledger')}
+<p>Each ledger row of a request that offered tools, or that sent tool results, has a ${c('tool_trail')} column:</p>
+${pre(`
+{
+  "offered": ["get_weather"],
+  "called":  [{ "id": "call_1", "name": "get_weather" }],
+  "results": [{ "id": "call_1", "name": "get_weather" }]
+}`)}
+<ul>
+  <li>${c('offered')}: the names of the tools in the request.</li>
+  <li>${c('called')}: the calls the model asked for in this answer.</li>
+  <li>${c('results')}: the tool results sent in this request, only the trailing ${c('tool')} messages (earlier ones were recorded on the turn they arrived), each named from the assistant call it answers.</li>
+</ul>
+<p>Requests with neither tools nor tool results have no trail. The trail holds names and ids only, never arguments or results; the ledger keeps no prompt or answer text. The column ${c('endpoint')} says which door the request came through (${c('openai')}, ${c('responses')}, ${c('anthropic')} or ${c('mcp')}). To read the last few:</p>
+${pre(`
+sqlite3 kifayat.db "select ts, endpoint, served_model, tool_trail from requests where tool_trail is not null order by id desc limit 5"`)}
+${h2('limits', 'Limits')}
+<p>Only function tools. The Responses endpoint refuses hosted tools (web search, file search, code interpreter, computer use) with a ${c('400')} that names the problem.</p>` },
+
+  { slug: 'responses', group: 'Chat API', title: 'The Responses endpoint',
+    desc: `POST /v1/responses on ${NAME}: the fields it maps onto chat completions, what it refuses, the response object, buffered and raw streams, and Codex setup.`,
+    lede: 'The OpenAI Responses API, translated onto the same pipeline: routing, gate, cache, budgets and ledger. It is stateless, so it stores nothing between requests.',
+    body: `
+${h2('request', 'Request')}
+<p>${c('POST /v1/responses')}, or ${c('POST /responses')} for clients whose base URL has no ${c('/v1')}. Errors use the OpenAI shape.</p>
+${pre(`
+curl ${BASE}/v1/responses \\
+  -H "Authorization: Bearer ${K}..." \\
+  -H "content-type: application/json" \\
+  -d '{"model":"${M}auto","instructions":"Be brief.","input":"Summarise: ..."}'`)}
+${table(['Responses field', 'Becomes'], [
+  [c('instructions'), 'A system message.'],
+  [c('input'), `A string (one user message) or a list of items: ${c('message')} (role ${c('developer')} becomes system; content as a string or parts ${c('input_text')}, ${c('output_text')}, ${c('input_image')} with ${c('image_url')} and ${c('detail')}), ${c('function_call')}, ${c('function_call_output')}. ${c('reasoning')} items are accepted and dropped.`],
+  [c('tools'), `Function tools only: ${c('name')}, ${c('description')}, ${c('parameters')}, ${c('strict')}.`],
+  [c('tool_choice'), `A string, or ${c('{"type": "function", "name": ...}')}.`],
+  [`${c('parallel_tool_calls')}, ${c('temperature')}, ${c('top_p')}`, 'Passed on as they are.'],
+  [c('max_output_tokens'), c('max_tokens')],
+  [c('text.format'), `${c('json_schema')} or ${c('json_object')} becomes ${c('response_format')}, so the JSON gate applies.`],
+  [c('reasoning.effort'), c('reasoning_effort')],
+  [c('metadata'), 'Echoed back.'],
+])}
+${h2('refused', 'What it refuses')}
+<p>Each with a ${c('400')} that names the field: ${c('previous_response_id')} (nothing is stored: send the whole conversation in ${c('input')}); hosted tools; ${c('tool_choice')} of type ${c('allowed_tools')} or any hosted type; any other input item or content type; ${c('input_image')} without ${c('image_url')} (a ${c('file_id')} needs stored files). ${c('store')} always comes back ${c('false')}, and when you did not send ${c('"store": false')} the response says why in ${c('kif_notice')} (also sent as ${c(SLUG + '_notice')}).</p>
+${h2('response', 'Response')}
+${pre(`
+{
+  "id": "resp_...", "object": "response", "created_at": 1765000000, "status": "completed",
+  "model": "${M}auto",
+  "output": [
+    { "type": "message", "id": "msg_...", "status": "completed", "role": "assistant",
+      "content": [{ "type": "output_text", "text": "...", "annotations": [] }] },
+    { "type": "function_call", "id": "fc_...", "call_id": "call_1", "name": "get_weather",
+      "arguments": "{\\"city\\":\\"Lisbon\\"}", "status": "completed" }
+  ],
+  "usage": { "input_tokens": 100, "input_tokens_details": { "cached_tokens": 0 },
+             "output_tokens": 50, "output_tokens_details": { "reasoning_tokens": 0 },
+             "total_tokens": 150, "cost": 0.000035 },
+  "store": false,
+  "${SLUG}": { ... }
+}`)}
+<p>A cut-off answer has ${c('"status": "incomplete"')} and ${c('incomplete_details.reason')} (${c('max_output_tokens')} or ${c('content_filter')}). On a gateway cache hit all input tokens count as cached. The other request fields (${c('instructions')}, ${c('tools')}, ${c('tool_choice')}, ${c('temperature')} and so on) are echoed as sent.</p>
+${h2('streaming', 'Streaming')}
+<p>With ${c('"stream": true')} the events are ${c('response.created')}, ${c('response.in_progress')}, then per output item ${c('response.output_item.added')}, ${c('response.content_part.added')}, ${c('response.output_text.delta')} (or ${c('response.function_call_arguments.delta')}), the matching ${c('.done')} events, ${c('response.output_item.done')}, and last ${c('response.completed')} (or ${c('response.incomplete')}) with the full response, ${c('usage.cost')} and the metadata block. Each event has a ${c('sequence_number')}.</p>
+<ul>
+  <li>Gate on (default): buffered. Each item arrives as one delta; ${c('kif_stream')} on the first events says so, and the header is ${c(H + 'stream: buffered')}.</li>
+  <li>${c(H + 'gate: off')}: raw. The deltas are written as the model sends them, and ${c(H + 'stream: raw')}. A failure mid-stream ends with ${c('response.failed')}. Everything on <a href="/docs/streaming">Streaming and the raw stream</a> applies.</li>
+</ul>
+${h2('codex', 'Use from Codex')}
+<p>Codex reads custom providers from ${c('~/.codex/config.toml')}:</p>
+${pre(`
+model = "${M}auto"
+model_provider = "${SLUG}"
+
+[model_providers.${SLUG}]
+name = "${NAME} gateway"
+base_url = "${BASE}/v1"
+env_key = "KIF_API_KEY"
+wire_api = "responses"`)}
+<p>The gateway side is tested offline with a request built to Codex's public request shape; Codex itself has not been run against it.</p>` },
+
+  { slug: 'files', group: 'Chat page', title: 'Attached files',
+    desc: `Attach text files to a ${NAME} chat: the upload route, formats and limits, versions, using files in a request, what the answer reports, and team scoping.`,
+    lede: 'A file attached to a chat becomes a document source of its own. Requests that name it get its text, and the answer says which version it used.',
+    body: `
+${h2('upload', 'Upload')}
+${pre(`
+POST /api/chat/files
+Authorization: Bearer ${K}...
+content-type: application/json
+
+{ "chat": "chat-1a2b3c", "name": "refund-policy.md", "data": "<the file, base64>" }`)}
+${pre(`
+{ "source": "upload/<12 hex>/chat-1a2b3c/refund-policy.md", "name": "refund-policy.md",
+  "bytes": 2048, "chars": 2031, "document": 41, "version": "...", "replaced": false, "unchanged": false }`)}
+<p>${c('source')} is the name to send in ${c(H + 'sources')}. The ${c('<12 hex>')} part is a hash of your team.</p>
+${h2('limits', 'Formats and limits')}
+<ul>
+  <li>Text files only: ${c('.txt .md .markdown .csv .tsv .json .html .htm .xml .yaml .yml .log')}. Anything else is ${c('400 unsupported_file')}; PDF, Word, spreadsheet and image files need a parser the gateway does not have yet.</li>
+  <li>Up to 256 KB (262,144 bytes); larger is ${c('413 payload_too_large')}.</li>
+  <li>The bytes must be UTF-8 text with no NUL bytes and some text in them. HTML loses its tags, scripts and styles.</li>
+  <li>${c('chat')} and ${c('name')}: 1 to 100 letters, digits, spaces or ${c('. _ - ( )')}.</li>
+</ul>
+${h2('versions', 'Versions')}
+<p>Each file goes through the same ingestion as every other source. Uploading the same name in the same chat again makes a new version (${c('replaced: true')}); the old version loses its text and can never be retrieved again. The same bytes again change nothing (${c('unchanged: true')}). Other files in the chat stay.</p>
+${h2('use', 'Using files in a request')}
+<p>Name the sources in ${c(H + 'sources')}, comma separated:</p>
+${pre(`
+${H}sources: upload/<12 hex>/chat-1a2b3c/refund-policy.md,upload/<12 hex>/chat-1a2b3c/prices.csv`)}
+<p>Attached files are always sent in full (current version): you picked them, so a low match score never drops one. Any other source you name is searched by meaning, and ${c('*')} searches every ingested source except uploads. An upload source works only for the team that made it; another team naming it gets nothing.</p>
+${h2('report', 'What the answer reports')}
+<p>${c(H + 'sources-used')} is a JSON list of ${c('{doc, source, id, title, version}')}, and ${c('sources')} in the metadata block has the same entries plus a match ${c('score')} (${c('null')} for an attached file). The ledger row keeps them too.</p>
+${h2('withdrawn', 'Answers based on a replaced version')}
+<p>Send each earlier reply back with its document ids as ${c(SLUG + '_sources')} (or ${c('kif_sources')}) on that assistant message. If one of those documents has since been replaced, the reply's text is swapped for a short note before anything goes upstream, and ${c('withdrawn')} in the metadata block (and ${c(H + 'withdrawn')}) lists the turn and the replaced versions. The field itself is never sent to the model. The chat page does this for you.</p>
+<p>On the <a href="/chat">chat page</a>, files are attached with the Attach button and stay with the saved chat.</p>` },
+
+  { slug: 'chats', group: 'Chat page', title: 'Saved chat history',
+    desc: `Saved chats on ${NAME}: list, open and save routes under /api/chats, the id format, what is stored, how a chat cost comes from the ledger, and team scoping.`,
+    lede: 'Chats are saved per team in the ledger file. A chat\'s cost is not stored with it: it is read from the ledger rows tagged with the chat\'s id.',
+    body: `
+${h2('routes', 'Routes')}
+<p>All three need a gateway key, and see only the key's own team.</p>
+${table(['Route', 'Returns'], [
+  [c('GET /api/chats'), `${c('{"data": [{id, title, created, updated, requests, cost_usd}]}')}, newest first, up to 200.`],
+  [c('GET /api/chats/{id}'), c('{id, title, created, updated, messages, files, requests, cost_usd}')],
+  [c('PUT /api/chats/{id}'), `Creates the chat on its first save, then updates it. Returns ${c('{id, title, created, updated, requests, cost_usd}')}.`],
+])}
+${h2('save', 'Saving')}
+${pre(`
+PUT /api/chats/chat-1a2b3c
+Authorization: Bearer ${K}...
+content-type: application/json
+
+{ "messages": [{ "role": "user", "content": "..." }, { "role": "assistant", "content": "..." }],
+  "files": ["upload/<12 hex>/chat-1a2b3c/refund-policy.md"],
+  "title": "Refund policy questions" }`)}
+<ul>
+  <li>The id is ${c('chat-')} followed by up to 40 letters, digits, ${c('_')} or ${c('-')}. The client makes it when a chat starts, so a new chat is always a new row.</li>
+  <li>${c('messages')} must be an array (up to 2,000,000 bytes as JSON; more is a ${c('413')}); ${c('files')} an array of source names.</li>
+  <li>${c('title')} is optional. Without it the chat keeps its title, or takes the first user message (cut at 60 characters), or "New chat".</li>
+  <li>Times are milliseconds since 1970.</li>
+</ul>
+${h2('cost', 'Cost of a chat')}
+<p>Tag each request of the chat with ${c(H + 'tags: feature=<chat id>')}. ${c('requests')} and ${c('cost_usd')} are then read from the ledger rows with that tag, the same figure the chat page shows while you chat.</p>
+${h2('scope', 'Teams')}
+<p>A chat belongs to the team of the key that first saved it. Another team's chat id is a ${c('404')} for reading and for saving, never an overwrite.</p>
+<p>On the <a href="/chat">chat page</a>, the History list opens a saved chat with its messages, files and total.</p>` },
+
+  { slug: 'organisations', group: 'Teams and budgets', title: 'Organisations and budgets',
+    desc: `Organisations on ${NAME}: a monthly cap over all members, per-person budgets, the admin routes, how holds keep every cap a hard limit, and the refusals.`,
+    lede: 'An organisation is a team with a monthly cap on the sum of its members\' spend. Each member can have a budget of their own. Both are checked before every billed call.',
+    body: `
+${h2('model', 'How it fits together')}
+<ul>
+  <li>An organisation is a team: the keys and people of that team are its members.</li>
+  <li>A member is a person in the team, with an optional monthly budget across all of their keys.</li>
+  <li>The organisation cap counts the spend of its members only, that is of keys bound to a person. A team key with no person is not limited by the organisation cap and does not count toward it.</li>
+  <li>Spend is the ledger's own priced rows for the calendar month, in UTC.</li>
+</ul>
+${h2('routes', 'Admin routes')}
+<p>Every route needs ${c('x-admin-key')}. The <a href="/orgs">organisations page</a> does the same through a form.</p>
+${table(['Route', 'Body', 'Returns'], [
+  [c('POST /api/orgs'), c('{"name", "monthly_cap_usd"}'), 'Creates the organisation, or sets the cap of an existing one. Then the organisation, as below.'],
+  [c('GET /api/orgs'), '', c('{"data": [{name, monthly_cap_usd, spent_usd, members}]}') + ', where members is a count.'],
+  [c('GET /api/orgs/{name}'), '', c('{name, monthly_cap_usd, spent_usd, members: [{person, monthly_cap_usd, requests, spent_usd}]}')],
+  [c('POST /api/orgs/{name}/members'), c('{"person", "monthly_cap_usd"}'), `Adds the member or changes their budget. ${c('{organisation, person, monthly_cap_usd, requests, spent_usd, key}')}`],
+])}
+<p>Names are 1 to 100 letters, digits, spaces or ${c('. _ -')}. ${c('monthly_cap_usd')} is a number of dollars, 0 or more, or ${c('null')} for no cap. A member who has no key yet gets one in ${c('key')}, shown this once (only its hash is stored); otherwise ${c('key')} is ${c('null')}. An unknown organisation is a ${c('404')}.</p>
+${pre(`
+curl -X POST ${BASE}/api/orgs -H "x-admin-key: $KIF_ADMIN_KEY" \\
+  -H "content-type: application/json" -d '{"name":"acme","monthly_cap_usd":200}'
+curl -X POST ${BASE}/api/orgs/acme/members -H "x-admin-key: $KIF_ADMIN_KEY" \\
+  -H "content-type: application/json" -d '{"person":"alice","monthly_cap_usd":25}'`)}
+<p>From the command line, ${c('node scripts/keys.js budget <team> <person> <usd | none>')} sets a person's budget, and ${c('node scripts/keys.js create <team> --person <name>')} gives them another key.</p>
+${h2('holds', 'How the caps hold')}
+<p>Before each billed call (the answer, each escalation, the router's classifier and the sampled judge), the gateway reserves that call's worst case at that model's price: the bytes sent plus the most tokens it may write. The reservation checks the person's budget and the organisation cap together, under one write lock, counting the ledger and every reservation still running, so parallel requests cannot overspend. Reservations are released once the ledger row is written. A request with a budget and no ${c('max_tokens')} gets ${c('max_tokens: 4096')}, so the worst case is known.</p>
+${h2('refusals', 'Refusals')}
+<p>All are ${c('429 quota_exceeded')} with ${c('retry-after')} set to the seconds left until the first of next month, UTC:</p>
+<ul>
+  <li>${c('monthly budget of $25 reached for alice')} (the person's budget is spent);</li>
+  <li>${c('monthly budget of $200 reached for the organisation acme')} (the members together have spent the cap);</li>
+  <li>${c('monthly budget of $25 for alice: the call to qwen3-32b could cost up to $..., and $... is left after requests still running')} (this call's worst case does not fit). If an escalation does not fit, it is not made, and the route reason says so.</li>
+</ul>
+<p>The budgets apply on every spending door: chat completions, Responses, Messages and the MCP ${c('ask')} tool.</p>` },
+
+  { slug: 'headers', group: 'Reference', title: 'Response headers',
+    desc: `Every header the ${NAME} gateway sets on responses: model, lane, rule, cache, cost, saving, fallback, tags, sources, warning, stream mode and request ids.`,
+    lede: `The metadata block, flattened into headers. Each one is sent under its ${H}* name and again under its x-kif-* name, with the same value.`,
+    body: `
+${h2('answer', 'On an answer')}
+${table(['Header', 'Value'], [
+  [c(H + 'model'), 'The model that answered.'],
+  [`${c(H + 'lane')}, ${c(H + 'region')}`, `The provider it came through (${c('cache')} on a cache hit), and the region the provider reported, when it did.`],
+  [c(H + 'routing-mode'), `${c('auto')} or ${c('pinned')}.`],
+  [c(H + 'rule'), 'Why this model: the routing rule, then any fallback or escalation.'],
+  [c(H + 'reasoning-effort'), 'low, medium or high, when the request set reasoning_effort.'],
+  [`${c(H + 'cache')}, ${c(H + 'cache-kind')}`, `${c('hit')} or ${c('miss')}, and the kind of match on a hit.`],
+  [c(H + 'cost-usd'), 'What this request cost at list price, every attempt included, to 8 decimals. Also on errors that cost something.'],
+  [c(H + 'saved-usd'), 'The saving against the baseline, to 8 decimals. 0 when the answer was not verified.'],
+  [c(H + 'baseline-model'), 'The model the saving is measured against.'],
+  [c(H + 'fallback'), `${c('none')}, or ${c('<from model>:<reason>')} when the first choice failed.`],
+  [c(H + 'cost-by-tag'), `JSON: spend and savings so far for this request's ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} tags.`],
+  [c(H + 'sources-used'), `JSON list of ${c('{doc, source, id, title, version}')} when documents were sent.`],
+  [c(H + 'withdrawn'), 'JSON list of earlier replies withdrawn because their documents were replaced.'],
+  [c(H + 'warning'), 'Auto routing with the gate off: no gate checked this answer.'],
+])}
+${h2('stream', 'On a stream')}
+${table(['Header', 'Value'], [
+  [c(H + 'stream'), `${c('buffered')} (gate on) or ${c('raw')} (gate off).`],
+  [c(H + 'gate'), `${c('off')} on a raw stream.`],
+])}
+${h2('every', 'On every response')}
+${table(['Header', 'Value'], [
+  [`${c('x-correlation-id')}, ${c('x-request-id')}, ${c('request-id')}`, 'One id for the request: yours if you sent a valid x-correlation-id.'],
+  [c('retry-after'), 'Seconds to wait, on a 429 from a rate limit, a cap or a budget, or passed on from the provider.'],
+  [c('idempotent-replayed'), `${c('true')} when the answer is a replay under an Idempotency-Key.`],
+])}
+${h2('format', 'Format')}
+<p>Header values are ASCII: any other character becomes ${c('?')}, and a value is cut at 4,000 characters. The body's metadata block has the full values.</p>` },
+];
+
+const BY = new Map(PAGES.map(p => [p.slug, p]));
+const href = slug => slug ? `/docs/${slug}` : '/docs';
+
+// Search: each page split at its <h2> headings; every word of the query must appear in a section or its page title.
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(n))
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const SECTIONS = PAGES.flatMap(p => p.body.split(/(?=<h2 id=")/).map(part => {
+  const m = /^<h2 id="([\w-]+)">([\s\S]*?)<\/h2>/.exec(part);
+  return { page: p, anchor: m?.[1] ?? null, heading: m ? text(m[2]) : p.title, body: text(m ? part.slice(m[0].length) : p.lede + ' ' + part) };
+}));
+const count = (hay, w) => { let n = 0; for (let i = hay.indexOf(w); i >= 0; i = hay.indexOf(w, i + w.length)) n++; return n; };
+
+export function searchDocs(q) {
+  const words = [...new Set(String(q ?? '').toLowerCase().slice(0, 200).split(/\s+/).filter(Boolean))];
+  if (!words.length) return [];
+  return SECTIONS.map(s => {
+    const title = s.page.title.toLowerCase(), head = s.heading.toLowerCase(), body = s.body.toLowerCase();
+    if (!words.every(w => title.includes(w) || head.includes(w) || body.includes(w))) return null;
+    const score = words.reduce((n, w) => n + count(body, w) + 5 * count(head, w) + 10 * count(title, w), 0);
+    const found = words.map(w => body.indexOf(w)).filter(i => i >= 0), at = found.length ? Math.min(...found) : 0;
+    const from = Math.max(0, at - 60);
+    const snippet = (from ? '…' : '') + s.body.slice(from, from + 200) + (from + 200 < s.body.length ? '…' : '');
+    return { title: s.page.title, section: s.heading, url: href(s.page.slug) + (s.anchor ? '#' + s.anchor : ''), snippet, score };
+  }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 20);
+}
+const mark = (s, words) => s.split(new RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi'))
+  .map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join('');
+
+function nav(current) {
+  return GROUPS.map(g => `<p class="docs-group">${g}</p><ul>${PAGES.filter(p => p.group === g).map(p =>
+    `<li><a href="${href(p.slug)}"${p.slug === current ? ' aria-current="page"' : ''}>${p.title}</a></li>`).join('')}</ul>`).join('');
+}
+
+// One docs page (or the search results, or a page that is not there), inside the site's header and footer.
+export function renderDocs(slug, q = '') {
+  let p = BY.get(slug), status = 200, body, pager = '';
+  if (slug === 'search') {
+    const words = String(q).toLowerCase().slice(0, 200).split(/\s+/).filter(Boolean), hits = searchDocs(q);
+    p = { title: 'Search', h1: `Search the ${NAME} docs`, desc: `Search results across the ${NAME} documentation.`,
+      lede: !words.length ? 'Type a word or two, such as a header name, a route or an error code.'
+        : `${hits.length} ${hits.length === 1 ? 'section matches' : 'sections match'} “${String(q).slice(0, 200)}”.` };
+    body = hits.length ? `<ol class="docs-results">${hits.map(h => `<li><a href="${h.url}">${esc(h.title)}${h.section !== h.title ? `: ${esc(h.section)}` : ''}</a><p>${mark(h.snippet, words)}</p></li>`).join('')}</ol>`
+      : words.length ? '<p>No section has every one of those words. Try fewer words, or a route or header name.</p>' : '';
+  } else if (!p) {
+    status = 404;
+    p = { title: 'Not found', h1: `No such page in the ${NAME} docs`, desc: `This page is not part of the ${NAME} documentation.`, lede: 'Pick a page from the list, or search.' };
+    body = '';
+  } else {
+    body = p.body;
+    const i = PAGES.indexOf(p), prev = PAGES[i - 1], next = PAGES[i + 1];
+    pager = `<nav class="docs-pager" aria-label="Previous and next page">${prev ? `<a href="${href(prev.slug)}">Previous: ${prev.title}</a>` : '<span></span>'}${next ? `<a href="${href(next.slug)}">Next: ${next.title}</a>` : ''}</nav>`;
+  }
+  const html = renderPage('docs.html').replace('{{DOCS_TITLE}}', () => esc(`${p.title === 'Overview' ? 'Documentation' : p.title} | ${NAME} docs`))
+    .replace('{{DOCS_DESC}}', () => esc(p.desc)).replace('{{DOCS_Q}}', () => esc(String(q).slice(0, 200)))
+    .replace('{{DOCS_NAV}}', () => nav(slug)).replace('{{DOCS_H1}}', () => esc(p.h1 ?? p.title)).replace('{{DOCS_LEDE}}', () => esc(p.lede))
+    .replace('{{DOCS_BODY}}', () => body + pager);
+  return { status, html };
+}

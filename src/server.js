@@ -339,7 +339,7 @@ export const routes = {
   'POST /api/chat/files': async (req, res) => {
     const a = auth(req), no = admit(a);
     if (no) return fail(res, ...no);
-    const r = ingestUpload({ ...await readJson(req), team: a.team });
+    const r = await ingestUpload({ ...await readJson(req), team: a.team });
     send(res, 200, r);
   },
   // Saved chats, per team (src/chats.js): list, open one, save one (created on its first save)

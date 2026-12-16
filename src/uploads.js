@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
-import { ingest } from './ingest.js';
+import { source, sync, allOf } from './sources.js';
 
 // Files attached in the chat. Each file is its own source, upload/<team>/<chat>/<file name>, so it goes through ingest()
 // with the same version and supersede rules as every other source: the same name uploaded again in the same chat
@@ -32,27 +32,45 @@ export function extractText(name, bytes) {
 }
 
 const current = db.prepare('select id, version from documents where source=? and ext_id=? and superseded is null');
+
+// The chat upload as a source (src/sources.js). Each attached file is its own source, so its full current set is
+// that one file; the bytes arrive in the request instead of being pulled from somewhere.
+//   connect  check the base64 data and its size, decode it
+//   list     the one file; no cheap version, so ingest compares the text hash
+//   fetch    the file's text, or a 400/413 saying why not
+//   retrieve every current document of the source, whole: the user picked the file, so no match score drops it
+//   allowed  only the team that uploaded it (its source name starts with that team's prefix)
+export const uploads = source({
+  type: 'upload',
+  connect(cfg) {
+    const { file, data } = cfg;
+    if (typeof data !== 'string' || !data) throw bad(400, '"data" must be the file, base64-encoded');
+    if (data.length > Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4) throw bad(413, `"${file}" is over the ${MAX_UPLOAD_BYTES} byte (256 KB) limit`, 'payload_too_large');
+    return Object.assign(cfg, { bytes: Buffer.from(data, 'base64') }); // the config is the connection: ingestUpload reads bytes and chars back
+  },
+  list: ({ file }) => [{ ext_id: file }],
+  fetch: conn => { const text = extractText(conn.file, conn.bytes); conn.chars = text.length; return { ext_id: conn.file, title: conn.file, content: text }; },
+  version: () => null,
+  retrieve: name => allOf(name),
+  allowed: (name, who) => String(name).startsWith(uploadPrefix(who.team)),
+});
+
 // { team, chat, name, data: base64 } -> what was stored. Throws a 400/413 the caller sends as it is.
-export function ingestUpload({ team, chat, name, data }) {
-  const file = safe(name, 'the file name'), chatId = safe(chat, 'the chat id');
-  if (typeof data !== 'string' || !data) throw bad(400, '"data" must be the file, base64-encoded');
-  if (data.length > Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4) throw bad(413, `"${file}" is over the ${MAX_UPLOAD_BYTES} byte (256 KB) limit`, 'payload_too_large');
-  const bytes = Buffer.from(data, 'base64');
-  const text = extractText(file, bytes), source = uploadSource(team, chatId, file);
-  const n = ingest(source, [{ ext_id: file, title: file, content: text }]);
-  const d = current.get(source, file);
-  return { source, name: file, bytes: bytes.length, chars: text.length, document: d.id, version: d.version,
+export async function ingestUpload({ team, chat, name, data }) {
+  const file = safe(name, 'the file name'), chatId = safe(chat, 'the chat id'), src = uploadSource(team, chatId, file);
+  const cfg = { name: src, file, data }, n = await sync(uploads, cfg);
+  const d = current.get(src, file);
+  return { source: src, name: file, bytes: cfg.bytes.length, chars: cfg.chars, document: d.id, version: d.version,
     replaced: n.updated === 1, unchanged: n.unchanged === 1 };
 }
 
 // The documents a request gets from its x-kif-sources header. Files attached in the chat are always sent, current
-// version only: the user picked them, so a low match score must not drop one silently. Every other source named, and
-// "*" (every ingested source except uploads), is searched by meaning as before. An upload source is used only if it is
-// the caller's own team's; another team naming it gets nothing.
-const attachedDocs = db.prepare('select id, source, ext_id, version, title, content from documents where source=? and superseded is null and content is not null');
+// version only (the upload adapter's retrieve). Every other source named, and "*" (every ingested source except
+// uploads), is searched by meaning as before. An upload source is used only if the adapter allows it for the
+// caller's team; another team naming it gets nothing.
 export function sourcesFor(want, team, question, retrieve) {
-  const asked = String(want ?? '').split(',').map(s => s.trim()).filter(Boolean), mine = uploadPrefix(team);
-  const files = asked.filter(s => s.startsWith(mine)).flatMap(s => attachedDocs.all(s).map(d => ({ ...d, score: null })));
+  const asked = String(want ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  const files = asked.filter(s => uploads.allowed(s, { team })).flatMap(s => uploads.retrieve(s));
   const search = new Set(asked.filter(s => s !== '*' && !s.startsWith('upload/')));
   if (asked.includes('*')) for (const { source } of db.prepare("select distinct source from documents where superseded is null and source not like 'upload/%'").all()) search.add(source);
   return [...files, ...(search.size ? retrieve(question, { sources: [...search].join(',') }) : [])];

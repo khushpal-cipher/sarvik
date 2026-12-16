@@ -5,7 +5,8 @@ import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS } from './pip
 import { toOpenAI, toAnthropic, toSse } from './anthropic.js';
 import { fromResponses, toResponse, toResponseSse } from './responses.js';
 import { available, config, probeOllama, offline } from './upstream.js';
-import { stats, personSpent, reserve, release } from './ledger.js';
+import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
+import { saveOrg, listOrgs, getOrg, addMember } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
 import { resolveTags } from './tagging.js';
@@ -45,10 +46,12 @@ export function auth(req) {
   const key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1];
   if (!key) return null;
   const hash = sha(key);
-  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.person_id, p.person, p.monthly_cap_usd person_cap
-    from keys k left join people p on p.id = k.person_id where k.hash=?`).get(hash);
+  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
+    from keys k left join people p on p.id = k.person_id left join orgs o on o.team = k.team where k.hash=?`).get(hash);
   return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd,
     personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
+    // the organisation cap is on the sum of its members, so it applies to keys that belong to a person
+    orgCap: row.person_id ? row.org_cap ?? null : null,
     expired: row.expires_at != null && row.expires_at <= Date.now() };
 }
 
@@ -135,6 +138,13 @@ async function idempotent(req, a, door, body, run) {
 
 // Key checks every spending door shares: a valid unexpired key, the key's monthly cap, the rate limit.
 // Returns null, or [status, message, code, headers] for the door to send in its own error shape.
+// null, or the [status, message, code] that refuses a request without the admin key
+function notAdmin(req) {
+  const want = process.env.KIF_ADMIN_KEY, got = req.headers['x-admin-key'];
+  if (!want) return [403, 'KIF_ADMIN_KEY is not set', 'authentication_error'];
+  if (typeof got !== 'string' || !eq(got, want)) return [401, 'bad admin key', 'authentication_error'];
+  return null;
+}
 function admit(a) {
   if (!a) return [401, 'invalid API key', 'authentication_error'];
   if (a.expired) return [401, 'this gateway key has expired', 'key_expired'];
@@ -150,15 +160,18 @@ function admit(a) {
 // so the caller releases `holds` only after handleChat returns. Returns { budget, holds } or { refuse }.
 function personBudget(a, chat) {
   const holds = [];
-  if (a.personCap == null) return { holds };
-  if (personSpent(a.personId).s >= a.personCap)
-    return { refuse: [429, `monthly budget of $${a.personCap} reached for ${a.person}`, 'quota_exceeded', { 'retry-after': String(toNextMonth()) }] };
+  if (a.personCap == null && a.orgCap == null) return { holds };
+  const wait = { 'retry-after': String(toNextMonth()) };
+  if (a.personCap != null && personSpent(a.personId).s >= a.personCap)
+    return { refuse: [429, `monthly budget of $${a.personCap} reached for ${a.person}`, 'quota_exceeded', wait] };
+  if (a.orgCap != null && orgSpent(a.team) >= a.orgCap)
+    return { refuse: [429, `monthly budget of $${a.orgCap} reached for the organisation ${a.team}`, 'quota_exceeded', wait] };
   // out tokens must be bounded for a hold to be a true maximum
   if (chat.max_tokens == null && chat.max_completion_tokens == null) chat.max_tokens = BUDGET_MAX_TOKENS;
   return { holds, budget: (usd, m) => {
-    const h = reserve(a.personId, a.personCap, usd, holdTtlMs());
+    const h = reserve(a.personId, a.personCap, usd, holdTtlMs(), Date.now(), a.orgCap == null ? null : { team: a.team, cap: a.orgCap });
     if (h.id) { holds.push(h.id); return null; }
-    return `monthly budget of $${a.personCap} for ${a.person}: the call to ${m.id} could cost up to $${usd}, and $${+h.left.toFixed(8)} is left after requests still running`;
+    return `${h.scope === 'org' ? `monthly budget of $${a.orgCap} for the organisation ${a.team}` : `monthly budget of $${a.personCap} for ${a.person}`}: the call to ${m.id} could cost up to $${usd}, and $${+h.left.toFixed(8)} is left after requests still running`;
   } };
 }
 
@@ -304,6 +317,7 @@ export const routes = {
   'GET /benchmark': (req, res) => page(res, 'benchmark.html'),
   'GET /dashboard': (req, res) => page(res, 'dashboard.html'),
   'GET /chat': (req, res) => page(res, 'chat.html'),
+  'GET /orgs': (req, res) => page(res, 'orgs.html'),
   'GET /assets/*': (req, res, url) => {
     const a = asset(url.pathname);
     if (!a) return fail(res, 404, 'not found');
@@ -328,12 +342,16 @@ export const routes = {
   'GET /api/connectors/github/status': async (req, res) => send(res, 200, await githubStatus(connectorCwd(req))),
   'GET /api/connectors/jira/status': async (req, res) => send(res, 200, await jiraStatus(connectorCwd(req))),
 
-  'GET /api/stats': (req, res) => {
-    const want = process.env.KIF_ADMIN_KEY, got = req.headers['x-admin-key'];
-    if (!want) return fail(res, 403, 'KIF_ADMIN_KEY is not set', 'authentication_error');
-    if (typeof got !== 'string' || !eq(got, want)) return fail(res, 401, 'bad admin key', 'authentication_error');
-    send(res, 200, stats());
-  },
+  'GET /api/stats': (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, stats()); },
+  // Organisations (src/orgs.js), admin key only: create or re-cap one, add a member with a budget, see spend
+  'GET /api/orgs': (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, { data: listOrgs() }); },
+  'POST /api/orgs': async (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, saveOrg(await readJson(req))); },
+  'GET /api/orgs/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+    send(res, 200, getOrg(decodeURIComponent(url.pathname.slice('/api/orgs/'.length)))); },
+  'POST /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+    const m = /^\/api\/orgs\/([^/]+)\/members$/.exec(url.pathname);
+    if (!m) return fail(res, 404, 'not found', 'not_found');
+    send(res, 200, addMember(decodeURIComponent(m[1]), await readJson(req))); },
 
   'GET /v1/models': (req, res) => {
     if (!auth(req)) return fail(res, 401, 'invalid API key', 'authentication_error');
@@ -409,7 +427,8 @@ export function createApp() {
       const key = `${req.method} ${url.pathname}`;
       const handler = routes[key] || (req.method === 'GET' && url.pathname.startsWith('/v1/models/') && routes['GET /v1/models/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
-        || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`]);
+        || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
+        || (url.pathname.startsWith('/api/orgs/') && routes[`${req.method} /api/orgs/*`]);
       if (!handler) return fail(res, 404, 'not found');
       await handler(req, res, url);
     } catch (e) {

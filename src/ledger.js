@@ -33,19 +33,28 @@ export const monthStart = (now = new Date()) => Date.UTC(now.getUTCFullYear(), n
 export const personSpent = (id, since = monthStart()) =>
   db.prepare('select coalesce(sum(actual_usd),0) s, count(*) n from requests where person_id=? and ts>=?').get(id, since);
 
-// Check and hold in one statement under the write lock (BEGIN IMMEDIATE), so two requests, even from two
-// processes on one ledger, can never both take the same remaining budget. Holds older than ttl belong to a
-// request that died before settling; they stop counting and are cleared.
-export function reserve(pid, cap, amount, ttl, now = Date.now()) {
+// An organisation's spend: the sum of its members (the people of its team) this month, plus their holds.
+const orgUsed = `(select coalesce(sum(actual_usd),0) from requests where person_id in (select id from people where team=:team) and ts>=:start)
+      + (select coalesce(sum(amount_usd),0) from reservations where person_id in (select id from people where team=:team))`;
+export const orgSpent = (team, since = monthStart()) => db.prepare(`select ${orgUsed} s`).get({ team, start: since }).s;
+
+// Check and hold under the write lock (BEGIN IMMEDIATE), so two requests, even from two processes on one
+// ledger, can never both take the same remaining budget. Holds older than ttl belong to a request that died
+// before settling; they stop counting and are cleared. cap null = no person cap; org { team, cap } also
+// checks the organisation's cap on the sum of its members inside the same lock.
+export function reserve(pid, cap, amount, ttl, now = Date.now(), org = null) {
   db.exec('begin immediate');
   try {
     db.prepare('delete from reservations where created < ?').run(now - ttl);
-    const p = { pid, amt: amount, now, start: monthStart(new Date(now)), cap };
+    const start = monthStart(new Date(now));
     const used = `(select coalesce(sum(actual_usd),0) from requests where person_id=:pid and ts>=:start)
       + (select coalesce(sum(amount_usd),0) from reservations where person_id=:pid)`;
-    const r = db.prepare(`insert into reservations (person_id, amount_usd, created) select :pid, :amt, :now where ${used} + :amt <= :cap`).run(p);
-    const out = r.changes ? { id: Number(r.lastInsertRowid) }
-      : { left: Math.max(0, cap - db.prepare(`select ${used} u`).get({ pid, start: p.start }).u) };
+    const left = cap == null ? Infinity : Math.max(0, cap - db.prepare(`select ${used} u`).get({ pid, start }).u);
+    const orgLeft = org?.cap == null ? Infinity : Math.max(0, org.cap - db.prepare(`select ${orgUsed} u`).get({ team: org.team, start }).u);
+    // the reads and the insert share one write lock, so no other hold can land between them
+    const out = amount <= left && amount <= orgLeft
+      ? { id: Number(db.prepare('insert into reservations (person_id, amount_usd, created) values (?,?,?)').run(pid, amount, now).lastInsertRowid) }
+      : orgLeft < left ? { left: orgLeft, scope: 'org' } : { left, scope: 'person' };
     db.exec('commit');
     return out;
   } catch (e) { db.exec('rollback'); throw e; }

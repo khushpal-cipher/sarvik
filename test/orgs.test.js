@@ -1,0 +1,149 @@
+process.env.KIF_DB = ':memory:';
+process.env.KIF_ADMIN_KEY = 'admin-secret';
+process.env.KIF_KEYLESS = '0';
+process.env.KIF_JUDGE_RATE = '0';
+import { KEY_PREFIX } from '../src/brand.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+// Organisations: a cap on the sum of the members, a budget per member, both enforced at request time.
+// Stand-in upstream: 100 tokens in, 50 out, so each gpt-oss-20b answer is $0.000035 at list price.
+// SLOW answers after 300 ms (to hold requests in flight); FAIL_ME answers 500 on every call; BAD_JSON answers
+// prose to a JSON request, so the JSON gate fails and the ladder escalates. calls[] counts calls per model.
+const calls = [];
+const upstream = http.createServer((req, res) => {
+  let raw = ''; req.on('data', c => raw += c);
+  req.on('end', () => setTimeout(() => {
+    calls.push(JSON.parse(raw).model);
+    if (raw.includes('FAIL_ME')) { res.statusCode = 500; return res.end('{}'); }
+    res.setHeader('content-type', 'application/json');
+    const content = raw.includes('BAD_JSON') ? 'Sure! Here is the answer, not as JSON.' : 'A perfectly fine answer about the topic.';
+    res.end(JSON.stringify({ id: 'x', object: 'chat.completion', created: 1, model: 'gpt-oss-20b',
+      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 100, completion_tokens: 50 } }));
+  }, raw.includes('SLOW') ? 300 : 0));
+});
+await new Promise(r => upstream.listen(0, r));
+process.env.FAKE_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}`;
+process.env.KIF_BACKOFF_MS = '1';
+
+const { createApp } = await import('../src/server.js');
+const { db } = await import('../src/db.js');
+const { personId, reserve, release } = await import('../src/ledger.js');
+const { callMax, holdTtlMs } = await import('../src/pipeline.js');
+const { config } = await import('../src/upstream.js');
+const price = id => config().models.find(m => m.id === id).price;
+const app = createApp();
+await new Promise(r => app.listen(0, r));
+const base = `http://127.0.0.1:${app.address().port}`;
+test.after(() => { app.close(); upstream.close(); });
+
+const sha = k => crypto.createHash('sha256').update(k).digest('hex');
+const person = (team, name, cap) => {
+  const id = personId(team, name);
+  db.prepare('insert into people (id, team, person, monthly_cap_usd, created) values (?,?,?,?,?)').run(id, team, name, cap, Date.now());
+  return id;
+};
+const key = (k, team, pid = null) => db.prepare('insert into keys (hash,team,created,person_id) values (?,?,?,?)').run(sha(k), team, Date.now(), pid);
+// Same text length for every n below 10, so every request has the same worst-case cost.
+const body = (text, json) => ({ model: 'kif/gpt-oss-20b', messages: [{ role: 'user', content: text }], max_tokens: 50,
+  ...(json && { response_format: { type: 'json_object' } }) });
+const ask = (k, text, json) => fetch(base + '/v1/chat/completions', { method: 'POST',
+  headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: JSON.stringify(body(text, json)) });
+const most = (text, model = 'gpt-oss-20b', json) => callMax(price(model), body(text, json));
+const holds = () => db.prepare('select count(*) n from reservations').get().n;
+const ONE = 0.000035; // one stand-in answer at gpt-oss-20b list price
+const admin = (path, b, k = 'admin-secret') => fetch(base + path, { method: b ? 'POST' : 'GET',
+  headers: { 'x-admin-key': k, 'content-type': 'application/json' }, ...(b && { body: JSON.stringify(b) }) });
+const json = async r => ({ status: r.status, ...(await r.json()) });
+const ledger = team => db.prepare('select p.person, count(r.id) n, coalesce(sum(r.actual_usd),0) s from people p left join requests r on r.person_id=p.id where p.team=? group by p.id order by p.person').all(team);
+
+test('create an organisation, add members with budgets: admin only, each new member gets a key once', async () => {
+  assert.equal((await admin('/api/orgs', { name: 'globex', monthly_cap_usd: 1 }, 'wrong')).status, 401);
+  const o = await json(await admin('/api/orgs', { name: 'globex', monthly_cap_usd: 1 }));
+  assert.deepEqual([o.status, o.name, o.monthly_cap_usd, o.spent_usd, o.members], [200, 'globex', 1, 0, []]);
+  const m = await json(await admin('/api/orgs/globex/members', { person: 'hana', monthly_cap_usd: 0.5 }));
+  assert.equal(m.status, 200);
+  assert.ok(m.key.startsWith(KEY_PREFIX) && m.key.length > 40);
+  assert.equal(db.prepare('select count(*) n from keys where hash=?').get(sha(m.key)).n, 1, 'stored by hash');
+  const again = await json(await admin('/api/orgs/globex/members', { person: 'hana', monthly_cap_usd: 0.25 }));
+  assert.equal(again.key, null, 'changing a budget issues no second key');
+  assert.equal(again.monthly_cap_usd, 0.25);
+  assert.equal((await admin('/api/orgs/nobody/members', { person: 'x' })).status, 404);
+  assert.equal((await admin('/api/orgs', { name: 'globex', monthly_cap_usd: -1 })).status, 400);
+  assert.equal((await admin('/api/orgs', { name: '../x' })).status, 400);
+  const list = await json(await admin('/api/orgs'));
+  assert.deepEqual(list.data, [{ name: 'globex', monthly_cap_usd: 1, spent_usd: 0, members: 1 }]);
+});
+
+test("a member's own budget still holds inside an organisation", async () => {
+  await admin('/api/orgs', { name: 'initech', monthly_cap_usd: 1 });
+  const { key: k } = await json(await admin('/api/orgs/initech/members', { person: 'ira', monthly_cap_usd: most('Question 1') + ONE }));
+  assert.equal((await ask(k, 'Question 1')).status, 200);
+  assert.equal((await ask(k, 'Question 2')).status, 200);
+  const r = await ask(k, 'Question 3');
+  assert.equal(r.status, 429);
+  assert.match((await r.json()).error.message, /for ira: the call to gpt-oss-20b could cost up to/);
+});
+
+test("the organisation cap is on the sum of its members: when it is used up, every member is refused", async () => {
+  await admin('/api/orgs', { name: 'umbrella', monthly_cap_usd: most('Question 1') + ONE }); // one worst case after one real answer
+  const { key: a } = await json(await admin('/api/orgs/umbrella/members', { person: 'ada', monthly_cap_usd: 1 }));
+  const { key: b } = await json(await admin('/api/orgs/umbrella/members', { person: 'bo' })); // no budget of their own
+  assert.equal((await ask(a, 'Question 1')).status, 200);
+  assert.equal((await ask(b, 'Question 2')).status, 200);
+  const n = calls.length, r = await ask(b, 'Question 3');
+  assert.equal(r.status, 429);
+  const e = (await r.json()).error;
+  assert.equal(e.code, 'quota_exceeded');
+  assert.match(e.message, /organisation umbrella/);
+  assert.equal(calls.length, n, 'refused before any upstream call');
+  const total = ledger('umbrella').reduce((s, m) => s + m.s, 0);
+  assert.ok(total <= most('Question 1') + ONE, 'the sum stays within the organisation cap');
+  // once the spend reaches the cap, the next request is refused before any hold
+  await admin('/api/orgs', { name: 'umbrella', monthly_cap_usd: total });
+  assert.match((await (await ask(a, 'Question 4')).json()).error.message, /monthly budget of \$[\d.]+ reached for the organisation umbrella/);
+  assert.equal(holds(), 0, 'every hold settled');
+});
+
+test('members asking at the same moment: exactly as many pass as the organisation cap holds', async () => {
+  await admin('/api/orgs', { name: 'hooli', monthly_cap_usd: most('SLOW 1') * 3.5 });
+  const keys = [];
+  for (const p of ['kai', 'lu', 'mo']) keys.push((await json(await admin('/api/orgs/hooli/members', { person: p }))).key);
+  const rs = await Promise.all([1, 2, 3, 4, 5, 6].map(i => ask(keys[i % 3], 'SLOW ' + i)));
+  assert.deepEqual(rs.map(r => r.status).sort(), [200, 200, 200, 429, 429, 429]);
+  assert.equal(ledger('hooli').reduce((s, m) => s + m.n, 0), 3, 'three ledger rows');
+  assert.equal(holds(), 0);
+});
+
+test("each member's spend is read from the ledger", async () => {
+  const o = await json(await admin('/api/orgs/umbrella'));
+  const l = ledger('umbrella');
+  assert.deepEqual(o.members.map(m => [m.person, m.requests, m.spent_usd]), l.map(m => [m.person, m.n, m.s]));
+  assert.equal(o.spent_usd, +l.reduce((s, m) => s + m.s, 0).toFixed(8));
+  assert.equal(o.members.find(m => m.person === 'bo').monthly_cap_usd, null);
+});
+
+test('reserve checks the person and the organisation in one go, and says which one refused', () => {
+  const pid = person('acme-org', 'zed', 1);
+  db.prepare('insert into orgs (team, monthly_cap_usd, created) values (?,?,?)').run('acme-org', 0.5, Date.now());
+  const h = reserve(pid, 1, 0.4, 6e5, Date.now(), { team: 'acme-org', cap: 0.5 });
+  assert.ok(h.id);
+  const no = reserve(pid, 1, 0.4, 6e5, Date.now(), { team: 'acme-org', cap: 0.5 });
+  assert.equal(no.scope, 'org'); assert.ok(Math.abs(no.left - 0.1) < 1e-12);
+  assert.equal(reserve(pid, 0.3, 0.4, 6e5, Date.now(), { team: 'acme-org', cap: 5 }).scope, 'person');
+  assert.equal(reserve(pid, null, 0.4, 6e5).left, undefined, 'no caps at all: always held');
+  release(h.id);
+});
+
+test('the page loads with the name and asks for the admin key', async () => {
+  const html = await (await fetch(base + '/orgs')).text();
+  assert.match(html, /<h1>.*organisations<\/h1>/);
+  assert.match(html, /id="key" type="password"/);
+});

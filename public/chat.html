@@ -83,7 +83,8 @@
 import { request, readReply, isAuto, attach, saveChat, listChats, openChat, useSlug } from '/assets/chat-send.js';
 useSlug('{{SLUG}}');
 const $ = id => document.getElementById(id);
-const usd = n => '$' + Number(n).toFixed(6);
+// Money: 2 decimals from $1, 4 below, thousands separators; a non-zero amount under $0.0001 says so.
+const usd = n => { n = Number(n || 0); const a = Math.abs(n); if (a && a < 0.0001) return (n < 0 ? '-' : '') + '<$0.0001'; return (n < 0 ? '-$' : '$') + a.toLocaleString('en-US', { minimumFractionDigits: a >= 1 ? 2 : 4, maximumFractionDigits: a >= 1 ? 2 : 4 }); };
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files;
 
 const status = (text, err) => { $('status').textContent = text; $('status').className = err ? 'error' : ''; };

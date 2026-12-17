@@ -64,7 +64,7 @@ code, pre, .mono { font-family: var(--font-mono); }
   background-size: 48px 48px; background-position: -1px -1px; }
 
 /* buttons: square corners, 6px 16px, 14px/600; colour-only transitions */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); padding: 6px 16px; border-radius: var(--radius);
+.btn { white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); padding: 6px 16px; border-radius: var(--radius);
   font-family: var(--font-sans); font-weight: 600; font-size: var(--text-sm); line-height: 20px; text-decoration: none; border: var(--rule-hair) solid transparent; cursor: pointer;
   transition: color var(--dur-ui) var(--ease-ui), background-color var(--dur-ui) var(--ease-ui), border-color var(--dur-ui) var(--ease-ui); }
 .btn-primary { background: var(--color-accent); color: var(--color-accent-ink); border-color: var(--color-accent); }
@@ -151,7 +151,7 @@ section { padding-top: var(--section-pad); }
 .strip > div { background: var(--color-paper); padding: var(--space-md); min-width: 0; }
 .strip .k { font-size: var(--text-xs); color: var(--color-muted); }
 .strip .v { font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-top: 2px; }
-.strip > .main { grid-column: span 2; }
+.strip > .main { grid-column: span 2; grid-row: span 2; display: flex; flex-direction: column; justify-content: space-between; }
 .strip > .main .v { font-size: var(--text-figure); }
 .mock table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 .mock th, .mock td { padding: 8px 16px; border-bottom: var(--rule-hair) solid var(--color-rule); text-align: right; white-space: nowrap; }
@@ -361,6 +361,7 @@ pre.code code { font-size: inherit; }
   .panel, .card, .receipt { padding: var(--space-lg); }
   .list li { padding: var(--space-md) var(--space-lg); }
   .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .strip > .main { grid-row: auto; }
   .app input:not([type]), .app input[type="password"], .app input[type="number"] { min-width: 0; width: 100%; }
   .app form > div { flex: 1 1 100%; }
 }

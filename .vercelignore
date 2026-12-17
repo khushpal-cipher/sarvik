@@ -1,0 +1,11 @@
+# Allowlist: ship only the app. Everything else (.env, secrets/, databases, notes, captures, node_modules) stays local.
+/*
+!/src
+!/public
+!/models.json
+!/task-policy.json
+!/BENCH.md
+!/package.json
+!/package-lock.json
+!/api
+!/vercel.json

@@ -1,0 +1,7 @@
+{
+  "framework": null,
+  "buildCommand": "mkdir -p static-empty && echo ok > static-empty/_build.txt",
+  "outputDirectory": "static-empty",
+  "functions": { "api/index.js": { "includeFiles": "{public/**,models.json,task-policy.json,BENCH.md}" } },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+}

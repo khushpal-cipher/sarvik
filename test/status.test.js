@@ -41,7 +41,7 @@ test('seeded rows produce totals; --tag filters; --oneline is one line', () => {
 
   const one = cli('--db', process.env.KIF_DB, '--oneline');
   assert.equal(one.trimEnd().split('\n').length, 1);
-  assert.match(one, /3 req · saved 90%/);
+  assert.match(one, /3 req · paid \$0\.003000 · .*list price \$0\.030000 · failed or unchecked 0 of 3/);
 
   const full = cli('--db', process.env.KIF_DB);
   assert.match(full, /Model mix/);

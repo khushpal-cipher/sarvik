@@ -36,7 +36,9 @@ export function benchSection(md, mode) {
   if (i < 0 || j < i) return '<p>This mode has not been run yet.</p>';
   const out = [];
   let fold = null;
-  for (const block of md.slice(i, j).split(/\n\s*\n/).map(b => b.trim()).filter(b => b && !b.startsWith('<!--'))) {
+  // The saving column stays in BENCH.md but not on the page: these runs did not record the share of answers that failed their check.
+  const sec = md.slice(i, j).replace('Savings = (baseline cost - actual) / baseline cost. ', '').replace(/and showed [\d.]+% savings; that figure is withdrawn/, 'and showed a saving that is withdrawn');
+  for (const block of sec.split(/\n\s*\n/).map(b => b.trim()).filter(b => b && !b.startsWith('<!--'))) {
     const lines = block.split('\n').filter(l => !l.startsWith('<!--'));
     if (lines[0].startsWith('## ')) { out.push(`<p class="note">${inline(lines[0].slice(3))}</p>`); lines.shift(); if (!lines.length) continue; }
     if (lines.every(l => l.startsWith('- '))) {
@@ -44,7 +46,8 @@ export function benchSection(md, mode) {
       out.push(fold ? `<details><summary>${fold}</summary>${ul}</details>` : ul);
       fold = null;
     } else if (lines[0].startsWith('|')) {
-      const cells = l => l.split('|').slice(1, -1).map(c => c.trim());
+      const drop = lines[0].split('|').slice(1, -1).findIndex(c => c.trim() === 'Savings');
+      const cells = l => l.split('|').slice(1, -1).map(c => c.trim()).filter((c, k) => k !== drop);
       const [head, , ...body] = lines;
       const num = v => /^(\$?-?[\d.,]+%?|-)$/.test(v) ? ' class="n"' : '';
       out.push(`<div class="wrap"><table class="data"><thead><tr>${cells(head).map((h, k) => `<th scope="col"${k ? ' class="n"' : ''}>${inline(h)}</th>`).join('')}</tr></thead><tbody>` +

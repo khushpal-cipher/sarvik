@@ -8,9 +8,13 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 
 // The chat page's own request and reply code (public/assets/chat-send.js) against a streaming stand-in upstream.
-// Stand-in: stream:true -> three deltas 150 ms apart, then usage; stream:false -> one chat.completion.
+// Stand-in: stream:true -> three deltas, then usage; stream:false -> one chat.completion.
+// ORDERED in the prompt: each delta after the first waits until the client says it has read the one before (read()),
+// so "as they arrive" is proven by order and not by a clock: a buffered stream would never get its second delta.
 const seen = [];
-const GAP = 150;
+let got = 0, wake = () => {};
+const read = () => { got++; wake(); };
+const until = n => new Promise(r => { wake = () => { if (got >= n) r(); }; wake(); });
 const upstream = http.createServer((req, res) => {
   let raw = ''; req.on('data', c => raw += c);
   req.on('end', async () => {
@@ -27,9 +31,9 @@ const upstream = http.createServer((req, res) => {
       choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
     const parts = ['Hello', ' there,', ' world.'];
     for (const [i, p] of parts.entries()) {
+      if (i && raw.includes('ORDERED')) await until(i);
       res.write(chunk(i ? { content: p } : { role: 'assistant', content: p }));
       if (raw.includes('MID_FAIL') && i === 1) return setTimeout(() => res.destroy(), 50); // let the second delta flush first
-      await new Promise(r => setTimeout(r, GAP));
     }
     res.write(chunk({}, 'stop'));
     if (!raw.includes('NO_USAGE')) res.write(`data: ${JSON.stringify({ id: 'up-1', object: 'chat.completion.chunk', created: 7, model: b.model, choices: [], usage: { prompt_tokens: 12, completion_tokens: 5 } })}\n\n`);
@@ -60,16 +64,16 @@ const send = async (opts, key = 'kif_chat_stream') => {
 };
 const sum = tag => db.prepare(`select count(*) n, sum(actual_usd) usd from requests where tags like ?`).get(`%"feature":"${tag}"%`);
 
-test('pinned model, stream on: the page reads the model\'s own deltas as they arrive, with the reply cost and the chat total', async () => {
-  const { q, r } = await send({ model: PINNED, stream: true, chatId: 'chat-raw' });
+test('pinned model, stream on: the page reads the model\'s own deltas as they arrive, with the reply cost and the chat total', { timeout: 20_000 }, async () => {
+  got = 0;
+  const { q, r } = await send({ model: PINNED, stream: true, chatId: 'chat-raw', text: 'ORDERED hello' });
   assert.equal(q.raw, true);
   assert.equal(q.init.headers[HEADER_PREFIX + 'gate'], 'off');
   assert.equal(JSON.parse(q.init.body).stream, true);
-  const at = [];
-  const rep = await readReply(r, d => at.push([Date.now(), d]));
+  const pieces = [];
+  const rep = await readReply(r, d => { pieces.push(d); read(); });
   assert.equal(rep.mode, 'raw');
-  assert.deepEqual(at.map(a => a[1]), ['Hello', ' there,', ' world.']);
-  assert.ok(at[2][0] - at[0][0] >= 2 * GAP - 40, 'deltas arrived spread over time, not in one burst');
+  assert.deepEqual(pieces, ['Hello', ' there,', ' world.'], 'each piece was sent only after the page had read the one before');
   assert.equal(rep.text, 'Hello there, world.');
   const row = lastRow();
   assert.equal(rep.cost, row.actual_usd, 'the reply cost is the ledger row');

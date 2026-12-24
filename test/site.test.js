@@ -35,7 +35,7 @@ test('the homepage shows only figures measured in BENCH.md, and labels the examp
   const { html } = await get('/');
   const b = benchFacts();
   assert.ok(b, 'BENCH.md has a fast-mode section');
-  for (const k of ['requests', 'failed', 'cache', 'savings', 'actual', 'list', 'per_ticket', 'per_pr'])
+  for (const k of ['requests', 'failed', 'cache', 'actual', 'list', 'per_ticket', 'per_pr'])
     assert.ok(html.includes(`>${b.rows.overall[k]}<`), `overall ${k} = ${b.rows.overall[k]} is on the page`);
   assert.ok(html.includes(`>${b.rows.support_answer.cache}<`));
   assert.ok(html.includes(`>${b.rows.dev_review.escalation}<`));
@@ -63,7 +63,22 @@ test('assets: the stylesheet and fonts are served locally; nothing outside publi
     assert.equal((await fetch(base + p)).status, 404, p);
 });
 
-test('the hero states counts, date and the list-price basis next to the saving; no claim that every answer is cheaper', async () => {
+test('no page prints a saving percentage, and the dashboard shows the unchecked share next to the list price', async () => {
+  const b = benchFacts();
+  const measured = new Set(Object.values(b.rows).map(r => r.savings).filter(s => s !== '0.0%'));
+  for (const p of ['/', '/benchmark']) {
+    const { html } = await get(p);
+    for (const s of measured) assert.ok(!html.includes(`>${s}<`), `${p} shows the saving ${s}`);
+    assert.doesNotMatch(html, /<th[^>]*>(Savings|saving)/i, p);
+    assert.match(html, /not compared|no answer was compared/, p);
+  }
+  const { html } = await get('/dashboard');
+  assert.doesNotMatch(html, /saving_pct|Total saved/);
+  assert.match(html, /unverified_spend_pct/);
+  assert.match(html, /quality was not compared/);
+});
+
+test('the hero states counts, date and the list-price basis next to the cost; no claim that every answer is cheaper', async () => {
   const { html } = await get('/');
   const b = benchFacts().rows.overall;
   assert.doesNotMatch(html, /every AI answer cheaper/);

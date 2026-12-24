@@ -59,7 +59,7 @@ Add this to `~/.claude/settings.json` (every project) or a project's `.claude/se
 }
 ```
 
-It shows one line such as `{{SLUG}}: 10 req · saved 84.2% ($0.007052) · paid $0.002468 · cache 0% · escalation 20% · gate failures 1`, or `{{SLUG}}: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
+It shows one line such as `{{SLUG}}: 33 req · paid $0.013545 · the same answers at claude-sonnet-5-5 list price $0.086706 · failed or unchecked 12 of 33, 85.8% of spend · quality not compared · cache 6.1% · escalation 32.3%`, or `{{SLUG}}: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
 
 ## Use from Codex
 
@@ -162,7 +162,7 @@ Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_U
 
 ## Terminal status
 
-`npm run status` prints requests, savings against list price, paid, cache hit, escalation, gate failures, model mix, cost per PR/ticket/feature and the last 12 requests with the rule that picked each model. Flags: `--db`, `--since 1h`, `--tag pr=431`, `--watch 5`, `--oneline`, `--json`, `--no-color`.
+`npm run status` prints requests, what was paid, the same answers at the baseline model's list price, how much failed or was never checked, cache hit, escalation, gate failures, model mix, cost per PR/ticket/feature and the last 12 requests with the rule that picked each model. Flags: `--db`, `--since 1h`, `--tag pr=431`, `--watch 5`, `--oneline`, `--json`, `--no-color`.
 
 ## Per-task model policy
 
@@ -170,7 +170,7 @@ Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_U
 
 ## MCP server
 
-`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio with three tools: `ask` (an answer through the gateway plus its routing metadata: model, rule, cache, cost, saving), `status` (savings, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
+`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio with three tools: `ask` (an answer through the gateway plus its routing metadata: model, rule, cache, cost, saving), `status` (paid, list price, unchecked share, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
 
 ```json
 {
@@ -229,7 +229,8 @@ The `KIF_` environment variables, the `scripts/kif-*.mjs` file names and the def
 
 ## Honest limits
 
-- Savings are priced from the paid-tier list prices in `models.json`. These are approximate; verify them before billing anyone.
+- No page shows a saving percentage. The figures are what was paid, the list price of the same answers on the model you name, and how much of the spend failed its check or was never checked. The quality of the answers has not been compared with that model's.
+- Costs are priced from the paid-tier list prices in `models.json`. These are approximate; verify them before billing anyone.
 - Free-tier cash cost is $0.
 - Quality gates catch broken answers (bad JSON, bad code, empty or truncated text), not subtly wrong ones.
 - No fine-tuning yet. Compression only selects passages; it never rewrites them.

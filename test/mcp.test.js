@@ -37,8 +37,8 @@ test('initialize, tools/list, tools/call status and cost_by_tag, and a JSON-RPC 
   assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'status', 'cost_by_tag']);
   const s = status.result.content[0];
   assert.equal(s.type, 'text');
-  assert.match(s.text, /3 req · saved 90% \(\$0\.027000\) · paid \$0\.003000 · cache 33\.3% · escalation 50%/);
-  assert.match(tags.result.content[0].text, /^pr=431  2 req  cost \$0\.003000  saved \$0\.017000/);
+  assert.match(s.text, /3 req · paid \$0\.003000 · the same answers at \S+ list price \$0\.030000 · failed or unchecked 0 of 3, 0% of spend · quality not compared · cache 33\.3% · escalation 50%/);
+  assert.match(tags.result.content[0].text, /^pr=431  2 req  cost \$0\.003000  unchecked \$0\.000000  saved on checked answers \$0\.017000/);
   assert.deepEqual(unknown.error, { code: -32601, message: 'method not found: no/such/method' });
   assert.equal(unknown.id, 5);
 });

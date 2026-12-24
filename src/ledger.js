@@ -66,17 +66,19 @@ export function stats() {
   const t = db.prepare(`select count(*) n, sum(actual_usd) actual, sum(baseline_usd) baseline, ${SAVED} saved,
     sum(case when verified then baseline_usd else 0 end) vbase, sum(cache_hit) hits,
     sum(case when escalations>0 then 1 else 0 end) esc, sum(case when cache_hit=0 then 1 else 0 end) live,
-    sum(case when verified=0 then actual_usd else 0 end) unverified_cost,
+    sum(case when verified=0 then actual_usd else 0 end) unverified_cost, sum(verified=0) unverified, group_concat(distinct baseline_model) baselines,
     avg(case when cache_hit=0 then latency_ms-upstream_ms end) overhead,
     sum(case when verified and cache_hit=0 then baseline_usd-actual_usd else 0 end) by_routing,
     sum(case when cache_hit=1 then baseline_usd-actual_usd else 0 end) by_cache,
     sum(json_extract(compression,'$.net_usd')) comp_net, count(compression) comp_n,
     sum(case when json_extract(compression,'$.outcome')='loss' then 1 else 0 end) comp_loss from requests`).get();
   const pct = (a, b) => b ? +(100 * a / b).toFixed(1) : 0;
-  const group = `count(*) n, sum(actual_usd) actual, ${SAVED} saved`;
+  const group = `count(*) n, sum(actual_usd) actual, sum(case when verified=0 then actual_usd else 0 end) unchecked, ${SAVED} saved`;
   return {
     totals: { requests: t.n, actual_usd: t.actual ?? 0, baseline_usd: t.baseline ?? 0, saved_usd: t.saved ?? 0,
       avg_overhead_ms: Math.round(t.overhead ?? 0), unverified_cost_usd: t.unverified_cost ?? 0,
+      // failed or not checked: never shown apart from the figures it qualifies
+      unverified_requests: t.unverified ?? 0, unverified_spend_pct: pct(t.unverified_cost, t.actual), baseline_models: t.baselines?.split(',') ?? [],
       saving_pct: pct(t.saved, t.vbase), cache_hit_pct: pct(t.hits, t.n), escalation_pct: pct(t.esc, t.live) },
     // Three levers. Routing and cache make up saved_usd; compression is separate (its tokens never reach the routing
     // baseline, which is priced on the tokens actually sent), so the three never count the same dollar twice.

@@ -22,9 +22,9 @@
     <div class="prose">
       <ul>
         <li><strong>Costs are estimated at list prices.</strong> The fast run used Groq’s free tier, which billed nothing. Each dollar figure is the measured tokens at the published list price of the model that used them, with the source and date of each price on the <a href="/models">models page</a>.</li>
-        <li><strong>A saving percentage is shown only when every model that served has a public price.</strong> In the fast run all three did. llama-3.3-70b has no public Groq price (Groq lists it as Contact Sales) and served nothing; if it had, the percentage would stay off the homepage, because part of the cost would be a guess.</li>
+        <li><strong>No saving percentage is shown.</strong> How many of the answers failed their own quality check was not kept for these runs, and no answer was compared with the baseline model’s. The two cost columns stand side by side instead.</li>
         <li><strong>A first measurement, not a final one.</strong> The fast run used the gateway as it was on its run date, before the later hardening (single flight, keyless as the last rung, local-only mode).</li>
-        <li><strong>The first version of the fast table used older, lower prices</strong> and showed a 91.9% saving. That figure is withdrawn. The table below was repriced from the run’s own log and recorded answers, with no new requests; <code>node bench/reprice-fast.mjs</code> repeats it.</li>
+        <li><strong>The first version of the fast table used older, lower prices</strong> and showed a saving percentage that is withdrawn. The table below was repriced from the run’s own log and recorded answers, with no new requests; <code>node bench/reprice-fast.mjs</code> repeats it.</li>
       </ul>
     </div>
   </section>

@@ -11,7 +11,7 @@
 {{HEADER}}
 <main id="main" class="container app">
   <header class="titlebar">
-    <div><h1>{{NAME}} cost dashboard</h1><p>Savings against the baseline model, estimated at list prices. Needs the admin key.</p></div>
+    <div><h1>{{NAME}} cost dashboard</h1><p>What was paid, at list prices, and how much of it was checked. Needs the admin key.</p></div>
   <form id="login">
     <div>
       <label for="key">Admin key</label>
@@ -25,12 +25,13 @@
 
   <section aria-labelledby="h-totals">
     <h2 id="h-totals">Totals</h2>
+    <p class="note">The list price is for the same answers on the model you named. Their quality was not compared with that model's.</p>
     <div class="cards" id="cards"></div>
   </section>
 
   <section aria-labelledby="h-levers">
     <h2 id="h-levers">Savings by lever</h2>
-    <p class="note">Routing and cache make up Total saved. Compression is counted on its own and never added in, so no dollar is counted twice.
+    <p class="note">Counted on answers that passed their check, at list prices; spend that failed or was not checked is in Totals and saves nothing here. Compression is counted on its own and never added in, so no dollar is counted twice.
       Its token counts before compression are estimates (characters divided by 4); after is the provider's own count.</p>
     <div class="cards" id="levers"></div>
     <div class="wrap"><table id="compressed"></table></div>
@@ -83,8 +84,9 @@ function table(el, head, rows, caption) {
 function render(s) {
   const t = s.totals;
   $('cards').replaceChildren(...[
-    ['Total saved', usd(t.saved_usd), true], ['Saving', t.saving_pct + '%'], ['Cache hit', t.cache_hit_pct + '%'],
-    ['Escalation', t.escalation_pct + '%'], ['Latency added', t.avg_overhead_ms + ' ms'], ['Requests', int(t.requests)], ['Actual cost', usd(t.actual_usd)],
+    ['Paid', usd(t.actual_usd), true], [`Same answers at ${t.baseline_models.join(', ') || 'baseline'} list price`, usd(t.baseline_usd)],
+    ['Spend that failed or was not checked', t.unverified_spend_pct + '%'], ['Requests that failed or were not checked', `${int(t.unverified_requests)} of ${int(t.requests)}`], ['Cache hit', t.cache_hit_pct + '%'],
+    ['Escalation', t.escalation_pct + '%'], ['Latency added', t.avg_overhead_ms + ' ms'],
   ].map(([l, v, main]) => {
     const d = document.createElement('div'); d.className = 'card' + (main ? ' main' : '');
     const a = document.createElement('div'); a.className = 'label'; a.textContent = l;
@@ -107,17 +109,17 @@ function render(s) {
     s.compressed.map(r => { const c = JSON.parse(r.compression); return [new Date(r.ts).toLocaleString(), r.served_model ?? 'failed',
       Number(c.before_tokens_est), Number(c.after_tokens), usd(c.saved_usd_est), c.gate + (c.escalations ? `, ${c.escalations} escalation${c.escalations > 1 ? 's' : ''}` : ''),
       signed(c.net_usd), c.outcome]; }), 'Compressed requests');
-  const grp = x => [Number(x.n), usd(x.actual), usd(x.saved)];
+  const grp = x => [Number(x.n), usd(x.actual), usd(x.unchecked), usd(x.saved)];
   table($('people'), ['Team', 'Person', 'Monthly budget', 'Spent this month', 'Left', 'Requests'], s.people.map(p => [p.team, p.person,
     p.monthly_cap_usd == null ? 'no limit' : usd(p.monthly_cap_usd), usd(p.spent_usd),
     p.monthly_cap_usd == null ? '' : p.spent_usd >= p.monthly_cap_usd ? 'budget reached' : usd(p.monthly_cap_usd - p.spent_usd), Number(p.requests)]), 'People and their monthly budgets');
-  table($('tags'), ['Tag', 'Requests', 'Actual cost', 'Saved'], s.by_tag.map(x => [x.tag, Number(x.requests), usd(x.cost_usd), usd(x.saved_usd)]), 'Cost by tag');
-  table($('models'), ['Model', 'Requests', 'Actual cost', 'Saved'], s.by_model.map(x => [x.model ?? '(failed)', ...grp(x)]), 'Cost by model');
+  table($('tags'), ['Tag', 'Requests', 'Actual cost', 'Failed or not checked', 'Saved, checked only'], s.by_tag.map(x => [x.tag, Number(x.requests), usd(x.cost_usd), usd(x.unchecked_usd), usd(x.saved_usd)]), 'Cost by tag');
+  table($('models'), ['Model', 'Requests', 'Actual cost', 'Failed or not checked', 'Saved, checked only'], s.by_model.map(x => [x.model ?? '(failed)', ...grp(x)]), 'Cost by model');
   const src = r => JSON.parse(r.sources || '[]').map(x => `${x.title} (${x.source}, v ${x.version})`).join('; ');
   const API = { openai: 'chat completions', anthropic: 'messages', responses: 'responses', mcp: 'MCP' };
   const tools = r => { const t = r.tool_trail && JSON.parse(r.tool_trail); if (!t) return '';
     return [...t.called.map(c => `asked ${c.name} (${c.id})`), ...t.results.map(c => `result for ${c.name ?? 'a tool'} (${c.id})`)].join('; ') || `offered ${t.offered.join(', ')}`; };
-  table($('recent'), ['Time', 'Team', 'API', 'Served by', 'Tool calls', 'Sources used', 'Why this route', 'Cost', 'Saved'], s.recent.map(r => [
+  table($('recent'), ['Time', 'Team', 'API', 'Served by', 'Tool calls', 'Sources used', 'Why this route', 'Cost', 'Saved, checked only'], s.recent.map(r => [
     new Date(r.ts).toLocaleString(), r.team ?? '', API[r.endpoint] ?? '', r.cache_hit ? 'cache' : (r.served_model ?? 'failed') + (r.gate_failed ? ' (gate failed)' : ''),
     tools(r), src(r), r.route_reason ?? '', usd(r.actual_usd), usd(r.saved_usd)]), 'Recent requests');
 }

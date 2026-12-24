@@ -64,7 +64,7 @@ export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></d
     <h2 id="h-status">Status line: the ledger in Claude Code's status bar</h2>
     <div class="split">
       <div class="text prose">
-        <p>Put this in <code>~/.claude/settings.json</code>, with the path to this folder. It shows requests, saving, spend, cache hits, escalations and gate failures on one line.</p>
+        <p>Put this in <code>~/.claude/settings.json</code>, with the path to this folder. It shows requests, spend, the list price of the same answers, the unchecked share, cache hits and escalations on one line.</p>
         <p class="note">It runs one read-only query of the ledger file, about 45 ms, with no network call and no need for the gateway to be running. Claude Code runs it at session start and after each new message (at most every 300 ms), and every 15 seconds while idle.</p>
       </div>
       <div class="show term"><pre>"statusLine": {

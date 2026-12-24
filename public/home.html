@@ -34,7 +34,7 @@
         <div class="band-head" data-reveal>
           <h2 id="tour-title">The dashboard, on a measured day of work</h2>
         </div>
-        <div class="step" data-reveal><h3>Totals first</h3><p>Saving, cache hits and escalations for the period, read from the ledger. Nothing is estimated except list-price savings, and the page says so.</p></div>
+        <div class="step" data-reveal><h3>Totals first</h3><p>What you paid, what the same answers cost at the list price of the model you name, and how much of it failed or was never checked. Read from the ledger.</p></div>
         <div class="step" data-reveal><h3>Then by task</h3><p>Each request carries the task, ticket and pull request it came from, so the bill splits the way your work does.</p></div>
         <div class="step" data-reveal><h3>Every row has a reason</h3><p>Which rule picked the model, whether the cache answered and what the gate decided. Open the dashboard on your own gateway for your own numbers.</p><p><a href="/dashboard">Open the dashboard</a></p></div>
       </div>
@@ -42,11 +42,12 @@
         <!-- if:bench --><figure class="mock" aria-label="The dashboard layout, filled with the benchmark run of {{bench.date}}" style="margin:0">
           <div class="mock-bar"><b>{{NAME}} cost dashboard</b><span>benchmark run, {{bench.date}}</span></div>
           <div class="strip">
-            <div class="main"><div class="k">Saving, estimated at list prices</div><div class="v" data-count>{{bench.overall.savings}}</div></div>
+            <div class="main"><div class="k">Cost, estimated at list prices</div><div class="v" data-count>{{bench.overall.actual}}</div></div>
+            <div><div class="k">Same answers, {{bench.baseline}} list price</div><div class="v" data-count>{{bench.overall.list}}</div></div>
+            <div><div class="k">Failed requests</div><div class="v" data-count>{{bench.overall.failed}}</div></div>
             <div><div class="k">Cache hit</div><div class="v" data-count>{{bench.overall.cache}}</div></div>
-            <div><div class="k">Escalation</div><div class="v" data-count>{{bench.overall.escalation}}</div></div>
+
             <div><div class="k">Requests</div><div class="v" data-count>{{bench.overall.requests}}</div></div>
-            <div><div class="k">Actual cost</div><div class="v" data-count>{{bench.overall.actual}}</div></div>
           </div>
           <div class="scroll"><table>
             <thead><tr><th scope="col">task</th><th scope="col">requests</th><th scope="col">cache</th><th scope="col">actual</th><th scope="col">list</th></tr></thead>
@@ -135,9 +136,9 @@
             <dt>Tokens out, every attempt</dt><dd>{{bench.overall.tokens_out}}</dd>
             <dt>Each answer’s recorded tokens at {{bench.baseline}} list rates</dt><dd>{{bench.overall.list}}</dd>
             <dt>Through {{NAME}}, estimated at list prices</dt><dd>{{bench.overall.actual}}</dd>
-            <div class="total"><dt>Saving, estimated at list prices</dt><dd>{{bench.overall.savings}}</dd></div>
+            <div class="total"><dt>Quality against {{bench.baseline}}</dt><dd>not compared</dd></div>
           </dl>
-          <p class="foot">{{bench.overall.answered}} answered, {{bench.overall.failed}} failed. Tokens, cache hits and failures were measured on live calls; the free tier billed nothing, so every dollar figure is recorded tokens at published list prices. The baseline counts each answer once, cache hits included, so it uses different tokens from the two rows above: <a href="/benchmark">how it adds up</a>.</p>
+          <p class="foot">{{bench.overall.answered}} answered, {{bench.overall.failed}} failed. How many of the answers failed their own check was not kept for this run, so no saving is claimed. Tokens, cache hits and failures were measured on live calls; the free tier billed nothing, so every dollar figure is recorded tokens at published list prices. The baseline counts each answer once, cache hits included, so it uses different tokens from the two rows above: <a href="/benchmark">how it adds up</a>.</p>
         </article>
         <!-- /if:bench --><!-- if:nobench -->
         <article class="receipt" aria-labelledby="receipt-title">
@@ -150,15 +151,15 @@
         <!-- if:bench --><div class="term" role="region" aria-label="Benchmark output by task">
           <span class="prompt">$</span> KIF_BENCH_MODE=fast npm run bench
           <table>
-            <thead><tr><th scope="col">task</th><th scope="col">requests</th><th scope="col">cache</th><th scope="col">escalated</th><th scope="col">saving, est.</th></tr></thead>
+            <thead><tr><th scope="col">task</th><th scope="col">requests</th><th scope="col">cache</th><th scope="col">escalated</th><th scope="col">cost</th><th scope="col">list price</th></tr></thead>
             <tbody>
-              <tr><td>support.triage</td><td>{{bench.support_triage.requests}}</td><td>{{bench.support_triage.cache}}</td><td>{{bench.support_triage.escalation}}</td><td>{{bench.support_triage.savings}}</td></tr>
-              <tr><td>support.answer</td><td>{{bench.support_answer.requests}}</td><td class="hl">{{bench.support_answer.cache}}</td><td>{{bench.support_answer.escalation}}</td><td>{{bench.support_answer.savings}}</td></tr>
-              <tr><td>dev.review</td><td>{{bench.dev_review.requests}}</td><td>{{bench.dev_review.cache}}</td><td class="hl">{{bench.dev_review.escalation}}</td><td>{{bench.dev_review.savings}}</td></tr>
-              <tr><td>dev.explain</td><td>{{bench.dev_explain.requests}}</td><td>{{bench.dev_explain.cache}}</td><td>{{bench.dev_explain.escalation}}</td><td>{{bench.dev_explain.savings}}</td></tr>
-              <tr><td>docs.summarise</td><td>{{bench.docs_summarise.requests}}</td><td>{{bench.docs_summarise.cache}}</td><td>{{bench.docs_summarise.escalation}}</td><td>{{bench.docs_summarise.savings}}</td></tr>
-              <tr><td>docs.rewrite</td><td>{{bench.docs_rewrite.requests}}</td><td>{{bench.docs_rewrite.cache}}</td><td>{{bench.docs_rewrite.escalation}}</td><td>{{bench.docs_rewrite.savings}}</td></tr>
-              <tr><td>overall</td><td>{{bench.overall.requests}}</td><td>{{bench.overall.cache}}</td><td>{{bench.overall.escalation}}</td><td class="hl">{{bench.overall.savings}}</td></tr>
+              <tr><td>support.triage</td><td>{{bench.support_triage.requests}}</td><td>{{bench.support_triage.cache}}</td><td>{{bench.support_triage.escalation}}</td><td>{{bench.support_triage.actual}}</td><td>{{bench.support_triage.list}}</td></tr>
+              <tr><td>support.answer</td><td>{{bench.support_answer.requests}}</td><td class="hl">{{bench.support_answer.cache}}</td><td>{{bench.support_answer.escalation}}</td><td>{{bench.support_answer.actual}}</td><td>{{bench.support_answer.list}}</td></tr>
+              <tr><td>dev.review</td><td>{{bench.dev_review.requests}}</td><td>{{bench.dev_review.cache}}</td><td class="hl">{{bench.dev_review.escalation}}</td><td>{{bench.dev_review.actual}}</td><td>{{bench.dev_review.list}}</td></tr>
+              <tr><td>dev.explain</td><td>{{bench.dev_explain.requests}}</td><td>{{bench.dev_explain.cache}}</td><td>{{bench.dev_explain.escalation}}</td><td>{{bench.dev_explain.actual}}</td><td>{{bench.dev_explain.list}}</td></tr>
+              <tr><td>docs.summarise</td><td>{{bench.docs_summarise.requests}}</td><td>{{bench.docs_summarise.cache}}</td><td>{{bench.docs_summarise.escalation}}</td><td>{{bench.docs_summarise.actual}}</td><td>{{bench.docs_summarise.list}}</td></tr>
+              <tr><td>docs.rewrite</td><td>{{bench.docs_rewrite.requests}}</td><td>{{bench.docs_rewrite.cache}}</td><td>{{bench.docs_rewrite.escalation}}</td><td>{{bench.docs_rewrite.actual}}</td><td>{{bench.docs_rewrite.list}}</td></tr>
+              <tr><td>overall</td><td>{{bench.overall.requests}}</td><td>{{bench.overall.cache}}</td><td>{{bench.overall.escalation}}</td><td>{{bench.overall.actual}}</td><td>{{bench.overall.list}}</td></tr>
             </tbody>
           </table>
         </div><!-- /if:bench -->
@@ -168,14 +169,14 @@
 
   <section class="container" aria-labelledby="use-title">
     <div class="band-head" data-reveal>
-      <h2 id="use-title">Where it saves, and where it does not</h2>
-      <p>Savings by kind of work in the benchmark, estimated at list prices. Support repeats itself and code review does not.</p>
+      <h2 id="use-title">What each kind of work cost</h2>
+      <p>Estimated at list prices, against the same answers at the list price of {{bench.baseline}}. Quality was not compared. Support repeats itself and code review does not.</p>
     </div>
     <ul class="list" data-reveal>
-      <li><strong>Support answers</strong><span>Repeats come from cache, so most answers never reach a model. <!-- if:bench -->Saving in the benchmark: <b class="num">{{bench.support_answer.savings}}</b>.<!-- /if:bench --></span></li>
-      <li><strong>Explaining code</strong><span>Small models handle most questions, and the gate sends the rest up a tier. <!-- if:bench -->Saving: <b class="num">{{bench.dev_explain.savings}}</b>.<!-- /if:bench --></span></li>
-      <li><strong>Summarising documents</strong><span>Long inputs, short outputs: the cheap tier passes the check more often than not. <!-- if:bench -->Saving: <b class="num">{{bench.docs_summarise.savings}}</b>.<!-- /if:bench --></span></li>
-      <li><strong>Code review</strong><span>The hardest task here: every answered review was escalated, so the saving is the smallest. <!-- if:bench -->Saving: <b class="num">{{bench.dev_review.savings}}</b>.<!-- /if:bench --></span></li>
+      <li><strong>Support answers</strong><span>Repeats come from cache, so most answers never reach a model. <!-- if:bench --><b class="num">{{bench.support_answer.actual}}</b> against <b class="num">{{bench.support_answer.list}}</b>.<!-- /if:bench --></span></li>
+      <li><strong>Explaining code</strong><span>Small models handle most questions, and the gate sends the rest up a tier. <!-- if:bench --><b class="num">{{bench.dev_explain.actual}}</b> against <b class="num">{{bench.dev_explain.list}}</b>.<!-- /if:bench --></span></li>
+      <li><strong>Summarising documents</strong><span>Long inputs, short outputs: the cheap tier passes the check more often than not. <!-- if:bench --><b class="num">{{bench.docs_summarise.actual}}</b> against <b class="num">{{bench.docs_summarise.list}}</b>.<!-- /if:bench --></span></li>
+      <li><strong>Code review</strong><span>The hardest task here: every answered review was escalated, so it comes closest to the list price. <!-- if:bench --><b class="num">{{bench.dev_review.actual}}</b> against <b class="num">{{bench.dev_review.list}}</b>.<!-- /if:bench --></span></li>
     </ul>
   </section>
 
@@ -237,7 +238,7 @@ export ANTHROPIC_AUTH_TOKEN={{SLUG}}_...
       </details>
       <details>
         <summary>How are the savings counted?</summary>
-        <p>Each answer’s tokens at the list price of the model you would otherwise have used, minus what every attempt cost at list price. An answer that failed its gate counts as no saving.</p>
+        <p>Each answer’s tokens at the list price of the model you would otherwise have used, minus what every attempt cost at list price. An answer that failed its check, or was never checked, counts as no saving, and the dashboard shows how much of your spend that is.</p>
       </details>
       <details>
         <summary>Does it keep my prompts?</summary>

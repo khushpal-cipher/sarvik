@@ -18,7 +18,7 @@ export function costByTag(db, { since = 0, tag, team, tags } = {}) {
   }
   if (tags) { w.push("j.key || '=' || j.value in (select value from json_each(:only))"); p.only = JSON.stringify(tags); }
   return db.prepare(`select j.key || '=' || j.value tag, count(*) requests, round(sum(r.actual_usd), 8) cost_usd,
-    round(sum(${SAVED}), 8) saved_usd from requests r, json_each(r.tags) j where ${w.join(' and ')}
+    round(sum(${SAVED}), 8) saved_usd, round(sum(case when r.verified then 0 else r.actual_usd end), 8) unchecked_usd from requests r, json_each(r.tags) j where ${w.join(' and ')}
     group by tag order by cost_usd desc, tag limit 200`).all(p);
 }
 
@@ -36,10 +36,12 @@ export function report(path, { since = 0, tag } = {}) {
     const t = db.prepare(`select count(*) n, coalesce(sum(r.actual_usd),0) paid, coalesce(sum(${SAVED}),0) saved,
       coalesce(sum(case when r.verified then r.baseline_usd else 0 end),0) vbase, coalesce(sum(r.cache_hit),0) hits,
       coalesce(sum(case when r.escalations > 0 then 1 else 0 end),0) esc, coalesce(sum(1 - r.cache_hit),0) live,
-      coalesce(sum(r.gate_failed),0) gate_failures ${W}`).get(p);
+      coalesce(sum(r.gate_failed),0) gate_failures, coalesce(sum(r.baseline_usd),0) list, group_concat(distinct r.baseline_model) baselines,
+      coalesce(sum(r.verified=0),0) unchecked, coalesce(sum(case when r.verified=0 then r.actual_usd else 0 end),0) unchecked_usd ${W}`).get(p);
     const pct = (a, b) => b ? +(100 * a / b).toFixed(1) : 0;
     return {
-      requests: t.n, saved_usd: t.saved, saved_pct: pct(t.saved, t.vbase), paid_usd: t.paid,
+      requests: t.n, list_usd: t.list, baseline_models: t.baselines?.split(',') ?? [],
+      unchecked: t.unchecked, unchecked_spend_pct: pct(t.unchecked_usd, t.paid), saved_usd: t.saved, saved_pct: pct(t.saved, t.vbase), paid_usd: t.paid,
       cache_hit_pct: pct(t.hits, t.n), escalation_pct: pct(t.esc, t.live), gate_failures: t.gate_failures,
       models: db.prepare(`select r.served_model model, count(*) n, sum(r.actual_usd) cost ${W} and r.served_model is not null
         group by r.served_model order by n desc`).all(p).map(m => ({ ...m, share_pct: pct(m.n, t.n) })),
@@ -53,17 +55,21 @@ export function report(path, { since = 0, tag } = {}) {
 const usd = x => '$' + (x ?? 0).toFixed(x >= 1 ? 2 : 6);
 
 export function render(d, { color = false, oneline = false } = {}) {
-  const c = (code, s) => color ? `\x1b[${code}m${s}\x1b[0m` : s, b = s => c(1, s), g = s => c(32, s), dim = s => c(2, s);
-  const line = `${SLUG}: ${d.requests} req · saved ${d.saved_pct}% (${usd(d.saved_usd)}) · paid ${usd(d.paid_usd)}` +
-    ` · cache ${d.cache_hit_pct}% · escalation ${d.escalation_pct}% · gate failures ${d.gate_failures}`;
+  const c = (code, s) => color ? `\x1b[${code}m${s}\x1b[0m` : s, b = s => c(1, s), dim = s => c(2, s);
+  // no saving percent here: it would leave out what failed or was not checked, and nothing has compared the answers yet
+  const list = `the same answers at ${d.baseline_models.join(', ') || 'baseline'} list price ${usd(d.list_usd)}`;
+  const unchecked = `failed or unchecked ${d.unchecked} of ${d.requests}, ${d.unchecked_spend_pct}% of spend`;
+  const line = `${SLUG}: ${d.requests} req · paid ${usd(d.paid_usd)} · ${list} · ${unchecked} · quality not compared` +
+    ` · cache ${d.cache_hit_pct}% · escalation ${d.escalation_pct}%`;
   if (oneline) return line;
-  const out = [b(`${NAME} · savings against list price`),
-    `requests ${d.requests}   saved ${g(`${d.saved_pct}% · ${usd(d.saved_usd)}`)}   paid ${usd(d.paid_usd)}`,
+  const out = [b(`${NAME} · what was paid, and what was checked`),
+    `requests ${d.requests}   paid ${usd(d.paid_usd)}   ${list}`,
+    `${unchecked}   quality not compared`,
     `cache hit ${d.cache_hit_pct}%   escalation ${d.escalation_pct}%   gate failures ${d.gate_failures}`, '', b('Model mix')];
   for (const m of d.models) out.push(`  ${m.model.padEnd(16)} ${String(m.share_pct).padStart(5)}%  ${String(m.n).padStart(5)} req  ${usd(m.cost)}`);
   out.push('', b('Cost per tag'));
   if (!d.tags.length) out.push(dim('  no pr/ticket/feature/task tags yet (send x-kif-tags or x-kif-cwd)'));
-  for (const t of d.tags) out.push(`  ${t.tag.padEnd(24)} ${String(t.requests).padStart(5)} req  cost ${usd(t.cost_usd)}  saved ${usd(t.saved_usd)}`);
+  for (const t of d.tags) out.push(`  ${t.tag.padEnd(24)} ${String(t.requests).padStart(5)} req  cost ${usd(t.cost_usd)}  unchecked ${usd(t.unchecked_usd)}  saved on checked answers ${usd(t.saved_usd)}`);
   out.push('', b('Last 12 requests'));
   for (const r of d.recent) out.push(`  ${new Date(r.ts).toISOString().slice(11, 19)}  ${(r.cache_hit ? 'cache' : r.model ?? 'failed').padEnd(14)} ` +
     `${usd(r.cost).padStart(10)}  ${dim((r.reason ?? '').slice(0, 90))}`);

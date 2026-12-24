@@ -1,6 +1,7 @@
 process.env.KIF_DB = ':memory:';
 process.env.KIF_BACKOFF_MS = '1';
 import { readFileSync } from 'node:fs';
+import { say as play, OPEN } from './say.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -8,11 +9,13 @@ import crypto from 'node:crypto';
 
 // Fake OpenAI-compatible upstream: answers with a tool call when tools are declared, plain text otherwise.
 let lastBody, reply = null; // reply: the next answer's message and finish_reason, when a test sets one
+const plays = []; // scripted answers, first in line
 const upstream = http.createServer((req, res) => {
   let raw = ''; req.on('data', c => raw += c);
   req.on('end', () => {
     const b = JSON.parse(raw);
     if (b.max_tokens !== 3) lastBody = b; // ignore the classifier's one-word call
+    if (b.max_tokens !== 3 && plays.length) return plays.shift()(play(res, b));
     const message = b.max_tokens === 3 ? { role: 'assistant', content: 'EASY' }
       : b.tools ? { role: 'assistant', content: 'Checking.', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Pune"}' } }] }
       : { role: 'assistant', content: 'A perfectly fine answer about the topic.' };
@@ -250,4 +253,66 @@ test('fields the gateway does not use are listed on Messages, never refused: a r
     metadata: { user_id: 'u' }, thinking: { type: 'adaptive' }, output_config: { effort: 'high' }, context_management: { edits: [] }, top_k: 5, brand_new: 1 });
   assert.equal(r.status, 200);
   assert.match(r.headers.get('x-kif-warning'), /not used here: context_management, top_k, brand_new/);
+});
+
+// ---- live Messages (item 11), pings (item 13) and broken streams (item 14) ----
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function drain(r, onText = () => {}) {
+  const out = [], dec = new TextDecoder();
+  let buf = '';
+  for await (const part of r.body) {
+    buf += dec.decode(part, { stream: true });
+    for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
+      const [e, d] = buf.slice(0, i).split('\n'), data = JSON.parse(d.slice(6)); buf = buf.slice(i + 2);
+      assert.equal(e.slice(7), data.type);
+      out.push(data);
+      if (data.delta?.type === 'text_delta') onText();
+    }
+  }
+  return out;
+}
+const two = p => { p.delta({ tool_calls: [{ index: 0, id: 'call_a', type: 'function', function: { name: 'get_weather', arguments: '{"ci' } }] });
+  p.delta({ tool_calls: [{ index: 1, id: 'call_b', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Oslo"}' } }] });
+  p.delta({ tool_calls: [{ index: 0, function: { arguments: 'ty":"Pune"}' } }] }); };
+
+test('live Messages: text arrives while the model writes, events are in a legal order, two parallel tool calls get blocks of their own', { timeout: 20_000 }, async () => {
+  let got = 0, early;
+  plays.push(async p => { p.text(OPEN); const t = Date.now(); while (!got && Date.now() - t < 5000) await wait(5); early = got; p.text('Looking.'); two(p); p.end('tool_calls'); });
+  const r = await post({ stream: true, tools: [weather], messages: [{ role: 'user', content: 'weather?' }] }), ev = await drain(r, () => got++);
+  assert.equal(early, 1, 'the first text was read before the rest was sent');
+  assert.equal(r.headers.get('x-kif-stream'), 'live');
+  assert.deepEqual(ev.map(e => [e.type, e.index]), [['message_start', undefined], ['content_block_start', 0], ['content_block_delta', 0], ['content_block_delta', 0], ['content_block_stop', 0],
+    ['content_block_start', 1], ['content_block_delta', 1], ['content_block_stop', 1], ['content_block_start', 2], ['content_block_delta', 2], ['content_block_stop', 2],
+    ['message_delta', undefined], ['message_stop', undefined]]);
+  assert.deepEqual([ev[5], ev[8]].map(e => e.content_block.id), ['call_a', 'call_b']);
+  assert.deepEqual([ev[6], ev[9]].map(e => JSON.parse(e.delta.partial_json).city), ['Pune', 'Oslo']);
+  const end = ev.at(-2);
+  assert.deepEqual([end.delta.stop_reason, end.usage.input_tokens, end.usage.output_tokens, end.kif.gate.passed], ['tool_use', 12, 5, true]);
+});
+
+test('live Messages: a stop sequence, a cut answer and a late verdict each reach message_delta', async () => {
+  const last = async (play, body = {}) => { plays.push(play); return (await drain(await post({ stream: true, messages: [{ role: 'user', content: 'ports?' }], ...body }))).at(-2); };
+  assert.deepEqual((await last(p => { p.text(OPEN + 'EN'); p.text('D more'); p.end(); }, { stop_sequences: ['END'] })).delta, { stop_reason: 'stop_sequence', stop_sequence: 'END' });
+  const cut = await last(p => { p.text(OPEN); p.end('length'); });
+  assert.deepEqual([cut.delta.stop_reason, cut.kif.gate.passed, cut.kif.gate.late], ['max_tokens', false, true]);
+});
+
+test('the Anthropic SDK: messages.stream().finalMessage() on a live answer, through pings; a broken stream makes it throw', async t => {
+  const Anthropic = await import('@anthropic-ai/sdk').then(m => m.default, () => null);
+  if (!Anthropic) return t.skip('@anthropic-ai/sdk is not installed');
+  process.env.KIF_KEEPALIVE_MS = '40';
+  try {
+    const c = new Anthropic({ baseURL: base, apiKey: KEY, maxRetries: 0 }), ask = { model: 'claude-sonnet-5-5', max_tokens: 100, messages: [{ role: 'user', content: 'hi' }] };
+    plays.push(async p => { await wait(180); p.text(OPEN); await wait(100); two(p); p.end('tool_calls'); });
+    const m = await c.messages.stream({ ...ask, tools: [weather] }).finalMessage();
+    assert.deepEqual(m.content.map(b => b.text ?? b.input), [OPEN, { city: 'Pune' }, { city: 'Oslo' }]);
+    assert.deepEqual([m.stop_reason, m.usage.input_tokens, m.usage.output_tokens], ['tool_use', 12, 5]);
+    plays.push(async p => { await wait(180); p.text('Fine.'); p.end(); });
+    const pings = (await drain(await post({ stream: true, messages: ask.messages }))).filter(e => e.type === 'ping').length;
+    assert.ok(pings >= 3, `${pings} pings`);
+    plays.push(p => { p.text(OPEN); p.text('and'); setTimeout(p.cut, 40); });
+    await assert.rejects(c.messages.stream(ask).finalMessage(), /stopped mid-stream/);
+    plays.push(p => { p.text(OPEN); p.text('and'); setTimeout(p.cut, 40); });
+    await assert.rejects(async () => { for await (const _ of await c.messages.create({ ...ask, stream: true })); }, /stopped mid-stream/);
+  } finally { delete process.env.KIF_KEEPALIVE_MS; }
 });

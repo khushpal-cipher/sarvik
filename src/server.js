@@ -2,11 +2,12 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { db } from './db.js';
 import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS, images, imageTokens } from './pipeline.js';
-import { toOpenAI, toAnthropic, toSse, droppedTools } from './anthropic.js';
+import { toOpenAI, toAnthropic, toSse, messagesSink, droppedTools } from './anthropic.js';
 import { checkParams } from './params.js';
 import { fromResponses, toResponse, toResponseSse, responsesSink } from './responses.js';
 import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
 import { countBody, factor } from './tokens.js';
+import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
@@ -146,7 +147,7 @@ async function idempotent(req, a, door, body, run) {
     const r = await run();
     // retryable outcomes (429, 5xx) are not pinned: the client should be able to try again under the same key
     if (r.status === 429 || r.status >= 500) drop();
-    else db.prepare('update idempotency set result=? where team=? and key=?').run(JSON.stringify(r), a.team, key);
+    else db.prepare('update idempotency set result=? where team=? and key=?').run(JSON.stringify({ ...r, streamed: undefined }), a.team, key); // a replay of a live answer is sent whole
     return r;
   } catch (e) { drop(); throw e; }
 }
@@ -208,11 +209,13 @@ async function gateway(req, res, door, toChat, onErr) {
   // x-kif-gate: off asks for the model's raw token stream: no quality gate, so nothing to wait for
   let sink;
   if (req.headers['x-kif-gate'] === 'off') {
-    if (door !== 'openai' && door !== 'responses') return onErr(400, 'x-kif-gate: off (raw token streaming) is available on /v1/chat/completions and /v1/responses only; here the gate always runs and a stream arrives buffered', 'invalid_request');
+    if (door !== 'openai' && door !== 'responses') return onErr(400, 'x-kif-gate: off (raw token streaming) is available on /v1/chat/completions and /v1/responses only; here the gate always runs', 'invalid_request');
     if (!body.stream) return onErr(400, 'x-kif-gate: off turns the quality gate off for a raw token stream: send it with "stream": true', 'invalid_request');
     if (req.headers['idempotency-key']) return onErr(400, 'a raw token stream cannot be replayed: send x-kif-gate: off or Idempotency-Key, not both', 'invalid_request');
-    sink = door === 'responses' ? responsesSink(res, body, (hd, kif) => res.writeHead(200, { ...hd, ...kifHeaders(kif) })) : sseSink(res);
+    sink = steady(tokenSink(door, res, body, 'raw'));
   }
+  // a checked stream goes live after its opening (live.js); strict keeps the wait, so its verdict can still be a status
+  const live = body.stream && !sink && req.headers['x-kif-gate'] !== 'strict' ? steady(tokenSink(door, res, body, 'live')) : undefined;
   // Retrieval runs before any budget hold, so every hold's maximum covers the retrieved text too.
   const { body: fresh, withdrawn } = withdrawStale(toChat(body));
   const want = h(req, 'x-kif-sources'), docs = want ? await sourcesFor(want, { team: a.team, person: a.person }, lastUser(fresh) ?? '', retrieve) : [];
@@ -222,7 +225,7 @@ async function gateway(req, res, door, toChat, onErr) {
   try {
     // the documents' version ids are part of the idempotency fingerprint: a replay after an update is refused, not served stale
     const r = await idempotent(req, a, door, docs.length ? { body: sentBody, docs: docs.map(d => d.id) } : sentBody,
-      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink }));
+      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live }));
     return { r, body };
   } finally { for (const id of holds) release(id); }
 }
@@ -254,19 +257,23 @@ async function mcpHttp(req, res) {
   send(res, 200, r);
 }
 
-// Raw token stream (gate off): headers go out with the first delta, each upstream chunk as it arrives, then a last
-// chunk with usage, cost and kif. A failure after the first byte can only be reported in the stream itself.
-const sseSink = res => ({
-  open: kif => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'raw', 'x-kif-gate': 'off', ...kifHeaders(kif) }),
+// A token stream, raw (gate off) or live (gate on, see live.js): headers go out with the first delta, each chunk as it
+// comes, then a last chunk with usage, cost and kif. A failure after the first byte can only be reported in the stream.
+function tokenSink(door, res, body, mode) {
+  const head = kif => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': mode, ...(mode === 'raw' && { 'x-kif-gate': 'off' }), ...kifHeaders(kif) });
+  return door === 'responses' ? responsesSink(res, body, head, mode) : door === 'anthropic' ? messagesSink(res, body.model, head, code => ATYPE[code] ?? 'invalid_request_error') : sseSink(res, head);
+}
+const sseSink = (res, head) => ({
+  open: head,
+  ping: () => res.write(': keep-alive\n\n'),
   write: c => res.write(`data: ${JSON.stringify(c, withAliases)}\n\n`),
   close: tail => res.end(`data: ${JSON.stringify(tail, withAliases)}\n\ndata: [DONE]\n\n`),
   // no [DONE] after an error: some clients read it as a complete answer
   fail: (message, kif, code = 'upstream_unavailable') => res.end(`data: ${JSON.stringify({ ...errBody(message, code), kif }, withAliases)}\n\n`),
 });
 
-// Gate on: the gate needs the whole answer before anything can be sent, so the stream is buffered: one content chunk
-// and a finish chunk with usage and kif, labelled as such (x-kif-stream: buffered and kif.stream). Not token by token.
-const BUFFERED = 'buffered: the quality gate needs the whole answer first, so it arrives as one chunk, not token by token; send x-kif-gate: off for a raw token stream';
+// An answer that was held whole (live.js has the rule): one content chunk and a finish chunk with usage and kif,
+// labelled as such (x-kif-stream: buffered and kif.stream).
 function sendSse(res, r) {
   const c = r.body, m = c.choices[0], base = { id: c.id, object: 'chat.completion.chunk', created: c.created, model: c.model };
   const delta = { role: 'assistant', content: m.message.content ?? '' };
@@ -329,7 +336,7 @@ const connectorCwd = req => (!badKey(auth(req)) && h(req, 'x-kif-cwd')) || proce
 async function responsesDoor(req, res) {
   const g = await gateway(req, res, 'responses', fromResponses, (s, m, c, hd) => fail(res, s, m, c, hd));
   if (!g) return;
-  if (g.r.streamed) return; // raw token stream: already sent
+  if (g.r.streamed) return; // already sent
   const { r, body } = g, hd = { ...kifHeaders(r.kif), ...r.headers };
   if (r.status !== 200) return send(res, r.status, r.body, hd);
   const resp = toResponse(r.body, body, r.kif);
@@ -424,6 +431,7 @@ export const routes = {
   'POST /v1/messages': async (req, res) => {
     const g = await gateway(req, res, 'anthropic', toOpenAI, (s, m, c, hd) => aerr(res, s, m, c, hd));
     if (!g) return;
+    if (g.r.streamed) return; // already sent
     const { r, body } = g, hd = { ...kifHeaders(r.kif), ...r.headers };
     if (r.status !== 200) return aerr(res, r.status, r.body.error.message, r.body.error.code, hd, r.body.error.param);
     const msg = toAnthropic(r.body, body.model);
@@ -484,9 +492,9 @@ export function createApp() {
       if (!handler) return fail(res, 404, 'not found');
       await handler(req, res, url);
     } catch (e) {
-      if (res.headersSent) return res.end();
       // name and stack frames only: an error message can quote request or upstream text
       if (!e.status) console.error(`internal error ${req.cid}: ${e.name}\n${String(e.stack).split('\n').slice(1).join('\n')}`);
+      if (res.headersSent) return res.end();
       const [status, msg, code] = e.status ? [e.status, e.message, e.code ?? 'invalid_request'] : [500, 'internal error', 'upstream_unavailable'];
       anthropic ? aerr(res, status, msg, code, undefined, e.param) : send(res, status, errBody(msg, code, e.param ? { param: e.param } : {}));
     }

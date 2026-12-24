@@ -102,18 +102,28 @@ export function scriptOf(s) {
 export const REFUSED = 'refusal phrase';
 const REFUSAL = /\b(i (can(no|')t|am unable to|'m unable to) (help|assist|comply|do that)|i'm sorry,? but|as an ai (language )?model)/i;
 
-function textGate(body, text) {
-  if (REFUSAL.test(text.slice(0, 200))) return fail(REFUSED);
+// What can already be wrong with the opening of a text: a refusal, a repeat loop, the wrong script. null = nothing.
+// An opening with a code block in it is left to the full gate, which compiles the code instead.
+export const opening = (body, text, f) => f.type === 'code' && text.includes('```') ? null : flaw(body, text);
+function flaw(body, text) {
+  if (REFUSAL.test(text.slice(0, 200))) return REFUSED;
   const words = text.toLowerCase().split(/\s+/);
   if (words.length >= 30) {
     const tri = words.slice(2).map((_, i) => words.slice(i, i + 3).join(' '));
     const ratio = 1 - new Set(tri).size / tri.length;
-    if (ratio >= 0.3) return fail(`repetitive (ratio ${ratio.toFixed(2)})`);
+    if (ratio >= 0.3) return `repetitive (ratio ${ratio.toFixed(2)})`;
   }
   const prompt = textOf(body.messages.findLast(m => m.role === 'user')?.content);
   const [ps, pn] = scriptOf(prompt), [as, an] = scriptOf(text);
   // shortcut: translation requests are exempt by keyword; upgrade by asking the router for the target language
-  if (pn >= 10 && an >= 10 && ps !== as && !/translat/i.test(prompt)) return fail(`answer script ${as} != prompt script ${ps}`);
+  if (pn >= 10 && an >= 10 && ps !== as && !/translat/i.test(prompt)) return `answer script ${as} != prompt script ${ps}`;
+  return null;
+}
+
+function textGate(body, text) {
+  const bad = flaw(body, text);
+  if (bad) return fail(bad);
+  const prompt = textOf(body.messages.findLast(m => m.role === 'user')?.content);
   const n = /\b(?:list|give|name|suggest|provide|write|top)\b[^.\n]{0,20}?\b(\d{1,2})\b/i.exec(prompt)?.[1];
   if (n) {
     const items = (text.match(/^\s*(?:[-*•]|\d+[.)])\s+/gm) ?? []).length;

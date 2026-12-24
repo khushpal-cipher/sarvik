@@ -3,6 +3,7 @@ process.env.KIF_KEYLESS = '0';
 process.env.KIF_JUDGE_RATE = '0';
 process.env.KIF_EMBED_URL = 'off';
 import { MODEL_PREFIX as P } from '../src/brand.js';
+import { say, OPEN } from './say.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -11,11 +12,13 @@ import crypto from 'node:crypto';
 // Stand-in upstream: with tools and no tool result yet, it asks for get_weather; after a tool result it answers
 // from that result; otherwise it repeats the user's text. 100 tokens in, 50 out.
 const seen = [];
+const plays = []; // scripted answers, first in line
 const upstream = http.createServer((req, res) => {
   let raw = ''; req.on('data', c => raw += c);
   req.on('end', () => {
     const b = JSON.parse(raw), last = b.messages.at(-1);
     seen.push(b);
+    if (plays.length) return plays.shift()(say(res, b));
     const message = b.tools && last.role !== 'tool'
       ? { role: 'assistant', content: null, tool_calls: [{ id: 'call_w1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Harbourtown"}' } }] }
       : { role: 'assistant', content: last.role === 'tool' ? `It is ${JSON.parse(last.content).sky} in Harbourtown.` : 'You said: ' + JSON.stringify(last.content) };
@@ -76,7 +79,7 @@ test('streaming sends the Responses event sequence and ends with the completed r
     'response.output_text.delta', 'response.output_text.done', 'response.content_part.done', 'response.output_item.done', 'response.completed']);
   assert.deepEqual(events.map(e => e.sequence_number), events.map((_, i) => i));
   assert.equal(events.at(-1).response.usage.total_tokens, 150);
-  assert.match(events[0].response.kif_stream, /not token by token/);
+  assert.match(events[0].response.kif_stream, /^buffered:/);
   assert.equal(r.headers.get('x-kif-stream'), 'buffered');
 });
 
@@ -225,4 +228,65 @@ test('a hosted web fetch is refused with its own code, before any call', async (
     assert.match(e.message, /send the page text yourself or use a client tool/);
   }
   assert.equal(seen.length, n);
+});
+
+// ---- checked answers, live (item 10) ----
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// every event with the time it was read
+async function drain(r, onDelta = () => {}) {
+  const out = [], dec = new TextDecoder();
+  let buf = '';
+  for await (const part of r.body) {
+    buf += dec.decode(part, { stream: true });
+    for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      if (block.startsWith(':')) { out.push({ type: 'comment' }); continue; }
+      const e = JSON.parse(block.split('\n')[1].slice(6));
+      out.push(e);
+      if (e.type === 'response.output_text.delta') onDelta();
+    }
+  }
+  return out;
+}
+
+test('checked text is live here too: the first delta is read before the last is sent, and response.completed has usage and the verdict', { timeout: 20_000 }, async () => {
+  let got = 0, early;
+  plays.push(async p => { p.text(OPEN); const t = Date.now(); while (!got && Date.now() - t < 5000) await wait(5); early = got; p.text('The rest.'); p.end(); });
+  const r = await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: 'Ports?', stream: true }), ev = await drain(r, () => got++);
+  assert.equal(early, 1);
+  assert.equal(r.headers.get('x-kif-stream'), 'live');
+  assert.deepEqual(ev.map(e => e.type), ['response.created', 'response.in_progress', 'response.output_item.added', 'response.content_part.added',
+    'response.output_text.delta', 'response.output_text.delta', 'response.output_text.done', 'response.content_part.done', 'response.output_item.done', 'response.completed']);
+  assert.deepEqual(ev.map(e => e.sequence_number), ev.map((_, i) => i));
+  const { response } = ev.at(-1);
+  assert.equal(response.output[0].content[0].text, OPEN + 'The rest.');
+  assert.deepEqual([response.usage.input_tokens, response.usage.output_tokens, response.usage.cost], [12, 5, lastRow().actual_usd]);
+  assert.deepEqual([response.kif.gate.passed, response.kif.served_by.model], [true, 'gpt-oss-20b']);
+});
+
+test('a late bad ending is in response.completed; a cut one ends in response.incomplete; both unverified', async () => {
+  plays.push(p => { p.text(OPEN); p.text('```js\nconst = ;\n```'); p.end(); });
+  let { type, response } = (await drain(await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: 'Write code to open a port', stream: true }))).at(-1);
+  assert.deepEqual([type, response.kif.gate.passed, response.kif.gate.late, response.kif.saved_usd], ['response.completed', false, true, 0]);
+  assert.equal(lastRow().verified, 0);
+  plays.push(p => { p.text(OPEN); p.end('length'); });
+  ({ type, response } = (await drain(await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: 'Ports?', stream: true }))).at(-1));
+  assert.deepEqual([type, response.incomplete_details.reason, response.kif.gate.passed], ['response.incomplete', 'max_output_tokens', false]);
+});
+
+test('the OpenAI SDK\'s responses.stream finishes on a live answer, with a tool call after the text, through keep-alives', async t => {
+  const OpenAI = await import('openai').then(m => m.default, () => null);
+  if (!OpenAI) return t.skip('openai is not installed');
+  process.env.KIF_KEEPALIVE_MS = '40';
+  try {
+    plays.push(async p => { await wait(150); p.text(OPEN); p.delta({ tool_calls: [{ index: 0, id: 'c9', type: 'function', function: { name: 'get_weather', arguments: '{"city":' } }] });
+      await wait(100); p.delta({ tool_calls: [{ index: 0, function: { arguments: '"Rome"}' } }] }); p.end('tool_calls'); });
+    const c = new OpenAI({ baseURL: base + '/v1', apiKey: KEY, maxRetries: 0 }), kinds = [];
+    const s = c.responses.stream({ model: 'kif/gpt-oss-20b', input: 'Weather?', tools: [TOOL] });
+    for await (const e of s) kinds.push(e.type);
+    const f = await s.finalResponse();
+    assert.equal(f.output_text, OPEN);
+    assert.deepEqual(f.output.map(o => [o.type, o.arguments]), [['message', undefined], ['function_call', '{"city":"Rome"}']]);
+    assert.equal(kinds.filter(k => k === 'response.function_call_arguments.delta').length, 1, 'held until complete');
+  } finally { delete process.env.KIF_KEEPALIVE_MS; }
 });

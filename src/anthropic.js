@@ -77,7 +77,42 @@ export function toAnthropic(c, requestedModel) {
     usage: { input_tokens: c.usage?.prompt_tokens ?? 0, output_tokens: c.usage?.completion_tokens ?? 0 } };
 }
 
-// Finished message -> Anthropic SSE body (one delta per block; gates need the whole answer first).
+// The pipeline's token sink for a live answer: chat chunks in, Anthropic events out as they arrive. A tool call comes
+// whole (live.js holds it) and gets a block of its own. The input count is only known at the end, so message_start says
+// 0 and message_delta carries both counts, with the metadata block and its verdict.
+export function messagesSink(res, model, head, errType) {
+  const ev = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data }, withAliases)}\n\n`);
+  let index = -1, inText = false, finish = {};
+  const endText = () => { if (inText) ev('content_block_stop', { index }); inText = false; };
+  const startText = () => { if (!inText) ev('content_block_start', { index: ++index, content_block: { type: 'text', text: '' } }); inText = true; };
+  return {
+    open: kif => { head(kif); ev('message_start', { message: { ...toAnthropic({}, model), content: [], stop_reason: null } }); },
+    ping: () => ev('ping', {}),
+    write: c => {
+      const ch = c.choices?.[0], d = ch?.delta ?? {};
+      if (ch?.finish_reason) finish = ch;
+      if (d.content) { startText(); ev('content_block_delta', { index, delta: { type: 'text_delta', text: d.content } }); }
+      if (!d.tool_calls) return;
+      endText();
+      for (const { input, ...b } of toAnthropic({ choices: [{ message: d }] }, model).content.filter(b => b.type === 'tool_use')) {
+        ev('content_block_start', { index: ++index, content_block: { ...b, input: {} } });
+        ev('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } });
+        ev('content_block_stop', { index });
+      }
+    },
+    close: tail => {
+      if (index < 0) startText(); // a message has at least one block
+      endText();
+      const { stop_reason, stop_sequence, usage } = toAnthropic({ choices: [{ ...finish, message: {} }], usage: tail.usage, kif: tail.kif }, model);
+      ev('message_delta', { delta: { stop_reason, stop_sequence }, usage: { ...usage, cost: tail.usage?.cost }, kif: tail.kif });
+      ev('message_stop', {});
+      res.end();
+    },
+    fail: (message, kif, code = 'upstream_unavailable') => { ev('error', { error: { type: errType(code), message, code }, kif }); res.end(); },
+  };
+}
+
+// Finished message -> Anthropic SSE body: an answer that was held whole, one delta per block.
 export function toSse(msg) {
   const ev = (event, data) => `event: ${event}\ndata: ${JSON.stringify({ type: event, ...data }, withAliases)}\n\n`;
   let s = ev('message_start', { message: { ...msg, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: msg.usage.input_tokens, output_tokens: 0 } } });
@@ -87,6 +122,6 @@ export function toSse(msg) {
     s += ev('content_block_delta', { index, delta: tool ? { type: 'input_json_delta', partial_json: JSON.stringify(b.input) } : { type: 'text_delta', text: b.text } });
     s += ev('content_block_stop', { index });
   });
-  s += ev('message_delta', { delta: { stop_reason: msg.stop_reason, stop_sequence: msg.stop_sequence }, usage: { output_tokens: msg.usage.output_tokens } });
+  s += ev('message_delta', { delta: { stop_reason: msg.stop_reason, stop_sequence: msg.stop_sequence }, usage: { output_tokens: msg.usage.output_tokens }, kif: msg.kif });
   return s + ev('message_stop', {});
 }

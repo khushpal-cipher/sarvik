@@ -2,6 +2,7 @@
 // grouped sidebar, and a search over the same text. Names come from brand.js, so the docs follow a rename.
 import { NAME, SLUG, MODEL_PREFIX as M, KEY_PREFIX as K, HEADER_PREFIX as H } from './brand.js';
 import { renderPage } from './site.js';
+import { RULE, OPENING_CHARS, OPENING_MS } from './live.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const c = s => `<code>${esc(s)}</code>`;
@@ -23,7 +24,7 @@ ${h2('doors', 'Endpoints')}
 ${table(['Route', 'What it does', 'Key'], [
   [c('POST /v1/chat/completions'), `OpenAI chat completions, with streaming and function tools. See <a href="/docs/chat-completions">Chat completions</a>.`, 'gateway key'],
   [`${c('POST /v1/responses')}, ${c('POST /responses')}`, `OpenAI Responses, translated onto the same pipeline. See <a href="/docs/responses">The Responses endpoint</a>.`, 'gateway key'],
-  [c('POST /v1/messages'), 'Anthropic Messages. The quality gate always runs here, so a stream arrives buffered.', 'gateway key'],
+  [c('POST /v1/messages'), 'Anthropic Messages. The quality gate always runs here; a stream is live after its opening.', 'gateway key'],
   [c('POST /v1/messages/count_tokens'), `The input tokens, counted with the tokenizer gpt-oss uses: within 5% of the provider's count on ten recorded requests. Other models are corrected by what the ledger has seen them count. Without ${c('npm install')} it falls back to characters divided by 4.`, 'gateway key'],
   [`${c('GET /v1/models')}, ${c('GET /v1/models/{id}')}`, `The model list. See <a href="/docs/models">Models and the auto router</a>.`, 'gateway key'],
   [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
@@ -153,7 +154,7 @@ ${table(['Body field', 'What the gateway does with it'], [
   [`${c('tools')}, ${c('tool_choice')}`, `Function tools, at most 128, sent to the model. See <a href="/docs/tools">Function tools and the tool trail</a>.`],
   [c('stream'), `See <a href="/docs/streaming">Streaming and the raw stream</a>.`],
   [`${c('image_url')} parts`, 'Sent only to a model that reads images.'],
-  [c('stop'), `Matched by the gateway, not the provider: the answer ends before the first match, and ${c('choices[0].stop_reason')} names the sequence that matched. On ${c('/v1/messages')} that is ${c('stop_reason: "stop_sequence"')} with ${c('stop_sequence')}. A checked answer is fetched whole, so the tokens after the stop are still paid for; the raw stream drops the connection at the match.`],
+  [c('stop'), `Matched by the gateway, not the provider: the answer ends before the first match, and ${c('choices[0].stop_reason')} names the sequence that matched. On ${c('/v1/messages')} that is ${c('stop_reason: "stop_sequence"')} with ${c('stop_sequence')}. A stream drops the connection to the provider at the match. An answer that is not streamed is fetched whole, so the tokens after the stop are still paid for.`],
   [`${c('temperature')}, ${c('top_p')}, ${c('seed')}, ${c('user')}, ${c('frequency_penalty')}, ${c('presence_penalty')}, ${c('parallel_tool_calls')}`, 'Sent to the model as they are.'],
   [`${c('metadata')}, ${c('store')}, ${c('prompt_cache_key')}, ${c('safety_identifier')}`, 'Accepted and not sent on: nothing is stored.'],
   ['anything else', `A ${c('400 unsupported_parameter')} with the field in ${c('param')}: for example ${c('n')} above 1, ${c('logprobs')} or ${c('functions')}. On ${c('/v1/messages')} an unknown field is not refused; it is listed in ${c(H + 'warning')}.`],
@@ -213,22 +214,31 @@ ${table(['Status', 'Code', 'Meaning'], [
   ['429', `${c('rate_limited')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],
   ['502', `${c('upstream_unavailable')}, ${c('model_not_found')}`, 'Every provider failed, or a model id in models.json is wrong for that provider.'],
   ['503', c('no_provider'), 'No provider is configured or running.'],
-  ['504', c('first_output_timeout'), `No model gave any output in time: 300 s (${c('KIF_FIRST_OUTPUT_TIMEOUT_MS')} lowers it). For an answer that is not a raw stream this is the limit for the whole answer.`],
-  ['in the stream', c('stall_timeout'), `Raw streams only: the model started and then went quiet for 60 s (${c('KIF_STALL_TIMEOUT_MS')}, at most 300 s). It arrives as an error event, because the reply has already begun.`],
+  ['504', c('first_output_timeout'), `No model gave any output in time: 300 s (${c('KIF_FIRST_OUTPUT_TIMEOUT_MS')} lowers it). For an answer fetched whole (no ${c('"stream": true')}, JSON, or ${c('strict')}) this is the limit for the whole answer.`],
+  ['in the stream', c('stall_timeout'), `Streams only: the model started and then went quiet for 60 s (${c('KIF_STALL_TIMEOUT_MS')}, at most 300 s). It arrives as an error event, because the reply has already begun.`],
 ])}` },
 
   { slug: 'streaming', group: 'Chat API', title: 'Streaming and the raw stream',
-    desc: `How ${NAME} streams: buffered with the quality gate on, token by token with ${H}gate: off, what the last chunk carries, the refusals, and the Auto warning.`,
-    lede: `With the gate on, a stream is buffered: the gate needs the whole answer first. With ${H}gate: off, the model's own deltas pass straight through, unchecked.`,
+    desc: `How ${NAME} streams: text is live once its opening is checked, tool calls and JSON are held, and ${H}gate: off gives the raw stream. Failures, refusals.`,
+    lede: `With the gate on, the opening of a text is checked first, then the text is live. With ${H}gate: off, the model's own deltas pass straight through, unchecked.`,
     body: `
-${h2('buffered', 'Buffered (the default)')}
-<p>${c('"stream": true')} on its own returns ${c('text/event-stream')} with ${c(H + 'stream: buffered')}: one chunk with the whole answer (and any tool calls), then a finish chunk with ${c('usage')} and the metadata block, whose ${c('stream')} field says it was buffered, then ${c('data: [DONE]')}.</p>
+${h2('rule', 'What is held and what is live')}
+<p>With ${c('"stream": true')} and the gate on, the opening of the text is held: the first ${OPENING_CHARS} characters or ${OPENING_MS / 1000} seconds, whichever comes first. It is checked for a refusal, repetition and the wrong script. If it is good, the text is released and passes through as it arrives. If it is bad, the answer stays held and the next model is tried. A model change is possible until the first released byte, and never after it.</p>
+${table(['Answer', 'Sent', 'A bad opening', 'A bad ending'], RULE.map(r => [r.answer, r.sent, r.opening, r.ending]))}
+<p>The whole answer is checked after its last byte. When that fails and the text is already out, the last event says so: ${c('gate')} in the metadata block has ${c('"passed": false')}, the reason and ${c('"late": true')}, and the ledger row has ${c('verified = 0')} and ${c('saved_usd = 0')}. If you must not show an answer that fails, send ${c(H + 'gate: strict')} and wait for it.</p>
+<p>If no other model can answer, or the person's budget cannot cover one, you get the bad answer all the same, held whole, with the verdict in the last event.</p>
+${h2('live', 'Live text')}
+<p>The header is ${c(H + 'stream: live')}. The first chunk holds the opening, later ones each piece as it comes, and the last one ${c('usage')} and the metadata block, then ${c('data: [DONE]')}. Headers go out with the first byte, so the final cost, saving and verdict are in the last chunk, not in the headers. If a model was ended at a stop sequence, or broke off, the provider sends no token count for it: its cost is an estimate, and the block has ${c('cost_estimated')}.</p>
+${h2('buffered', 'Held answers')}
+<p>An answer that was held whole, one from the cache, and one replayed under an ${c('Idempotency-Key')} come with ${c(H + 'stream: buffered')}: one chunk with the whole answer (and any tool calls), then a finish chunk with ${c('usage')} and the metadata block, whose ${c('stream')} field says it was buffered, then ${c('data: [DONE]')}.</p>
 ${pre(`
 data: {"id":"...","object":"chat.completion.chunk","created":1765000000,"model":"...","choices":[{"index":0,"delta":{"role":"assistant","content":"..."},"finish_reason":null}]}
 
 data: {"id":"...","object":"chat.completion.chunk",...,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{...},"${SLUG}":{...,"stream":"buffered: ..."}}
 
 data: [DONE]`)}
+${h2('alive', 'Keep-alive')}
+<p>While nothing is being sent, the gateway writes ${c(': keep-alive')} every 15 seconds (${c('KIF_KEEPALIVE_MS')}), so a proxy does not drop the connection; on ${c('/v1/messages')} it is a ${c('ping')} event. The first one has to send the headers. After it, a failure is an error event in the stream instead of a status code, and headers such as the model and the lane are missing: read them from the metadata block.</p>
 ${h2('raw', 'The raw token stream')}
 <p>Send ${c(H + 'gate: off')} with ${c('"stream": true')} on ${c('/v1/chat/completions')} or ${c('/v1/responses')}. The response has ${c(H + 'stream: raw')} and ${c(H + 'gate: off')}, and the headers go out with the first delta. Each chunk from the provider is passed on as it arrives, with ${c('model')} set to the model id. The last chunk carries the totals:</p>
 ${pre(`
@@ -245,16 +255,16 @@ ${h2('cost', 'What the raw stream gives up')}
 </ul>
 <p>Budgets still hold: the model's worst case is reserved before the call. If the provider sends no usage, the row is charged that worst case, so a person's cap stays a hard limit.</p>
 ${h2('failures', 'Failures')}
-<p>A failure before the first byte is an ordinary JSON error (${c('429')}, ${c('504')}, ${c('400')} or ${c('502')}). After the first byte it can only be reported in the stream: a last ${c('data:')} line with ${c('{"error": {..., "code": "upstream_unavailable"}}')} and the metadata block, and no ${c('[DONE]')}, which some clients would read as a complete answer. On ${c('/v1/responses')} it is ${c('response.failed')} followed by an ${c('error')} event. The official SDKs throw on these.</p>
+<p>With the gate on, a model that fails before the first byte is replaced by the next one. If all fail, or on a raw stream, a failure before the first byte is an ordinary JSON error (${c('429')}, ${c('504')}, ${c('400')} or ${c('502')}). After the first byte it can only be reported in the stream: a last ${c('data:')} line with ${c('{"error": {..., "code": "upstream_unavailable"}}')} and the metadata block, and no ${c('[DONE]')}, which some clients would read as a complete answer. On ${c('/v1/responses')} it is ${c('response.failed')} followed by an ${c('error')} event, and on ${c('/v1/messages')} an ${c('error')} event. The official SDKs throw on these. What the broken answer used is charged: an estimate, or the model's worst case when a person's budget applies.</p>
 ${h2('refusals', 'Refusals')}
 ${table(['Request', 'Answer'], [
-  [`${c(H + 'gate: off')} on ${c('/v1/messages')}`, c('400') + ': that door always runs the gate and buffers.'],
+  [`${c(H + 'gate: off')} on ${c('/v1/messages')}`, c('400') + ': that door always runs the gate.'],
   [`${c(H + 'gate: off')} without ${c('"stream": true')}`, c('400')],
   [`${c(H + 'gate: off')} with ${c('Idempotency-Key')}`, c('400') + ': a raw stream cannot be replayed.'],
 ])}
 ${h2('auto', 'Auto with the gate off')}
 <p>Allowed, and marked. With ${c(M + 'auto')} the router still picks the model, but nothing checks the answer and nothing can escalate. Every such response carries ${c(H + 'warning')} and a ${c('warning')} field in the last chunk's metadata, saying which model the router picked and that no gate checked it. The ledger row keeps ${c('verified = 0')} and the route reason. Pin a model, or leave the gate on, if the answer must be checked.</p>
-<p>The <a href="/chat">chat page</a> streams only with a pinned model; with Auto it stays buffered.</p>` },
+<p>The <a href="/chat">chat page</a> streams only with a pinned model; it asks for an Auto answer whole.</p>` },
 
   { slug: 'tools', group: 'Chat API', title: 'Function tools and the tool trail',
     desc: `Function tools on ${NAME}: the request shape, how the gate checks tool calls, sending tool results back, streamed calls, and the tool trail in the ledger.`,
@@ -288,7 +298,7 @@ ${pre(`
   { "role": "tool", "tool_call_id": "call_1", "content": "{\\"temp_c\\":18}" }
 ]`)}
 ${h2('streaming', 'Streamed tool calls')}
-<p>Buffered, the tool calls arrive whole in the first chunk's delta, each with its ${c('index')}. On the raw stream the provider's ${c('tool_calls')} deltas pass through as they arrive, and the calls are still recorded in the tool trail. On ${c('/v1/responses')} they arrive as ${c('response.function_call_arguments.delta')} events.</p>
+<p>With the gate on, tool calls are held until they are complete and checked, then sent whole, each with its ${c('index')}. If text went out before them, a bad call can only be reported in the last event, so read ${c('gate')} there before you run it. On the raw stream the provider's ${c('tool_calls')} deltas pass through as they arrive, and the calls are still recorded in the tool trail. On ${c('/v1/responses')} they arrive as ${c('response.function_call_arguments.delta')} events.</p>
 ${h2('trail', 'The tool trail in the ledger')}
 <p>Each ledger row of a request that offered tools, or that sent tool results, has a ${c('tool_trail')} column:</p>
 ${pre(`
@@ -353,7 +363,7 @@ ${pre(`
 ${h2('streaming', 'Streaming')}
 <p>With ${c('"stream": true')} the events are ${c('response.created')}, ${c('response.in_progress')}, then per output item ${c('response.output_item.added')}, ${c('response.content_part.added')}, ${c('response.output_text.delta')} (or ${c('response.function_call_arguments.delta')}), the matching ${c('.done')} events, ${c('response.output_item.done')}, and last ${c('response.completed')} (or ${c('response.incomplete')}) with the full response, ${c('usage.cost')} and the metadata block. Each event has a ${c('sequence_number')}.</p>
 <ul>
-  <li>Gate on (default): buffered. Each item arrives as one delta; ${c('kif_stream')} on the first events says so, and the header is ${c(H + 'stream: buffered')}.</li>
+  <li>Gate on (default): text is live after its opening, tool calls and JSON are held until complete (<a href="/docs/streaming#rule">the rule</a>). ${c('response.completed')} carries the usage and the verdict on the whole answer. The header is ${c(H + 'stream: live')}, or ${c('buffered')} when the answer was held whole.</li>
   <li>${c(H + 'gate: off')}: raw. The deltas are written as the model sends them, and ${c(H + 'stream: raw')}. A failure mid-stream ends with ${c('response.failed')}. Everything on <a href="/docs/streaming">Streaming and the raw stream</a> applies.</li>
 </ul>
 ${h2('codex', 'Codex is not supported yet')}
@@ -488,7 +498,7 @@ ${table(['Header', 'Value'], [
 ])}
 ${h2('stream', 'On a stream')}
 ${table(['Header', 'Value'], [
-  [c(H + 'stream'), `${c('buffered')} (gate on) or ${c('raw')} (gate off).`],
+  [c(H + 'stream'), `${c('live')} (checked, sent as it arrives), ${c('buffered')} (held whole) or ${c('raw')} (gate off).`],
   [c(H + 'gate'), `${c('off')} on a raw stream.`],
 ])}
 ${h2('every', 'On every response')}

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { withAliases } from './brand.js';
+import { LIVE, BUFFERED } from './live.js';
 
 // OpenAI Responses API <-> chat completions, so /v1/responses runs on the same pipeline, cache, ledger and budget.
 // Stateless: nothing is stored server side, so previous_response_id and the hosted tools are refused, never faked.
@@ -85,12 +86,12 @@ export function toResponse(c, b, kif) {
       total_tokens: (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0) } };
 }
 
-// Finished Response -> Responses SSE (the gates need the whole answer first, so each item arrives as one delta).
+// Finished Response -> Responses SSE: an answer that was held whole, so each item arrives as one delta.
 export function toResponseSse(r) {
   let n = 0;
   const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data }, withAliases)}\n\n`;
   const start = { ...r, status: 'in_progress', output: [], usage: null, incomplete_details: null,
-    kif_stream: 'buffered: the quality gate needs the whole answer, so each output item arrives as one delta, not token by token' };
+    kif_stream: BUFFERED };
   let s = ev('response.created', { response: start }) + ev('response.in_progress', { response: start });
   r.output.forEach((item, output_index) => {
     if (item.type === 'message') {
@@ -110,9 +111,9 @@ export function toResponseSse(r) {
   return s + ev(r.status === 'incomplete' ? 'response.incomplete' : 'response.completed', { response: r });
 }
 
-// Gate off on /v1/responses: the pipeline's raw sink, writing Responses events as the model's deltas arrive (chat
-// chunks in, Responses SSE out). The same events as toResponseSse, only token by token, and with no gate behind them.
-export function responsesSink(res, b, head) {
+// The pipeline's token sink for /v1/responses, raw or live: chat chunks in, Responses events out as they arrive. The
+// same events as toResponseSse, only in pieces. A live answer's verdict comes last, in response.completed.
+export function responsesSink(res, b, head, mode) {
   let n = 0, start, text = '', msg = null, finish = null;
   const calls = [], ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data }, withAliases)}\n\n`);
   const items = () => [...(msg ? [msg] : []), ...calls.filter(Boolean)];
@@ -131,11 +132,12 @@ export function responsesSink(res, b, head) {
   let next = 0;
   return {
     open: kif => {
-      head({ 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'raw', 'x-kif-gate': 'off' }, kif);
+      head(kif);
       start = { ...toResponse({ choices: [{ message: {} }], usage: {} }, b, kif), status: 'in_progress', usage: null,
-        kif_stream: "raw: the model's own deltas, passed through as they arrive; no quality gate ran" };
+        kif_stream: mode === 'live' ? LIVE : "raw: the model's own deltas, passed through as they arrive; no quality gate ran" };
       ev('response.created', { response: start }); ev('response.in_progress', { response: start });
     },
+    ping: () => res.write(': keep-alive\n\n'),
     write: c => {
       const ch = c.choices?.[0];
       if (!ch) return;
@@ -163,10 +165,9 @@ export function responsesSink(res, b, head) {
     close: tail => {
       doneAll();
       const cut = { length: 'max_output_tokens', content_filter: 'content_filter' }[finish], u = tail.usage ?? {};
-      const r = { ...start, status: cut ? 'incomplete' : 'completed', incomplete_details: cut ? { reason: cut } : null,
+      const r = { ...start, ...(tail.kif?.stream && { kif_stream: tail.kif.stream }), status: cut ? 'incomplete' : 'completed', incomplete_details: cut ? { reason: cut } : null,
         output: items().sort((x, y) => x.index - y.index).map(i => i.item), kif: tail.kif,
-        usage: { input_tokens: u.prompt_tokens ?? 0, input_tokens_details: { cached_tokens: 0 }, output_tokens: u.completion_tokens ?? 0,
-          output_tokens_details: { reasoning_tokens: 0 }, total_tokens: (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0), cost: u.cost } };
+        usage: { ...toResponse({ usage: u }, b, tail.kif).usage, cost: u.cost } };
       ev(cut ? 'response.incomplete' : 'response.completed', { response: r });
       res.end();
     },

@@ -8,8 +8,8 @@ let slug = null;
 export const useSlug = s => { slug = s; };
 const X = n => { if (!slug) throw new Error('call useSlug(<slug>) first'); return `x-${slug}-${n}`; };
 
-// Token by token is honest only on a pinned model with the quality gate off: Auto routing checks the whole answer
-// before choosing whether to escalate, so an Auto reply is always buffered, whatever the stream box says.
+// The page streams only a pinned model with the quality gate off. An Auto reply is asked for whole, so the whole
+// answer is checked, and can still move to a stronger model, before the page shows any of it.
 // files: the upload sources attached in this chat; docs: also every ingested source ("*").
 export function request({ key, model, messages, chatId, docs = false, stream = false, files = [] }) {
   const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
@@ -39,7 +39,7 @@ export async function readReply(r, onDelta = () => {}) {
     buf += dec.decode(value, { stream: true });
     for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
       const data = buf.slice(0, i).replace(/^data: /, ''); buf = buf.slice(i + 2);
-      if (data === '[DONE]') continue;
+      if (data === '[DONE]' || data[0] === ':') continue; // a comment only says the connection is alive
       const c = JSON.parse(data);
       if (c.error) { error = c.error.message; tail = c; continue; }
       const d = c.choices?.[0]?.delta?.content;
@@ -48,7 +48,7 @@ export async function readReply(r, onDelta = () => {}) {
     }
   }
   const k = tail?.[slug] ?? {};
-  return { ...common, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };
+  return { ...common, model: k.served_by?.model ?? common.model, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };
 }
 
 // Attach a file to a chat: the gateway extracts its text and ingests it as a source of that chat. The size limit is

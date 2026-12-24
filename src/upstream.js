@@ -65,8 +65,9 @@ const delay = (res, i) => {
 // recorded from real providers, the numbers in it put into a fixed sentence.
 const word = v => typeof v === 'string' && /^[\w.[\]-]{1,64}$/.test(v) ? v : undefined;
 const count = n => Number(n).toLocaleString('en-US');
-export async function upstreamError(res, p, model) {
-  const e = (await res.json().catch(() => null))?.error ?? {}, text = typeof e.message === 'string' ? e.message : '';
+export const upstreamError = async (res, p, model) => refusal((await res.json().catch(() => null))?.error ?? {}, res, p, model);
+function refusal(e, res, p, model) {
+  const text = typeof e.message === 'string' ? e.message : '';
   let code = word(e.code), param = word(e.param), say = '', m;
   if (code === 'tool_use_failed') say = 'the model did not make a valid tool call';
   else if ((m = /\b(max_(?:completion_)?tokens)\b`? must be less than or equal to `?(\d+)/.exec(text))) { param = m[1]; say = `${param} can be at most ${count(m[2])} for this model`; }
@@ -78,7 +79,7 @@ export async function upstreamError(res, p, model) {
     say = m ? `this lane accepts ${count(m[1])} tokens a minute and this request needs ${count(m[2])}` : 'the request is too large for this lane';
   }
   return Object.assign(new Error(`${p.name} returned ${res.status}${code ? ' ' + code : ''}${say && ': ' + say}`), { status: res.status, code, param,
-    type: /^\w+_error$/.test(e.type) ? e.type : undefined, retryAfter: res.headers.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
+    type: /^\w+_error$/.test(e.type) ? e.type : undefined, retryAfter: res.headers?.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
 }
 
 // Non-streaming chat completion. 3 tries per provider on 5xx/network, then next provider.
@@ -89,16 +90,17 @@ export async function callModel(model, body, timer, limitMs = firstOutputMs()) {
   try { return await tryProviders(model, body, limitMs); } finally { if (timer) timer.ms += Date.now() - t0; }
 }
 
-// Streaming chat completion for the gate-off path: the provider's own SSE deltas, handed to onChunk as they arrive.
-// Providers in order until one answers 200 (no retries: a retry after bytes went out would send them twice).
+// Streaming chat completion: the provider's own SSE deltas, handed to onChunk as they arrive. Providers in order until
+// one answers 200. tries: how often each is asked on a 5xx or a network error before it has answered; above 1 the
+// lanes are also walked as callModel does, past any refusal.
 // onOpen runs once, before the first delta. There is no limit on the total: firstOutputMs until the first output,
 // then stallMs per silence, so a long answer is not cut off while it is still coming. Returns { usage, chars, id, created }.
 // onChunk returning false ends the call there: the connection is dropped, so there is no usage (cut: true).
-export async function streamModel(model, body, timer, onOpen, onChunk) {
+export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1) {
   const t0 = Date.now();
   let last = new Error('no provider');
   try {
-    for (const p of model.providers) {
+    lanes: for (const p of model.providers) for (let i = 0; i < tries; i++) {
       const ac = new AbortController();
       let quiet, opened = false, started = false, finished = false;
       const arm = (code, ms) => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(timedOut(code, ms)), ms); };
@@ -112,11 +114,18 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
         });
         if (!res.ok) {
           last = await upstreamError(res, p, model);
-          if (res.status < 500 && res.status !== 429) break;
-          continue;
+          clearTimeout(quiet);
+          if (res.status >= 500 && i < tries - 1) { await sleep(delay(res, i)); continue; }
+          if (tries === 1 && res.status < 500 && res.status !== 429) break lanes;
+          continue lanes;
         }
         opened = true;
         onOpen({ lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined });
+        if (/^application\/json/.test(res.headers.get('content-type') ?? '')) { // a provider that does not stream sent the whole answer
+          const c = await res.json(), ch = c.choices?.[0] ?? {};
+          const cut = onChunk({ id: c.id, object: 'chat.completion.chunk', created: c.created, choices: [{ index: 0, delta: ch.message ?? {}, finish_reason: ch.finish_reason ?? 'stop' }] }) === false;
+          return { usage: c.usage ?? null, chars: (ch.message?.content ?? '').length, id: c.id, created: c.created, cut };
+        }
         const dec = new TextDecoder();
         let buf = '', usage = null, chars = 0, id, created;
         for await (const part of res.body) {
@@ -129,7 +138,10 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
             if (data === '[DONE]') continue;
             let c;
             try { c = JSON.parse(data); } catch { throw new Error('malformed stream chunk from upstream'); } // never quote it
-            if (c.error) throw new Error('the provider reported an error'); // its text can quote the prompt
+            if (c.error) { // its text can quote the prompt
+              const known = refusal(c.error, { status: 400 }, p, model);
+              throw ['tool_use_failed', 'context_length_exceeded'].includes(known.code) ? known : new Error('the provider reported an error');
+            }
             const ch = c.choices?.[0];
             if (ch?.finish_reason) finished = true;
             if (!started && (ch?.finish_reason || Object.entries(ch?.delta ?? {}).some(([k, v]) => k !== 'role' && v?.length))) { started = true; arm('stall_timeout', stallMs()); }
@@ -143,8 +155,9 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
         return { usage, chars, id, created };
       } catch (e) {
         last = Object.assign(e, { model: model.id, upstreamModel: p.model });
-        if (opened) throw last; // bytes already went to the client: no second provider
-        if (e.name === 'TimeoutError') break;
+        if (opened) throw last; // it had begun to answer: what comes next is the caller's to decide
+        if (e.name === 'TimeoutError') { if (tries === 1) break lanes; continue lanes; }
+        if (i < tries - 1) { clearTimeout(quiet); await sleep(delay(null, i)); }
       } finally { clearTimeout(quiet); }
     }
     throw last;

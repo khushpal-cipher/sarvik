@@ -119,9 +119,22 @@ Headers:
 
 ## Streaming
 
-With the quality gate on (the default), `"stream": true` is buffered: the gate needs the whole answer before it can pass it, so the answer arrives as one chunk, not token by token. The response says so: header `x-sarvik-stream: buffered`, and `kif.stream` (or `kif_stream` on `/v1/responses`) in the stream.
+With the quality gate on (the default), `"stream": true` is live on all three doors. The opening of the text is held first (200 characters or 1.5 seconds, whichever comes first) and checked. If it is good, the text passes through as it arrives. If it is bad, the answer stays held and the next model is tried. Tool calls and JSON are held until they are complete.
 
-For a real token-by-token stream, turn the gate off on `/v1/chat/completions` with `x-sarvik-gate: off` and `"stream": true`. The routed model's own deltas then pass straight through as they arrive (header `x-sarvik-stream: raw`), followed by a last chunk with `usage`, `cost` and `sarvik`. The price of that: no quality gate, so no escalation on a bad answer, no cache, and no saving claimed for the request (the ledger row is marked unverified with a saving of 0). The budget still holds: the model's worst case is reserved before the call, and if the provider sends no usage the row is charged that worst case. `/v1/responses` (and `/responses`) takes the same header and streams the same deltas as Responses events (`response.output_text.delta`, `response.function_call_arguments.delta`, then `response.completed` with `usage` and `cost`). `x-sarvik-gate: off` without `"stream": true`, with an `Idempotency-Key`, or on `/v1/messages` is refused with a 400; that door always runs the gate and buffers.
+| Answer | Sent | A bad opening | A bad ending |
+| --- | --- | --- | --- |
+| Text, code included | live after its opening | next model | reported |
+| Text that ends within the opening | held | next model | next model |
+| Tool calls | held | next model | next model |
+| JSON (response_format) | held | next model | next model |
+| Anything, with gate: strict | held | next model | next model |
+| Anything, with gate: off | live | not checked | not checked |
+
+Once a byte is out, no other model can take over. The whole answer is still checked at the end: a failure is reported in the last event (`gate.passed: false`, `gate.late: true`) and recorded with `verified = 0` and a saving of 0. Send `x-sarvik-gate: strict` if you would rather wait than show an answer that fails. The header `x-sarvik-stream` says `live`, or `buffered` when the answer was held whole.
+
+While a stream is quiet the gateway sends a keep-alive every 15 seconds (`KIF_KEEPALIVE_MS`). A stream that breaks ends in an error event, never in `[DONE]`.
+
+For a stream with no checks at all, turn the gate off on `/v1/chat/completions` with `x-sarvik-gate: off` and `"stream": true`. The routed model's own deltas then pass straight through as they arrive (header `x-sarvik-stream: raw`), followed by a last chunk with `usage`, `cost` and `sarvik`. The price of that: no quality gate, so no escalation on a bad answer, no cache, and no saving claimed for the request (the ledger row is marked unverified with a saving of 0). The budget still holds: the model's worst case is reserved before the call, and if the provider sends no usage the row is charged that worst case. `/v1/responses` (and `/responses`) takes the same header and streams the same deltas as Responses events (`response.output_text.delta`, `response.function_call_arguments.delta`, then `response.completed` with `usage` and `cost`). `x-sarvik-gate: off` without `"stream": true`, with an `Idempotency-Key`, or on `/v1/messages` is refused with a 400; that door always runs the gate.
 
 **Auto with the gate off is allowed, and marked.** With `sarvik/auto` and `x-sarvik-gate: off`, the router still picks the model, but nothing checks the answer and nothing can escalate: you get the routed model's first answer, unverified. Every such response carries `x-sarvik-warning` and a `warning` field in its last chunk saying so, and the ledger row keeps `verified = 0` and the route reason. Pin a model or leave the gate on if you need the answer checked.
 

@@ -115,13 +115,12 @@ test('gate off: the model\'s own deltas reach the client as they arrive, then us
   assert.match(row.route_reason, /gate off: raw token stream, no gate, no escalation, no cache/);
 });
 
-test('gate on (the default): the stream is buffered and says so in the header and in kif', async () => {
+test('gate on (the default): a short answer is over before its opening is, so it is held whole, and the header and kif say so', async () => {
   const r = await ask('Say hello');
   assert.equal(r.headers.get('x-kif-stream'), 'buffered');
   const ev = await events(r);
   assert.equal(ev.filter(e => e.data.choices?.[0]?.delta?.content).length, 1, 'one content chunk: the whole answer');
-  assert.match(ev.at(-2).data.kif.stream, /^buffered: the quality gate needs the whole answer first/);
-  assert.equal(seen.at(-1).stream, false, 'upstream was asked for the whole answer');
+  assert.match(ev.at(-2).data.kif.stream, /^buffered: the whole answer went through the quality gate/);
 });
 
 test('gate off is refused where it cannot be honoured: without stream, on another door, with an Idempotency-Key', async () => {

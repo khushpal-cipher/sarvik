@@ -63,7 +63,7 @@
       </div>
       <p id="total" aria-live="polite">This chat: no requests yet.</p>
       <label class="check"><input type="checkbox" id="docs"> Answer from ingested documents</label>
-      <label class="check" title="Pick a model first: Auto is always buffered, because the quality gate needs the whole answer before it can choose to escalate"><input type="checkbox" id="stream" disabled> Stream token by token (pinned model, no quality gate)</label>
+      <label class="check" title="Pick a model first: this page asks for an Auto answer whole, so all of it is checked before it is shown"><input type="checkbox" id="stream" disabled> Stream token by token (pinned model, no quality gate)</label>
       <button type="button" class="quiet" id="new">New chat</button>
     </div>
     <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
@@ -134,7 +134,7 @@ async function reopen(id) {
   messages.forEach((m, i) => add(m.role === 'user' ? 'user' : 'assistant', m.content, m.meta, m.role === 'assistant' ? i : null));
   showTotal(c); status(''); refresh();
 }
-// Streaming is offered only for a pinned model; Auto stays buffered.
+// Streaming is offered only for a pinned model; an Auto answer is asked for whole.
 const syncStream = () => { const auto = isAuto($('model').value); $('stream').disabled = auto; if (auto) $('stream').checked = false; };
 $('model').addEventListener('change', syncStream);
 $('file').addEventListener('change', async () => {

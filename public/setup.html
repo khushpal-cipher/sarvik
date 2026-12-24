@@ -90,18 +90,17 @@ export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></d
   </section>
 
   <section class="block" aria-labelledby="h-stream">
-    <h2 id="h-stream">Streaming: buffered unless the gate is off</h2>
+    <h2 id="h-stream">Streaming: live once the opening is checked</h2>
     <div class="split">
       <div class="text prose">
-        <p>With the quality gate on, a stream is buffered: the gate needs the whole answer first, so it arrives as one chunk, labelled <code>x-{{SLUG}}-stream: buffered</code>.</p>
+        <p>With <code>"stream": true</code>, the first 200 characters (or 1.5 seconds) are held and checked, then the text passes through as it arrives. Tool calls and JSON are held until complete. The last event has the verdict on the whole answer.</p>
         <p class="note">With <code>x-{{SLUG}}-gate: off</code> on /v1/chat/completions, the model's own tokens stream as they arrive. No gate means no escalation, no cache and no saving claimed. The budget still holds.</p>
       </div>
       <div class="show term"><pre>curl -N http://127.0.0.1:8787/v1/chat/completions \
   -H "Authorization: Bearer {{SLUG}}_..." \
-  -H "x-{{SLUG}}-gate: off" \
   -H "content-type: application/json" \
   -d '{"model":"{{SLUG}}/auto","stream":true,
-       "messages":[{"role":"user","content":"Hi"}]}'</pre></div>
+       "messages":[{"role":"user","content":"Explain DNS in ten sentences"}]}'</pre></div>
     </div>
   </section>
 

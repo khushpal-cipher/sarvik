@@ -6,7 +6,11 @@ One OpenAI- and Anthropic-compatible endpoint that routes each request to the ch
 
 Node 24+. The gateway runs without anything else; `npm install` is optional and adds the document connectors (Google Docs, Google Sheets, S3) and exact token counts for the gpt-oss models. The gateway picks a provider in a fixed order:
 
-1. **A configured key**: `GROQ_API_KEY` or `OPENROUTER_API_KEY`, free tiers, no card. Put it in `.env` (git-ignored); `npm start` loads it.
+1. **A configured key**, free tiers, no card. Put it in `.env` (git-ignored); `npm start` loads it.
+   - `GROQ_API_KEY`: all three open models. The one to start with.
+   - `CLOUDFLARE_API_TOKEN` with `CLOUDFLARE_AI_BASE_URL` (`https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`): the gpt-oss models, tried when Groq cannot answer. 10,000 free neurons a day.
+   - `GEMINI_API_KEY`: `gemini-3.5-flash-lite`, only when you ask for it by name.
+   - `OPENROUTER_API_KEY`: `lfm-3-1.7b`, a very small test model, only when you ask for it by name. Its free pool is shared and often busy.
 2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`). Set `OLLAMA_URL` if it is not on `http://localhost:11434`.
 3. **The keyless tier**, last: `text.pollinations.ai`, model `openai-fast`.
 
@@ -151,7 +155,9 @@ Model ids from `models.json`:
 - `gpt-oss-20b` (tier 0)
 - `qwen3-32b` (tier 1)
 - `gpt-oss-120b` (tier 2)
-- `llama-3.3-70b` (tier 2, Llama Community licence)
+- `llama-3.3-70b` (tier 2, Llama Community licence; OpenRouter's free list no longer has it, checked 2026-12-24)
+- `gemini-3.5-flash-lite` (tier 1, closed model, only by name)
+- `lfm-3-1.7b` (tier 0, only by name)
 - `openai-fast` (tier 0, keyless, Pollinations terms; used only when no keyed tier-0 model is configured)
 
 ## Caching

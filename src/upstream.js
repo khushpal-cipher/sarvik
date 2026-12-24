@@ -32,7 +32,8 @@ export function available(env = process.env, ollama = local.ollama) {
           const model = m.upstream[name], k = kind(p), lane = m.lanes?.[name];
           if (!model || (off && k !== 'local')) return [];
           if (k === 'keyless' && env.KIF_KEYLESS === '0') return []; // keyless tier switched off
-          if (k === 'key') return env[p.key_env] ? [{ name, kind: k, base_url: p.base_url, key: env[p.key_env], model, ...lane, tpm: Number(env[p.tpm_env]) || lane?.tpm }] : [];
+          // base_env: the address holds an account id, so it comes from the environment; without it the lane is off
+          if (k === 'key') return env[p.key_env] && (p.base_url || env[p.base_env]) ? [{ name, kind: k, base_url: p.base_url ?? env[p.base_env], key: env[p.key_env], model, ...lane, tpm: Number(env[p.tpm_env]) || lane?.tpm }] : [];
           if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model, ...lane }] : [];
           return [{ name, kind: k, base_url: p.base_url, model, ...lane }];
         }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
@@ -96,6 +97,9 @@ export async function callModel(model, body, timer, limitMs = firstOutputMs()) {
 // onOpen runs once, before the first delta. There is no limit on the total: firstOutputMs until the first output,
 // then stallMs per silence, so a long answer is not cut off while it is still coming. Returns { usage, chars, id, created }.
 // onChunk returning false ends the call there: the connection is dropped, so there is no usage (cut: true).
+// default_output: a lane that cuts an answer short unless it is told how long it may be (Cloudflare: 256 tokens)
+const cap = (p, body) => p.default_output && body.max_tokens == null && body.max_completion_tokens == null ? { max_tokens: p.default_output } : {};
+
 export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1) {
   const t0 = Date.now();
   let last = new Error('no provider');
@@ -109,7 +113,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
         const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
           method: 'POST', signal: ac.signal,
           headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
-          body: JSON.stringify({ ...body, model: p.model, stream: true, stream_options: { include_usage: true },
+          body: JSON.stringify({ ...body, ...cap(p, body), model: p.model, stream: true, stream_options: { include_usage: true },
             reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
         });
         if (!res.ok) {
@@ -173,7 +177,7 @@ async function tryProviders(model, body, limitMs) {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
           // reasoning_effort goes only to models that take it; the rest would 400 on an unknown field
-          body: JSON.stringify({ ...body, model: p.model, stream: false, stream_options: undefined,
+          body: JSON.stringify({ ...body, ...cap(p, body), model: p.model, stream: false, stream_options: undefined,
             reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
           signal: AbortSignal.timeout(limitMs),
         });

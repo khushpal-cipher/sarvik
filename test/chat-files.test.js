@@ -95,13 +95,13 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const look = (model, headers = {}, key = KEY) => fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', ...headers },
   body: JSON.stringify({ model, max_tokens: 50, messages: [{ role: 'user', content: [{ type: 'text', text: 'What colour?' }, { type: 'image_url', image_url: { url: PNG } }] }] }) });
 
-test('vision belongs to a lane: the Groq lane of qwen3-32b sees images, its OpenRouter lane does not', async () => {
+test('vision belongs to a lane: the Groq lane of qwen3-32b sees images, no OpenRouter lane does', async () => {
   const { available } = await import('../src/upstream.js');
   const { forImages } = await import('../src/pipeline.js');
   const { FAKE_UPSTREAM_URL: _, ...none } = { KIF_KEYLESS: '0' };
   const lanes = env => forImages(available({ ...none, ...env }, null)).flatMap(m => m.providers.map(p => `${m.id}@${p.name}`));
   assert.deepEqual(lanes({ GROQ_API_KEY: 'k' }), ['qwen3-32b@groq']);
-  assert.deepEqual(lanes({ GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k' }), ['qwen3-32b@groq'], 'the OpenRouter lane is left out');
+  assert.deepEqual(lanes({ GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k' }), ['qwen3-32b@groq'], 'no OpenRouter lane is added');
   assert.deepEqual(lanes({ OPENROUTER_API_KEY: 'k' }), []);
 });
 

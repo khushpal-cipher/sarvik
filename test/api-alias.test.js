@@ -113,8 +113,8 @@ test('every model says its context and output limit; the smallest live lane wins
   const j = await (await models()).json();
   for (const m of j.data.slice(1)) for (const k of ['context', 'max_output']) assert.ok(Number.isInteger(m.kif.limits[k]) && m.kif.limits[k] > 0, `${m.id} ${k}`);
   for (const m of config().models) for (const lane of Object.keys(m.upstream)) assert.ok(m.lanes[lane].context > 0 && m.lanes[lane].max_output > 0, `${m.id} on ${lane}`);
-  const saved = process.env.FAKE_UPSTREAM_URL, of = env => limitsOf(available({ KIF_KEYLESS: '0', ...env }, null).find(m => m.id === 'qwen3-32b'));
-  assert.deepEqual(of({ GROQ_API_KEY: 'k' }), { context: 131072, max_output: 16384 });
-  assert.equal(of({ GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k' }).context, 40960);
+  const saved = process.env.FAKE_UPSTREAM_URL, of = env => limitsOf(available({ KIF_KEYLESS: '0', ...env }, null).find(m => m.id === 'gpt-oss-20b'));
+  assert.deepEqual(of({ GROQ_API_KEY: 'k' }), { context: 131072, max_output: 65536 });
+  assert.equal(of({ GROQ_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf' }).context, 128000);
   assert.equal(process.env.FAKE_UPSTREAM_URL, saved);
 });

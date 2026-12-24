@@ -1,5 +1,6 @@
 process.env.KIF_DB = ':memory:';
 process.env.KIF_BACKOFF_MS = '1';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -129,6 +130,41 @@ test('401 comes back in Anthropic error shape; bad body is invalid_request_error
   const bad = await post({ messages: [] });
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).error.type, 'invalid_request_error');
+});
+
+test('count_tokens is within 5% of what the provider counted, on ten recorded requests with and without tools', async t => {
+  const { exact } = await import('../src/tokens.js');
+  if (!exact) return t.skip('gpt-tokenizer is not installed: counts are characters / 4');
+  const { requests } = JSON.parse(readFileSync(new URL('./fixtures-tokens.json', import.meta.url)));
+  assert.equal(requests.length, 10);
+  assert.ok(requests.some(q => q.request.tools) && requests.some(q => !q.request.tools));
+  for (const [i, q] of requests.entries()) {
+    const r = await post({ ...q.request, model: 'kif/gpt-oss-20b' }, { 'x-api-key': KEY }, '/v1/messages/count_tokens');
+    const n = (await r.json()).input_tokens;
+    assert.ok(Math.abs(n / q.real_tokens - 1) <= 0.05, `request ${i}: counted ${n}, the provider counted ${q.real_tokens}`);
+  }
+});
+
+test('another model\'s count is corrected by what its provider really counted; gpt-oss is not', async () => {
+  const { factor } = await import('../src/tokens.js');
+  const { db } = await import('../src/db.js');
+  const add = (m, real, est) => db.prepare('insert into requests (ts, served_model, tokens_in, tokens_est) values (0,?,?,?)').run(m, real, est);
+  for (let i = 0; i < 4; i++) add('test-model', 120, 100);
+  assert.equal(factor('test-model'), 1, 'four rows are too few');
+  add('test-model', 120, 100);
+  assert.equal(factor('test-model'), 1.2);
+  for (let i = 0; i < 5; i++) add('gpt-oss-test', 120, 100);
+  const { exact } = await import('../src/tokens.js');
+  assert.equal(factor('gpt-oss-test'), exact ? 1 : 1.2);
+  db.exec("delete from requests where served_model in ('test-model','gpt-oss-test')");
+});
+
+test('a very large text is sampled, so it cannot hold the process', async () => {
+  const { countText } = await import('../src/tokens.js');
+  const s = 'The quick brown fox jumps over it. ', one = countText(s.repeat(1000)) / 1000, t = performance.now();
+  const n = countText(s.repeat(300_000));
+  assert.ok(performance.now() - t < 2000);
+  assert.ok(Math.abs(n / (one * 300_000) - 1) < 0.05);
 });
 
 test('count_tokens returns an estimate', async () => {

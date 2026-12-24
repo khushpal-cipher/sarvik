@@ -8,6 +8,7 @@ import { compressMessages } from './compress.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
 import { settle, record, cost, r8, teamId } from './ledger.js';
 import { costByTag } from './status.js';
+import { countBody, factor, exact } from './tokens.js';
 import { db } from './db.js';
 import { NAME, MODEL_PREFIX } from './brand.js';
 
@@ -40,13 +41,33 @@ export function callMax(price, body, extraIn = 0, out = body.max_completion_toke
 }
 // Before each billed call, hold its worst case against the person's budget (ctx.hold, set only when they have one).
 // Returns null when held, or the reason it does not fit. The call is never made without a hold.
-const images = body => body.messages.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url').length : 0), 0);
+export const images = body => body.messages.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url').length : 0), 0);
 // images are priced at the most tokens an image costs on any of the model's lanes, on top of the bytes sent
 export const imageTokens = m => Math.max(0, ...m.providers.map(p => p.image_tokens_max ?? 0));
 const hold = (ctx, m, body, extraIn = 0, out) => ctx.hold?.(callMax(m.price, body, extraIn + images(body) * imageTokens(m), out), m) ?? null;
 // an image goes only to a lane whose model can see it (vision in models.json): never silently sent to a text-only model
 export const forImages = models => models.map(m => ({ ...m, providers: m.providers.filter(p => p.vision) })).filter(m => m.providers.length);
 export const MAX_TOOLS = 128; // Groq and OpenAI both refuse more
+
+// Which lanes can take a prompt of est tokens (images are added per model) next to the output asked for. The count is an
+// estimate, so a lane is ruled out only when it is over by more than the count can be wrong; closer calls are the
+// provider's to refuse. Returns the models with the lanes that fit, and the roomiest lane that did not, for the error.
+const SLACK = exact ? 1.05 : 1.25;
+const num = n => Math.round(n).toLocaleString('en-US');
+function forSize(models, est, body) {
+  let miss = null;
+  const out = models.map(m => {
+    const need = Math.round(est * factor(m.id)) + images(body) * imageTokens(m);
+    const asked = Math.min(body.max_completion_tokens ?? body.max_tokens ?? 0, limitsOf(m).max_output);
+    return { ...m, providers: m.providers.filter(p => {
+      const room = Math.min(p.tpm ?? Infinity, p.context - asked);
+      if (need / SLACK <= room) return true;
+      if (!miss || room > miss.room) miss = { room, need, asked, limit: room === p.tpm ? p.tpm : p.context, tpm: room === p.tpm };
+      return false;
+    }) };
+  }).filter(m => m.providers.length);
+  return { models: out, miss };
+}
 // A hold outlives the slowest possible request: every call, 3 tries each, at the first-output limit.
 export const holdTtlMs = () => (POLICY.max_rungs + 2) * 3 * firstOutputMs() + 60_000;
 export const BUDGET_MAX_TOKENS = 4096;
@@ -100,11 +121,12 @@ async function chat(body, ctx, sf) {
   for (const n of ctx.notes ?? []) warn(n);
   if (ctx.dropped?.length) kif.dropped_tools = ctx.dropped;
   if (body.tools?.length > MAX_TOOLS) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
-  const live = available(), models = images(body) ? forImages(live) : live;
+  const live = available();
+  let models = images(body) ? forImages(live) : live;
   if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3-32b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
   if (!models.length && offline()) return fail(503, 'offline mode (KIF_OFFLINE=1) allows only a local provider, and none is running: start Ollama with a model pulled, or set OLLAMA_URL', 'no_provider');
   if (!models.length) return fail(503, 'no upstream provider configured (set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL, or leave the keyless tier on)', 'no_provider');
-  const byTier = [...models].sort((a, b) => a.tier - b.tier); // stable: models.json order wins within a tier
+  let est = null; // the prompt's tokens, counted once the cache has missed
 
   const baseId = [ctx.baseline, requested].find(b => cfg.baselines[b]) ?? cfg.default_baseline;
   const baseline = cfg.baselines[baseId];
@@ -142,7 +164,8 @@ async function chat(body, ctx, sf) {
     record({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
       baseline_model: baseId, features: JSON.stringify(f), latency_ms: Date.now() - t0, upstream_ms: timer.ms,
       correlation_id: cid, attempts: JSON.stringify(atts), sources: ctx.sources?.length ? JSON.stringify(ctx.sources) : null,
-      endpoint: ctx.door ?? null, tool_trail: toolTrail(body, resp), ...r });
+      endpoint: ctx.door ?? null, tool_trail: toolTrail(body, resp),
+      tokens_est: attempts.length === 1 && !images(body) ? est : null, ...r }); // one call only, so it compares with tokens_in
     const mine = Object.entries(tags).filter(([k]) => ['pr', 'ticket', 'feature', 'task'].includes(k)).map(([k, v]) => `${k}=${v}`);
     kif.cost_by_tag = Object.fromEntries(costByTag(db, { team: teamId(ctx.team), tags: mine })
       .map(({ tag, ...x }) => [tag, x]));
@@ -169,7 +192,7 @@ async function chat(body, ctx, sf) {
     else {
       const c = compressMessages({ messages: body.messages, task: textOf(body.messages.findLast(m => m.role === 'user')?.content) });
       mbody.messages = c.messages;
-      f.compress = c.stats; // chars/4 estimates
+      f.compress = c.stats; // estimates, see tokens.js
       if (c.stats.after_tokens < c.stats.before_tokens) comp = { dropped: c.stats.before_tokens - c.stats.after_tokens };
     }
   }
@@ -203,12 +226,28 @@ async function chat(body, ctx, sf) {
   }
   kif.cache = { hit: false };
 
-  // 2. first rung: override > task policy > router
+  // 2. leave out the lanes this prompt cannot fit in; if none is left, say so without calling anyone
+  est = countBody(mbody);
+  const all = models, { miss, ...fit } = forSize(all, est, mbody);
+  if (!fit.models.length) return priced(400, [miss.tpm
+    ? `this free lane accepts ${num(miss.limit)} tokens a minute and this request needs about ${num(miss.need)}: send less (fewer tools, a shorter conversation), or use a paid plan and set KIF_GROQ_TPM to its limit`
+    : `this request is about ${num(miss.need)} tokens${miss.asked ? ` plus ${num(miss.asked)} of output` : ''}, and the longest a live model takes is ${num(miss.limit)}`,
+  'context_too_long', { param: 'messages', needed_tokens: miss.need + miss.asked, limit_tokens: miss.limit }]);
+  models = fit.models;
+  const tooLong = all.filter(m => !models.some(x => x.id === m.id)).map(m => m.id);
+  const byTier = [...models].sort((a, b) => a.tier - b.tier); // stable: models.json order wins within a tier
+
+  // 3. first rung: override > task policy > router
   const tiers = [...new Set(byTier.map(m => m.tier))];
   const fallback = { used: false };
   let reason = d.rule, first;
   if (d.pick !== 'auto') {
     first = models.find(m => m.id === d.pick);
+    if (tooLong.includes(d.pick)) {
+      first = byTier.find(m => m.tier >= all.find(x => x.id === d.pick).tier) ?? byTier.at(-1);
+      reason += `; ${d.pick} cannot take about ${num(est)} tokens, starting at ${first.id}`;
+      Object.assign(fallback, { used: true, from: d.pick, reason: 'too_long' });
+    }
     if (!first && images(body) && live.some(m => m.id === d.pick)) {
       if (ctx.gateStrict) return fail(400, `${MODEL_PREFIX}${d.pick} cannot take images; pick a vision model or ${MODEL_PREFIX}auto`, 'invalid_request', { param: 'model' });
       first = byTier[0];
@@ -222,6 +261,7 @@ async function chat(body, ctx, sf) {
       Object.assign(fallback, { used: true, from: d.pick, reason: 'no_provider' });
     }
   } else {
+    if (tooLong.length) reason += `; about ${num(est)} tokens is too long for ${tooLong.join(', ')}`;
     // floor: KIF_MIN_TIER (the minimum-tier setting) and reasoning_effort high
     const floor = Math.max(Number(process.env.KIF_MIN_TIER) || 0, effort === 'high' ? 1 : 0);
     const sc = score(f);
@@ -316,7 +356,7 @@ async function chat(body, ctx, sf) {
     return { status: 200, streamed: true, kif, headers: {} };
   }
 
-  // 3. try, gate, climb: a failed gate or a 429/5xx/timeout moves to the next rung
+  // 4. try, gate, climb: a failed gate or a 429/5xx/timeout moves to the next rung
   const path = [], failures = [];
   let final = null, stopErr = null, budgetStop = null;
   const rungAtts = []; // the answers the ladder paid for, in order (classifier and judge excluded)
@@ -389,7 +429,7 @@ async function chat(body, ctx, sf) {
     return priced(502, ['all upstream providers failed: ' + msg, 'upstream_unavailable', extra]);
   }
 
-  // 4. sampled (KIF_JUDGE_RATE, default 10%) log-only judge for hard text (cost is counted, verdict never blocks; no self-grading)
+  // 5. sampled (KIF_JUDGE_RATE, default 10%) log-only judge for hard text (cost is counted, verdict never blocks; no self-grading)
   const gates = { gate: final.g.ok ? 'pass' : final.g.reason };
   const top = byTier.at(-1);
   if (final.g.ok && f.type === 'text' && final.m.tier === top.tier && models.length > 1 && rand() < Number(process.env.KIF_JUDGE_RATE ?? 0.1)) {
@@ -401,10 +441,10 @@ async function chat(body, ctx, sf) {
     } catch { gates.judge = 'error'; }
   }
 
-  // 5. ledger: actual = every attempt at list price; baseline = the served answer's tokens at the baseline's price
+  // 6. ledger: actual = every attempt at list price; baseline = the served answer's tokens at the baseline's price
   const s = settle({ attempts, final: usage(final.resp), baseline, verified: final.g.ok });
   const out = { ...final.resp, model: final.m.id };
-  // Compression, measured per request. After: the provider's own prompt token count. Dropped: chars/4 estimate of the
+  // Compression, measured per request. After: the provider's own prompt token count. Dropped: our count of the
   // passages left out, priced at every rung that ran. Net: that saving less any rung whose gate failed; a final gate
   // failure makes the whole request cost a loss. Never added to saved_usd.
   let compression = null;

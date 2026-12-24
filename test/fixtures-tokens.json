@@ -1,0 +1,448 @@
+{
+ "source": "prompt_tokens Groq returned for gpt-oss-20b on 2026-12-24",
+ "requests": [
+  {
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Hi"
+     }
+    ]
+   },
+   "real_tokens": 72
+  },
+  {
+   "request": {
+    "system": "You are a careful support agent for a small shop. Answer in two sentences, in plain words, and never promise a refund date.",
+    "messages": [
+     {
+      "role": "user",
+      "content": "My parcel has not moved for six days and the tracking page only says \"in transit\". What can you do?"
+     }
+    ]
+   },
+   "real_tokens": 124
+  },
+  {
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Explain what this module does in one sentence.\n\n```js\n// Stop sequences, matched here and not by the provider: a provider says only \"stop\" and never which sequence matched.\n// push(text) returns what may be sent on and holds back a tail that could still turn into a match; hit is the\n// sequence that matched (the earliest in the text). end() returns the held tail when the text is over.\nexport function matcher(stops) {\n  let held = '';\n  const m = { hit: null,\n    push(text) {\n      const buf = held + text;\n      let at = -1;\n      for (const s of stops) { const i = buf.indexOf(s); if (i >= 0 && (at < 0 || i < at)) { at = i; m.hit = s; } }\n      if (at >= 0) { held = ''; return buf.slice(0, at); }\n      let keep = Math.min(buf.length, Math.max(...stops.map(s => s.length)) - 1);\n      while (keep && !stops.some(s => s.startsWith(buf.slice(-keep)))) keep--;\n      held = buf.slice(buf.length - keep);\n      return buf.slice(0, buf.length - keep);\n    },\n    end() { const rest = held; held = ''; return rest; } };\n  return m;\n}\n```"
+     }
+    ]
+   },
+   "real_tokens": 357
+  },
+  {
+   "request": {
+    "system": "Answer in Hindi.",
+    "messages": [
+     {
+      "role": "user",
+      "content": "मेरा ऑर्डर कल आना था लेकिन अभी तक नहीं आया। कृपया बताइए कि मुझे क्या करना चाहिए।"
+     },
+     {
+      "role": "assistant",
+      "content": "आपका ऑर्डर रास्ते में है।"
+     },
+     {
+      "role": "user",
+      "content": "और अगर वह कल भी नहीं आया तो?"
+     }
+    ]
+   },
+   "real_tokens": 134
+  },
+  {
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Summarise:\n# Gateway — AI cost gateway\n\nOne OpenAI- and Anthropic-compatible endpoint that routes each request to the cheapest free open-weight model that passes a quality check, escalates on failure, caches repeat answers when freshness is provable, and records cost vs a baseline per PR/ticket/feature.\n\n## Requirements and setup\n\nNode 24+. The gateway runs without anything else; `npm install` is optional and adds the document connectors (Google Docs, Google Sheets, S3) and exact token counts for the gpt-oss models. The gateway picks a provider in a fixed order:\n\n1. **A configured key**: `GROQ_API_KEY` or `OPENROUTER_API_KEY`, free tiers, no card. Put it in `.env` (git-ignored); `npm start` loads it.\n2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`). Set `OLLAMA_URL` if it is not on `http://localhost:11434`.\n3. **The keyless tier**, last: `text.pollinations.ai`, model `openai-fast`.\n\nThe keyless tier is a free third-party endpoint. It can be down or rate limited (one reply per 45 s per IP, HTTP 402 when over, and it was failing every request on 2026-12-15). Use it for a zero-setup look, not to run anything that matters: **a local model (Ollama) or a free key is the reliable path.**\n\n## Local-only mode\n\n`KIF_OFFLINE=1 npm start` runs the gateway so that nothing is stored and nothing leaves the machine.\n\n- **Turns off:** the semantic cache (no cache reads or writes), Idempotency-Key replays, the keyless tier, and the GitHub and Jira tag lookups.\n- **Refuses:** every external provider, even when its key is set. Only a local Ollama is used. If none is running, requests get `503 no_provider` with a message saying so.\n- **Confirm it is on:** `curl -s localhost:8787/api/config` shows `\"offline\": true`, and `/api/settings` shows `\"cache\": {\"enabled\": false}`.\n\nThe ledger still records cost, tokens, tags and a hashed key id per request. It never holds prompt or answer text.\n\n## Run\n\n```sh\necho 'GROQ_API_KEY=...' >> .env         # or run Ollama; see the order above\nexport KIF_ADMIN_KEY=<any long random string>\nnode scripts/keys.js create my-team   # prints a gateway key (gateway_...) once; only its hash is stored\nnpm start                             # listens on 127.0.0.1:8787; set HOST / PORT to change\nnpm test\n```\n\n## Use from Claude Code\n\nOn a free Groq key, run Claude Code with three tools only. This is a setup that has been run, start to finish, on a small planted bug:\n\n```sh\nmkdir -p try-it && cd try-it\necho 'export const add = (a, b) => a - b;' > add.mjs\nprintf '%s\\n' \"import assert from 'node:assert';\" \"import { add } from './add.mjs';\" \"assert.equal(add(2, 3), 5);\" \"console.log('PASS');\" > test.mjs\n\nexport ANTHROPIC_BASE_URL=http://127.0.0.1:8787\nexport ANTHROPIC_AUTH_TOKEN=gateway_...\nexport ANTHROPIC_MODEL=gateway/auto\nexport ANTHROPIC_DEFAULT_HAIKU_MODEL=gateway/gpt-oss-20b\nexport CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexport CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500\nclaude -p \"Running 'node test."
+     }
+    ]
+   },
+   "real_tokens": 896
+  },
+  {
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "What is on branch main?"
+     }
+    ],
+    "tools": [
+     {
+      "name": "list_branches",
+      "description": "Lists the git branches.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      }
+     }
+    ]
+   },
+   "real_tokens": 121
+  },
+  {
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Find the open orders of Asha Rao since 1 December."
+     }
+    ],
+    "tools": [
+     {
+      "name": "read_file",
+      "description": "Reads a file from the project folder.\nLines are numbered from 1. Use offset and limit for a long file.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path of the file, from the project folder"
+        },
+        "offset": {
+         "type": "integer",
+         "description": "First line to read"
+        },
+        "limit": {
+         "type": "integer",
+         "description": "How many lines to read",
+         "default": 200
+        }
+       },
+       "required": [
+        "path"
+       ]
+      }
+     },
+     {
+      "name": "search_orders",
+      "description": "Finds orders by customer, status and date. Returns at most 50, newest first.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "customer": {
+         "type": "string"
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "open",
+          "paid",
+          "shipped",
+          "returned"
+         ]
+        },
+        "between": {
+         "type": "object",
+         "description": "Both dates are included",
+         "properties": {
+          "from": {
+           "type": "string",
+           "description": "YYYY-MM-DD"
+          },
+          "to": {
+           "type": "string",
+           "description": "YYYY-MM-DD"
+          }
+         },
+         "required": [
+          "from"
+         ]
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only orders with all of these tags"
+        }
+       },
+       "required": [
+        "customer"
+       ]
+      }
+     },
+     {
+      "name": "send_reply",
+      "description": "Drafts a reply to a support ticket. It is not sent until a person approves it.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "ticket": {
+         "type": "string"
+        },
+        "body": {
+         "type": "string",
+         "description": "Plain text, no markup"
+        },
+        "urgent": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "ticket",
+        "body"
+       ]
+      }
+     },
+     {
+      "name": "list_branches",
+      "description": "Lists the git branches.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      }
+     }
+    ]
+   },
+   "real_tokens": 353
+  },
+  {
+   "request": {
+    "system": "You work in a small code base. Use the tools.",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Why does the chat page show no cost?"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "I will read the module that sends it."
+       },
+       {
+        "type": "tool_use",
+        "id": "t1",
+        "name": "read_file",
+        "input": {
+         "path": "public/assets/chat-send.js"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t1",
+        "content": "// The chat page's request and reply handling. A module of its own so the test suite runs the same code the page runs.\n\nexport const isAuto = model => /\\/auto$/.test(model);\n\n// The gateway's own header names (x-<slug>-*) and body key (<slug>). The page passes its slug in (the name lives only\n// in src/brand.js), so the page never leans on the old names the compatibility layer still accepts.\nlet slug = null;\nexport const useSlug = s => { slug = s; };\nconst X = n => { if (!slug) throw new Error('call useSlug(<slug>) first'); return `x-${slug}-${n}`; };\n\n// Token by token is honest only on a pinned model with the quality gate off: Auto routing checks the whole answer\n// before choosing whether to escalate, so an Auto reply is always buffered, whatever the stream box says.\n// files: the upload sources attached in this chat; docs: also every ingested source (\"*\").\nexport function request({ key, model, messages, chatId, docs = false, stream = false, files = [] }) {\n  const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');\n  return { raw, init: { method: 'POST',\n    headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', [X('tags')]: 'feature=' + chatId,\n      [X('data-version')]: 'chat', ...(sources && { [X('sources')]: sources }), ...(raw && { [X('gate')]: 'off' }) },\n    // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model\n    body: JSON.stringify({ model, messages: messages.map(({ meta, ...m }) => m), ...(raw && { stream: true }) }) } };\n}\n\n// Reads a successful reply either way. Buffered: one JSON body. Raw: the model's own deltas, handed to onDelta as they\n// arrive, then the last chunk's usage and metadata (an error event if the upstream stopped mid-stream).\n// Returns { mode, text, error, cost, model, cache, costByTag, sources, withdrawn }.\nexport async function readReply(r, onDelta = () => {}) {\n  const h = n => r.headers.get(n);\n  const common = { model: h(X('model')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };\n  if (h(X('stream')) !== 'raw') {\n    const b = await r.json();\n    return { ...common, mode: 'buffered', text: b.choices?.[0]?.message?.content ?? '', error: null, cost: Number(h(X('cost-usd'))),\n      cache: h(X('cache')) === 'hit' ? h(X('cache-kind')) : null, costByTag: JSON.parse(h(X('cost-by-tag')) || '{}') };\n  }\n  const reader = r.body.getReader(), dec = new TextDecoder();\n  let text = '', tail = null, error = null, buf = '';\n  for (;;) {\n    const { value, done } = await reader.read();\n    if (done) break;\n    buf += dec.decode(value, { stream: true });\n    for (let i; (i = buf.indexOf('\\n\\n')) >= 0;) {\n      const data = buf.slice(0, i).replace(/^data: /, ''); buf = buf.slice(i + 2);\n      if (data === '[DONE]') continue;\n      const c = JSON.parse(data);\n      if (c.error) { error = c.error.message; tail = c; continue; }\n      const d = c.choices?.[0]?.delta?.content;\n      if (d) { text += d; onDelta(d, text); }\n      if (c.usage) tail = c;\n    }\n  }\n  const k = tail?.[slug] ?? {};\n  return { ...common, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };\n}\n\n// Attach a file to a chat: the gateway extracts its text and ingests it as a source of that chat. The size limit is\n// checked here first so a large file is refused without being sent. Returns the gateway's JSON, or { error "
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "name": "read_file",
+      "description": "Reads a file from the project folder.\nLines are numbered from 1. Use offset and limit for a long file.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path of the file, from the project folder"
+        },
+        "offset": {
+         "type": "integer",
+         "description": "First line to read"
+        },
+        "limit": {
+         "type": "integer",
+         "description": "How many lines to read",
+         "default": 200
+        }
+       },
+       "required": [
+        "path"
+       ]
+      }
+     },
+     {
+      "name": "search_orders",
+      "description": "Finds orders by customer, status and date. Returns at most 50, newest first.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "customer": {
+         "type": "string"
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "open",
+          "paid",
+          "shipped",
+          "returned"
+         ]
+        },
+        "between": {
+         "type": "object",
+         "description": "Both dates are included",
+         "properties": {
+          "from": {
+           "type": "string",
+           "description": "YYYY-MM-DD"
+          },
+          "to": {
+           "type": "string",
+           "description": "YYYY-MM-DD"
+          }
+         },
+         "required": [
+          "from"
+         ]
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only orders with all of these tags"
+        }
+       },
+       "required": [
+        "customer"
+       ]
+      }
+     },
+     {
+      "name": "send_reply",
+      "description": "Drafts a reply to a support ticket. It is not sent until a person approves it.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "ticket": {
+         "type": "string"
+        },
+        "body": {
+         "type": "string",
+         "description": "Plain text, no markup"
+        },
+        "urgent": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "ticket",
+        "body"
+       ]
+      }
+     },
+     {
+      "name": "list_branches",
+      "description": "Lists the git branches.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      }
+     }
+    ]
+   },
+   "real_tokens": 1356
+  },
+  {
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "Draft a reply to ticket KIF-12: the refund of ₹1,499.00 was issued on 2026-12-20, reference 8F3A-22C."
+     }
+    ],
+    "tools": [
+     {
+      "name": "search_orders",
+      "description": "Finds orders by customer, status and date. Returns at most 50, newest first.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "customer": {
+         "type": "string"
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "open",
+          "paid",
+          "shipped",
+          "returned"
+         ]
+        },
+        "between": {
+         "type": "object",
+         "description": "Both dates are included",
+         "properties": {
+          "from": {
+           "type": "string",
+           "description": "YYYY-MM-DD"
+          },
+          "to": {
+           "type": "string",
+           "description": "YYYY-MM-DD"
+          }
+         },
+         "required": [
+          "from"
+         ]
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only orders with all of these tags"
+        }
+       },
+       "required": [
+        "customer"
+       ]
+      }
+     },
+     {
+      "name": "send_reply",
+      "description": "Drafts a reply to a support ticket. It is not sent until a person approves it.",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "ticket": {
+         "type": "string"
+        },
+        "body": {
+         "type": "string",
+         "description": "Plain text, no markup"
+        },
+        "urgent": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "ticket",
+        "body"
+       ]
+      }
+     }
+    ]
+   },
+   "real_tokens": 288
+  },
+  {
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "[{\"id\":1,\"sku\":\"SKU-1000\",\"qty\":0,\"price\":\"0.00\"},{\"id\":2,\"sku\":\"SKU-1037\",\"qty\":1,\"price\":\"3.35\"},{\"id\":3,\"sku\":\"SKU-1074\",\"qty\":2,\"price\":\"6.70\"},{\"id\":4,\"sku\":\"SKU-1111\",\"qty\":3,\"price\":\"10.05\"},{\"id\":5,\"sku\":\"SKU-1148\",\"qty\":4,\"price\":\"13.40\"},{\"id\":6,\"sku\":\"SKU-1185\",\"qty\":5,\"price\":\"16.75\"},{\"id\":7,\"sku\":\"SKU-1222\",\"qty\":6,\"price\":\"20.10\"},{\"id\":8,\"sku\":\"SKU-1259\",\"qty\":0,\"price\":\"23.45\"},{\"id\":9,\"sku\":\"SKU-1296\",\"qty\":1,\"price\":\"26.80\"},{\"id\":10,\"sku\":\"SKU-1333\",\"qty\":2,\"price\":\"30.15\"},{\"id\":11,\"sku\":\"SKU-1370\",\"qty\":3,\"price\":\"33.50\"},{\"id\":12,\"sku\":\"SKU-1407\",\"qty\":4,\"price\":\"36.85\"},{\"id\":13,\"sku\":\"SKU-1444\",\"qty\":5,\"price\":\"40.20\"},{\"id\":14,\"sku\":\"SKU-1481\",\"qty\":6,\"price\":\"43.55\"},{\"id\":15,\"sku\":\"SKU-1518\",\"qty\":0,\"price\":\"46.90\"},{\"id\":16,\"sku\":\"SKU-1555\",\"qty\":1,\"price\":\"50.25\"},{\"id\":17,\"sku\":\"SKU-1592\",\"qty\":2,\"price\":\"53.60\"},{\"id\":18,\"sku\":\"SKU-1629\",\"qty\":3,\"price\":\"56.95\"},{\"id\":19,\"sku\":\"SKU-1666\",\"qty\":4,\"price\":\"60.30\"},{\"id\":20,\"sku\":\"SKU-1703\",\"qty\":5,\"price\":\"63.65\"},{\"id\":21,\"sku\":\"SKU-1740\",\"qty\":6,\"price\":\"67.00\"},{\"id\":22,\"sku\":\"SKU-1777\",\"qty\":0,\"price\":\"70.35\"},{\"id\":23,\"sku\":\"SKU-1814\",\"qty\":1,\"price\":\"73.70\"},{\"id\":24,\"sku\":\"SKU-1851\",\"qty\":2,\"price\":\"77.05\"},{\"id\":25,\"sku\":\"SKU-1888\",\"qty\":3,\"price\":\"80.40\"},{\"id\":26,\"sku\":\"SKU-1925\",\"qty\":4,\"price\":\"83.75\"},{\"id\":27,\"sku\":\"SKU-1962\",\"qty\":5,\"price\":\"87.10\"},{\"id\":28,\"sku\":\"SKU-1999\",\"qty\":6,\"price\":\"90.45\"},{\"id\":29,\"sku\":\"SKU-2036\",\"qty\":0,\"price\":\"93.80\"},{\"id\":30,\"sku\":\"SKU-2073\",\"qty\":1,\"price\":\"97.15\"},{\"id\":31,\"sku\":\"SKU-2110\",\"qty\":2,\"price\":\"100.50\"},{\"id\":32,\"sku\":\"SKU-2147\",\"qty\":3,\"price\":\"103.85\"},{\"id\":33,\"sku\":\"SKU-2184\",\"qty\":4,\"price\":\"107.20\"},{\"id\":34,\"sku\":\"SKU-2221\",\"qty\":5,\"price\":\"110.55\"},{\"id\":35,\"sku\":\"SKU-2258\",\"qty\":6,\"price\":\"113.90\"},{\"id\":36,\"sku\":\"SKU-2295\",\"qty\":0,\"price\":\"117.25\"},{\"id\":37,\"sku\":\"SKU-2332\",\"qty\":1,\"price\":\"120.60\"},{\"id\":38,\"sku\":\"SKU-2369\",\"qty\":2,\"price\":\"123.95\"},{\"id\":39,\"sku\":\"SKU-2406\",\"qty\":3,\"price\":\"127.30\"},{\"id\":40,\"sku\":\"SKU-2443\",\"qty\":4,\"price\":\"130.65\"},{\"id\":41,\"sku\":\"SKU-2480\",\"qty\":5,\"price\":\"134.00\"},{\"id\":42,\"sku\":\"SKU-2517\",\"qty\":6,\"price\":\"137.35\"},{\"id\":43,\"sku\":\"SKU-2554\",\"qty\":0,\"price\":\"140.70\"},{\"id\":44,\"sku\":\"SKU-2591\",\"qty\":1,\"price\":\"144.05\"},{\"id\":45,\"sku\":\"SKU-2628\",\"qty\":2,\"price\":\"147.40\"},{\"id\":46,\"sku\":\"SKU-2665\",\"qty\":3,\"price\":\"150.75\"},{\"id\":47,\"sku\":\"SKU-2702\",\"qty\":4,\"price\":\"154.10\"},{\"id\":48,\"sku\":\"SKU-2739\",\"qty\":5,\"price\":\"157.45\"},{\"id\":49,\"sku\":\"SKU-2776\",\"qty\":6,\"price\":\"160.80\"},{\"id\":50,\"sku\":\"SKU-2813\",\"qty\":0,\"price\":\"164.15\"},{\"id\":51,\"sku\":\"SKU-2850\",\"qty\":1,\"price\":\"167.50\"},{\"id\":52,\"sku\":\"SKU-2887\",\"qty\":2,\"price\":\"170.85\"},{\"id\":53,\"sku\":\"SKU-2924\",\"qty\":3,\"price\":\"174.20\"},{\"id\":54,\"sku\":\"SKU-2961\",\"qty\":4,\"price\":\"177.55\"},{\"id\":55,\"sku\":\"SKU-2998\",\"qty\":5,\"price\":\"180.90\"},{\"id\":56,\"sku\":\"SKU-3035\",\"qty\":6,\"price\":\"184.25\"},{\"id\":57,\"sku\":\"SKU-3072\",\"qty\":0,\"price\":\"187.60\"},{\"id\":58,\"sku\":\"SKU-3109\",\"qty\":1,\"price\":\"190.95\"},{\"id\":59,\"sku\":\"SKU-3146\",\"qty\":2,\"price\":\"194.30\"},{\"id\":60,\"sku\":\"SKU-3183\",\"qty\":3,\"price\":\"197.65\"}]\nWhich rows have qty 0?"
+     }
+    ]
+   },
+   "real_tokens": 1341
+  }
+ ]
+}

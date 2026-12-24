@@ -1,11 +1,12 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { db } from './db.js';
-import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS } from './pipeline.js';
+import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS, images, imageTokens } from './pipeline.js';
 import { toOpenAI, toAnthropic, toSse, droppedTools } from './anthropic.js';
 import { checkParams } from './params.js';
 import { fromResponses, toResponse, toResponseSse, responsesSink } from './responses.js';
 import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
+import { countBody, factor } from './tokens.js';
 import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
@@ -436,12 +437,15 @@ export const routes = {
   'POST /v1/responses': (req, res) => responsesDoor(req, res),
   'POST /responses': (req, res) => responsesDoor(req, res), // clients configured with a base URL that has no /v1
 
-  // shortcut: chars/4 estimate, not a real tokenizer; upgrade if Claude Code's context budgeting needs accuracy
+
   'POST /v1/messages/count_tokens': async (req, res) => {
     const no = badKey(auth(req));
     if (no) return aerr(res, ...no);
     const body = await readJson(req);
-    send(res, 200, { input_tokens: Math.ceil(JSON.stringify([body.system, body.messages, body.tools]).length / 4) });
+    if (!Array.isArray(body?.messages)) return aerr(res, 400, '"messages" must be an array', 'invalid_request', {}, 'messages');
+    const o = toOpenAI(body), id = bareModel(body.model ?? ''), m = available().find(x => x.id === id);
+    // auto has no model yet: the count is gpt-oss's, the family it starts with
+    send(res, 200, { input_tokens: Math.ceil(countBody(o) * (m ? factor(m.id) : 1)) + images(o) * (m ? imageTokens(m) : 2048) });
   },
 };
 

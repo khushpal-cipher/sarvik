@@ -247,6 +247,48 @@ test('a provider refusal names the field and the limit, and never copies the pro
   assert.doesNotMatch(text, /SECRET_PROMPT/);
 });
 
+// the fake provider always says 100 tokens, which would teach a wrong correction
+const unlearn = () => db.exec('update requests set tokens_est = null');
+const words = n => 'dog '.repeat(n); // one token and four characters each, so the count is the same without the tokenizer
+test('200,000 tokens are refused before any upstream call, with both numbers', async () => {
+  unlearn();
+  const before = bodies.length, r = await chat(ask(words(200_000))), e = (await r.json()).error;
+  assert.deepEqual([r.status, e.code, e.param], [400, 'context_too_long', 'messages']);
+  assert.equal(bodies.length, before, 'nothing was sent');
+  assert.match(e.message, /about 200,\d{3} tokens.*131,072/);
+  assert.ok(e.needed_tokens > 199_000 && e.limit_tokens === 131_072);
+});
+
+test('90,000 tokens skip the rung that cannot take them and go to one that can', async () => {
+  unlearn();
+  // 65,536 of output next to 90,000 of prompt does not fit in 131,072; the next rung gives 16,384 at most, so it does
+  const before = bodies.length, r = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 65_536, ...ask(words(90_000)) }), b = await r.json();
+  assert.equal(r.status, 200);
+  assert.deepEqual(bodies.slice(before).map(x => x.model), ['qwen3-32b']);
+  assert.deepEqual([b.kif.fallback.used, b.kif.fallback.from, b.kif.fallback.reason], [true, 'gpt-oss-20b', 'too_long']);
+  assert.match(b.kif.rule, /gpt-oss-20b cannot take about 90,\d{3} tokens/);
+  assert.ok(lastRow().tokens_est > 89_000, 'the estimate is kept next to the real count');
+});
+
+test('a prompt over a free lane\'s tokens a minute is refused with that limit, not with the provider\'s 413', async () => {
+  unlearn();
+  process.env.FAKE_UPSTREAM_TPM = '8000';
+  try {
+    const before = bodies.length, r = await chat(ask(words(12_000))), e = (await r.json()).error;
+    assert.deepEqual([r.status, e.code, e.limit_tokens], [400, 'context_too_long', 8000]);
+    assert.match(e.message, /this free lane accepts 8,000 tokens a minute and this request needs about 12,\d{3}/);
+    assert.equal(bodies.length, before);
+    assert.equal((await chat(ask(words(5_000)))).status, 200);
+  } finally { delete process.env.FAKE_UPSTREAM_TPM; }
+});
+
+test('the free Groq lanes carry their tokens a minute, and a paid plan can raise it', async () => {
+  const { available } = await import('../src/upstream.js');
+  const tpm = env => available({ KIF_KEYLESS: '0', GROQ_API_KEY: 'x', ...env }, null).map(m => m.providers[0].tpm);
+  assert.deepEqual(tpm({}), [8000, 8000, 8000]);
+  assert.deepEqual(tpm({ KIF_GROQ_TPM: '250000' }), [250000, 250000, 250000]);
+});
+
 test('too long for one model climbs to the next; too long for all is 400 context_too_long', async () => {
   const long = groq(413, { message: 'Request too large for model `openai/gpt-oss-20b` in organization `org_SECRET` on tokens per minute (TPM): Limit 8000, Requested 11150, please reduce', type: 'tokens', code: 'rate_limit_exceeded' });
   script.push(long);

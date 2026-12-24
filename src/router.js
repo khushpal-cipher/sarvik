@@ -1,4 +1,5 @@
 import { callModel, stallMs } from './upstream.js';
+import { countText } from './tokens.js';
 
 export const LOW = 0.35, HIGH = 0.65;
 
@@ -16,7 +17,7 @@ export function features(body) {
   const type = body.response_format && body.response_format.type !== 'text' ? 'json'
     : tools ? 'agent_step' : CODE.test(last) ? 'code' : 'text';
   return {
-    type, tokens: Math.ceil(all.length / 4), tools, depth: msgs.length,
+    type, tokens: countText(all), tools, depth: msgs.length,
     hard: HARD.filter(k => last.includes(k)).length, easy: EASY.filter(k => last.includes(k)).length,
   };
 }

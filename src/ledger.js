@@ -19,10 +19,10 @@ export function settle({ attempts, final, baseline, factor = 1, verified, cacheH
 
 export function record(r) {
   db.prepare(`insert into requests (ts,team,key_id,tags,requested_model,baseline_model,tier_path,served_model,gates,
-    tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,verified,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression)
+    tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,verified,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression,tokens_est)
     values (:ts,:team,:key_id,:tags,:requested_model,:baseline_model,:tier_path,:served_model,:gates,
-    :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:verified,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression)`)
-    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, ...r });
+    :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:verified,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression,:tokens_est)`)
+    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, tokens_est: null, ...r });
 }
 
 const SAVED = 'sum(case when verified then baseline_usd-actual_usd else 0 end)';

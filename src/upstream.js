@@ -27,12 +27,12 @@ export function available(env = process.env, ollama = local.ollama) {
   const off = offline(env);
   return cfg.models.map(m => {
     const providers = env.FAKE_UPSTREAM_URL
-      ? (off && !env.FAKE_UPSTREAM_LOCAL ? [] : [{ name: 'fake', kind: 'local', base_url: env.FAKE_UPSTREAM_URL, model: m.id, ...Object.values(m.lanes)[0] }])
+      ? (off && !env.FAKE_UPSTREAM_LOCAL ? [] : [{ name: 'fake', kind: 'local', base_url: env.FAKE_UPSTREAM_URL, model: m.id, ...Object.values(m.lanes)[0], tpm: Number(env.FAKE_UPSTREAM_TPM) || undefined }])
       : Object.entries(cfg.providers).flatMap(([name, p]) => {
           const model = m.upstream[name], k = kind(p), lane = m.lanes?.[name];
           if (!model || (off && k !== 'local')) return [];
           if (k === 'keyless' && env.KIF_KEYLESS === '0') return []; // keyless tier switched off
-          if (k === 'key') return env[p.key_env] ? [{ name, kind: k, base_url: p.base_url, key: env[p.key_env], model, ...lane }] : [];
+          if (k === 'key') return env[p.key_env] ? [{ name, kind: k, base_url: p.base_url, key: env[p.key_env], model, ...lane, tpm: Number(env[p.tpm_env]) || lane?.tpm }] : [];
           if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model, ...lane }] : [];
           return [{ name, kind: k, base_url: p.base_url, model, ...lane }];
         }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);

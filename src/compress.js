@@ -1,7 +1,8 @@
 import { jaccard } from './cache.js';
+import { countText as estTokens } from './tokens.js';
 
 // Context compression by selection: whole passages are kept byte-identical or dropped, never rewritten.
-export const estTokens = s => Math.ceil(s.length / 4); // same convention as count_tokens
+export { estTokens }; // the same count as count_tokens
 
 export const STOP = new Set(('the and for are but not you your with this that from have has had was were will would can could ' +
   'should into about what when where which who whom how why its our their there them they then than also just very more most ' +

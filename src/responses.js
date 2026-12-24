@@ -116,16 +116,16 @@ export function responsesSink(res, b, head) {
   let n = 0, start, text = '', msg = null, finish = null;
   const calls = [], ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data }, withAliases)}\n\n`);
   const items = () => [...(msg ? [msg] : []), ...calls.filter(Boolean)];
-  const doneAll = () => {
+  const doneAll = (status = 'completed') => {
     if (msg) {
       const at = { item_id: msg.id, output_index: msg.index, content_index: 0 }, part = { type: 'output_text', text, annotations: [] };
       ev('response.output_text.done', { ...at, text, logprobs: [] });
       ev('response.content_part.done', { ...at, part });
-      ev('response.output_item.done', { output_index: msg.index, item: msg.item = { type: 'message', id: msg.id, status: 'completed', role: 'assistant', content: [part] } });
+      ev('response.output_item.done', { output_index: msg.index, item: msg.item = { type: 'message', id: msg.id, status, role: 'assistant', content: [part] } });
     }
     for (const c of calls.filter(Boolean)) {
       ev('response.function_call_arguments.done', { item_id: c.id, output_index: c.index, name: c.name, arguments: c.args });
-      ev('response.output_item.done', { output_index: c.index, item: c.item = { type: 'function_call', id: c.id, call_id: c.call_id, name: c.name, arguments: c.args, status: 'completed' } });
+      ev('response.output_item.done', { output_index: c.index, item: c.item = { type: 'function_call', id: c.id, call_id: c.call_id, name: c.name, arguments: c.args, status } });
     }
   };
   let next = 0;
@@ -171,8 +171,9 @@ export function responsesSink(res, b, head) {
       res.end();
     },
     fail: (message, kif, code = 'upstream_unavailable') => {
-      doneAll();
+      doneAll('incomplete');
       ev('response.failed', { response: { ...start, status: 'failed', error: { code, message }, output: items().map(i => i.item), kif } });
+      ev('error', { code, message, param: null }); // the OpenAI SDK throws on this event only; response.failed alone it hands back as a result
       res.end();
     },
   };

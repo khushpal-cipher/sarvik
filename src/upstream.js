@@ -100,7 +100,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
   try {
     for (const p of model.providers) {
       const ac = new AbortController();
-      let quiet, opened = false, started = false;
+      let quiet, opened = false, started = false, finished = false;
       const arm = (code, ms) => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(timedOut(code, ms)), ms); };
       arm('first_output_timeout', firstOutputMs());
       try {
@@ -131,6 +131,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
             try { c = JSON.parse(data); } catch { throw new Error('malformed stream chunk from upstream'); } // never quote it
             if (c.error) throw new Error('the provider reported an error'); // its text can quote the prompt
             const ch = c.choices?.[0];
+            if (ch?.finish_reason) finished = true;
             if (!started && (ch?.finish_reason || Object.entries(ch?.delta ?? {}).some(([k, v]) => k !== 'role' && v?.length))) { started = true; arm('stall_timeout', stallMs()); }
             const u = c.usage ?? c.x_groq?.usage;
             if (u) usage = u;
@@ -138,6 +139,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
             if (c.choices?.length) { chars += (c.choices[0].delta?.content ?? '').length; if (onChunk(c) === false) return { usage, chars, id, created, cut: true }; }
           }
         }
+        if (!finished) throw new Error('the stream ended in the middle of the answer');
         return { usage, chars, id, created };
       } catch (e) {
         last = Object.assign(e, { model: model.id, upstreamModel: p.model });

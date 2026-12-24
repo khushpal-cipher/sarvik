@@ -260,7 +260,8 @@ const sseSink = res => ({
   open: kif => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'raw', 'x-kif-gate': 'off', ...kifHeaders(kif) }),
   write: c => res.write(`data: ${JSON.stringify(c, withAliases)}\n\n`),
   close: tail => res.end(`data: ${JSON.stringify(tail, withAliases)}\n\ndata: [DONE]\n\n`),
-  fail: (message, kif, code = 'upstream_unavailable') => res.end(`data: ${JSON.stringify({ ...errBody(message, code), kif }, withAliases)}\n\ndata: [DONE]\n\n`),
+  // no [DONE] after an error: some clients read it as a complete answer
+  fail: (message, kif, code = 'upstream_unavailable') => res.end(`data: ${JSON.stringify({ ...errBody(message, code), kif }, withAliases)}\n\n`),
 });
 
 // Gate on: the gate needs the whole answer before anything can be sent, so the stream is buffered: one content chunk

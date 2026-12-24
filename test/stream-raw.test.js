@@ -42,6 +42,7 @@ const upstream = http.createServer((req, res) => {
       await new Promise(r => setTimeout(r, +slow[2]));
     }
     if (raw.includes('ERROR_CHUNK')) { res.write(chunk({ content: 'Hel' })); return res.end('data: {"error":{"message":"SECRET","type":"server_error"}}\n\ndata: [DONE]\n\n'); }
+    if (raw.includes('SHORT_END')) return res.end(chunk({ content: 'Hel' })); // ends cleanly with no finish_reason
     const parts = ['Hello', ' there,', ' world.'];
     for (const [i, p] of parts.entries()) {
       res.write(chunk(i ? { content: p } : { role: 'assistant', content: p }));
@@ -150,8 +151,8 @@ test('gate off: a drop mid-stream ends the stream with an error event, and the r
   const r = await ask('MID_FAIL please', OFF, { max_tokens: 40 });
   const ev = await events(r);
   assert.deepEqual(ev.filter(e => e.data.choices?.length).map(e => e.data.choices[0].delta.content), ['Hello', ' there,']);
-  assert.equal(ev.at(-2).data.error.code, 'upstream_unavailable');
-  assert.match(ev.at(-2).data.error.message, /^upstream stopped mid-stream/);
+  assert.equal(ev.at(-1).data.error.code, 'upstream_unavailable');
+  assert.match(ev.at(-1).data.error.message, /^upstream stopped mid-stream/);
   const row = lastRow();
   assert.match(row.route_reason, /provider sent no usage: charged the held maximum/);
   assert.ok(row.actual_usd > 0);
@@ -295,7 +296,7 @@ test('a stop sequence split over two deltas ends the raw stream at the match and
 test('timeouts in a raw stream: a slow start may outlast the stall limit; no first output, a stall, and headers that never come each have their code', async () => {
   process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS = '700';
   process.env.KIF_STALL_TIMEOUT_MS = '300';
-  const failed = async text => (await events(await ask(text, OFF))).at(-2).data.error;
+  const failed = async text => (await events(await ask(text, OFF))).at(-1).data.error;
   try {
     const ok = await events(await ask('SLOW_START_450', OFF));
     assert.equal(ok.filter(e => e.data.choices?.length).map(e => e.data.choices[0].delta.content ?? '').join(''), 'Hello there, world.');
@@ -309,7 +310,29 @@ test('timeouts in a raw stream: a slow start may outlast the stall limit; no fir
 });
 
 test('an error the provider sends inside a stream ends it as an error, without its text', async () => {
-  const ev = await events(await ask('ERROR_CHUNK', OFF)), { error } = ev.at(-2).data;
+  const ev = await events(await ask('ERROR_CHUNK', OFF)), { error } = ev.at(-1).data;
   assert.equal(error.code, 'upstream_unavailable');
   assert.doesNotMatch(JSON.stringify(ev), /SECRET/);
+});
+
+// ---- item 14: a broken stream must look broken to the official SDKs ----
+const sdk = name => import(name).then(m => m.default, () => null); // dev dependencies: skipped without npm install
+test('a stream cut after two pieces makes the OpenAI SDK throw, on chat and on Responses, instead of returning half an answer', async t => {
+  const OpenAI = await sdk('openai');
+  if (!OpenAI) return t.skip('openai is not installed');
+  const c = new OpenAI({ baseURL: base + '/v1', apiKey: 'kif_stream_test', maxRetries: 0, defaultHeaders: OFF });
+  const messages = [{ role: 'user', content: 'MID_FAIL' }], got = [];
+  await assert.rejects(async () => { for await (const x of await c.chat.completions.create({ model: 'kif/gpt-oss-20b', stream: true, messages })) got.push(x.choices[0]?.delta?.content); }, /stopped mid-stream/);
+  assert.deepEqual(got, ['Hello', ' there,'], 'what had arrived was delivered first');
+  await assert.rejects(c.chat.completions.stream({ model: 'kif/gpt-oss-20b', messages }).finalChatCompletion(), /stopped mid-stream/);
+  await assert.rejects(async () => { for await (const _ of await c.responses.create({ model: 'kif/gpt-oss-20b', stream: true, input: 'MID_FAIL' })); }, /stopped mid-stream/);
+  await assert.rejects(c.responses.stream({ model: 'kif/gpt-oss-20b', input: 'MID_FAIL' }).finalResponse(), /stopped mid-stream/);
+});
+
+test('no [DONE] after an error, and a provider that closes politely in the middle of an answer is an error too', async () => {
+  for (const text of ['MID_FAIL', 'SHORT_END']) {
+    const ev = await events(await ask(text, OFF));
+    assert.equal(ev.at(-1).data.error?.code, 'upstream_unavailable', text);
+    assert.ok(!ev.some(e => e.data === '[DONE]'), text);
+  }
 });

@@ -245,7 +245,7 @@ ${h2('cost', 'What the raw stream gives up')}
 </ul>
 <p>Budgets still hold: the model's worst case is reserved before the call. If the provider sends no usage, the row is charged that worst case, so a person's cap stays a hard limit.</p>
 ${h2('failures', 'Failures')}
-<p>A failure before the first byte is an ordinary JSON error (${c('429')}, ${c('504')}, ${c('400')} or ${c('502')}). After the first byte it can only be reported in the stream: a last ${c('data:')} line with ${c('{"error": {..., "code": "upstream_unavailable"}}')} and the metadata block, then ${c('[DONE]')}.</p>
+<p>A failure before the first byte is an ordinary JSON error (${c('429')}, ${c('504')}, ${c('400')} or ${c('502')}). After the first byte it can only be reported in the stream: a last ${c('data:')} line with ${c('{"error": {..., "code": "upstream_unavailable"}}')} and the metadata block, and no ${c('[DONE]')}, which some clients would read as a complete answer. On ${c('/v1/responses')} it is ${c('response.failed')} followed by an ${c('error')} event. The official SDKs throw on these.</p>
 ${h2('refusals', 'Refusals')}
 ${table(['Request', 'Answer'], [
   [`${c(H + 'gate: off')} on ${c('/v1/messages')}`, c('400') + ': that door always runs the gate and buffers.'],

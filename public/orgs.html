@@ -53,9 +53,15 @@
         <div><label for="kcap">Monthly cap, USD (empty for none)</label><input id="kcap" type="number" min="0" step="any"></div>
         <button type="submit">Create key</button>
       </form>
+      <form id="provider">
+        <div><label for="pname">This organisation's own provider key</label><select id="pname"></select></div>
+        <div><label for="pkey">Key, stored encrypted and never shown again</label><input id="pkey" type="password" autocomplete="off" required></div>
+        <button type="submit">Store provider key</button>
+      </form>
       <p id="newkey" hidden></p>
       <div class="wrap"><table id="members"></table></div>
       <div class="wrap" id="invited"><table id="invites"></table></div>
+      <div class="wrap" id="provided"><table id="providers"></table></div>
     </section>
   </div>
 </main>
@@ -106,6 +112,10 @@ async function open(name) {
     o.members.map(m => [m.person, usd(m.monthly_cap_usd), String(m.requests), usd(m.spent_usd), keysOf(m), act(`Remove ${m.person}`,
       `Remove ${m.person} from ${o.name}? All their keys stop working at once. This cannot be undone; adding the name again makes a new person.`,
       () => api(`/api/orgs/${encodeURIComponent(o.name)}/members/${encodeURIComponent(m.person)}`, null, 'DELETE'), `Removed ${m.person}.`)]), 'No members yet.');
+  $('provided').hidden = !o.provider_keys.length;
+  table($('providers'), [['Own provider key'], ['Stored'], ['Remove']], o.provider_keys.map(k => [k.provider, new Date(k.created).toLocaleString(),
+    act(`Remove the ${k.provider} key`, `Remove ${o.name}'s own ${k.provider} key? Their calls to ${k.provider} go out on the gateway's key from then on, if it has one.`,
+      () => api(`/api/orgs/${encodeURIComponent(o.name)}/provider-keys/${k.provider}`, null, 'DELETE'), `Removed the ${k.provider} key.`)]), '');
   $('invited').hidden = !o.invites.length;
   table($('invites'), [['Invited'], ['Monthly budget', 1], ['Link works until'], ['Withdraw']], o.invites.map(i => [i.person, usd(i.monthly_cap_usd), new Date(i.expires).toLocaleString(),
     act(`Withdraw ${i.person}`, `Withdraw the invite for ${i.person}? The link stops working at once.`,
@@ -162,6 +172,13 @@ $('member').addEventListener('submit', async e => {
     $('member').reset(); await load(); status(`Saved ${m.person}: ${usd(m.monthly_cap_usd)} a month.`);
   } catch (err) { status(err.message, true); }
 });
+$('provider').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('pname').value;
+  try { await api(`/api/orgs/${encodeURIComponent(current)}/provider-keys/${name}`, { key: $('pkey').value }, 'PUT'); $('provider').reset(); await load(); status(`Stored the ${name} key for ${current}.`); }
+  catch (err) { status(err.message, true); }
+});
+fetch('/api/config').then(r => r.json()).then(c => $('pname').append(...c.providers.filter(p => p.org_key).map(p => new Option(p.name))));
 load();
 </script>
 </body>

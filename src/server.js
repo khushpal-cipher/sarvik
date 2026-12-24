@@ -10,6 +10,7 @@ import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
 import { take } from './limits.js';
+import { keysFor, storable, saveProviderKey, dropProviderKey, listProviderKeys } from './secrets.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
@@ -324,8 +325,9 @@ function sendSse(res, r) {
 }
 
 // One models-and-prices source of truth: models.json, read through config(); available() says what is live.
-function modelInfo(id) {
-  const bare = bareModel(id), live = available(), base = { object: 'model', created: 0, owned_by: SLUG };
+const liveFor = a => available(undefined, undefined, keysFor(a.team)); // what this key's team can reach, with its own provider keys
+function modelInfo(id, live) {
+  const bare = bareModel(id), base = { object: 'model', created: 0, owned_by: SLUG };
   if (bare === 'auto') return { id: MODEL_PREFIX + 'auto', ...base, kif: { router: true, task_policy: POLICY,
     ladder: [...live].sort((x, y) => x.tier - y.tier).map(m => MODEL_PREFIX + m.id) } };
   const m = config().models.find(x => x.id === bare);
@@ -347,7 +349,8 @@ export function publicConfig() {
       price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false, reasoning: !!m.reasoning, live: live.some(x => x.id === m.id) })),
     task_policy: POLICY,
     providers: Object.entries(cfg.providers).map(([name, p]) => ({ name, live: lanes.has(name),
-      keyless: !p.key_env && !p.url_env, enabled_by: p.key_env ?? p.url_env ?? null })), // the variable's name, never its value
+      keyless: !p.key_env && !p.url_env, enabled_by: p.key_env ?? p.url_env ?? null, // the variable's name, never its value
+      org_key: storable(p) })), // an organisation can store its own key for it
     provider_order: ['configured key', 'local Ollama (if running)', 'keyless (last resort)'],
     offline: offline(),
     baselines: Object.keys(cfg.baselines), default_baseline: cfg.default_baseline,
@@ -427,16 +430,21 @@ export const routes = {
   'POST /api/orgs': async (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, saveOrg(await readJson(req))); },
   'GET /api/orgs/*': (req, res, url) => { const team = decodeURIComponent(url.pathname.slice('/api/orgs/'.length)), no = refused(req, 'usage:team', team);
     if (no) return fail(res, ...no);
-    send(res, 200, getOrg(team)); },
+    send(res, 200, { ...getOrg(team), provider_keys: listProviderKeys(team) }); },
   'POST /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
     const m = /^\/api\/orgs\/([^/]+)\/(members|invites)$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, (m[2] === 'invites' ? invite : addMember)(decodeURIComponent(m[1]), await readJson(req))); },
   'POST /api/join': async (req, res) => send(res, 200, join(await readJson(req)), { 'cache-control': 'no-store' }), // the invite itself is the permission
-  'DELETE /api/orgs/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
-    const m = /^\/api\/orgs\/([^/]+)\/(members|invites)\/([^/]+)$/.exec(url.pathname);
+  'PUT /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+    const m = /^\/api\/orgs\/([^/]+)\/provider-keys\/([^/]+)$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
-    send(res, 200, (m[2] === 'invites' ? withdrawInvite : removeMember)(decodeURIComponent(m[1]), decodeURIComponent(m[3]))); },
+    const team = getOrg(decodeURIComponent(m[1])).name; // a key is stored only for an organisation that exists
+    send(res, 200, saveProviderKey(team, decodeURIComponent(m[2]), await readJson(req))); },
+  'DELETE /api/orgs/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+    const m = /^\/api\/orgs\/([^/]+)\/(members|invites|provider-keys)\/([^/]+)$/.exec(url.pathname);
+    if (!m) return fail(res, 404, 'not found', 'not_found');
+    send(res, 200, ({ members: removeMember, invites: withdrawInvite, 'provider-keys': dropProviderKey })[m[2]](decodeURIComponent(m[1]), decodeURIComponent(m[3]))); },
   'POST /api/keys': async (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, createKey(await readJson(req))); },
   'POST /api/keys/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
     const m = /^\/api\/keys\/([^/]+)\/revoke$/.exec(url.pathname);
@@ -445,18 +453,18 @@ export const routes = {
 
   'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
   'GET /v1/models': (req, res) => {
-    const ant = req.headers['anthropic-version'], no = badKey(auth(req));
+    const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
     if (no) return (ant ? aerr : fail)(res, ...no);
-    const data = [MODEL_PREFIX + 'auto', ...available().map(m => MODEL_PREFIX + m.id)].map(modelInfo);
+    const live = liveFor(a), data = [MODEL_PREFIX + 'auto', ...live.map(m => MODEL_PREFIX + m.id)].map(id => modelInfo(id, live));
     if (ant) return send(res, 200, { data: data.map(anthropicModel), has_more: false, first_id: data[0].id, last_id: data.at(-1).id });
     send(res, 200, { object: 'list', data });
   },
   // GET /v1/models/{id} and /v1/models/{id}/endpoints; ids may carry the <slug>/ prefix or the old kif/ one
   'GET /v1/models/*': (req, res, url) => {
-    const ant = req.headers['anthropic-version'], no = badKey(auth(req));
+    const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
     if (no) return (ant ? aerr : fail)(res, ...no);
     const rest = decodeURIComponent(url.pathname.slice('/v1/models/'.length)), ep = rest.endsWith('/endpoints');
-    const m = modelInfo(ep ? rest.slice(0, -'/endpoints'.length) : rest);
+    const m = modelInfo(ep ? rest.slice(0, -'/endpoints'.length) : rest, liveFor(a));
     if (!m) return (ant ? aerr : fail)(res, 404, `unknown model "${rest}"`, ant ? 'model_not_found' : 'invalid_request');
     if (ant && !ep) return send(res, 200, anthropicModel(m));
     send(res, 200, ep ? { id: m.id, object: 'list', data: m.kif.endpoints ?? [] } : m);
@@ -491,11 +499,11 @@ export const routes = {
 
 
   'POST /v1/messages/count_tokens': async (req, res) => {
-    const no = badKey(auth(req));
+    const a = auth(req), no = badKey(a);
     if (no) return aerr(res, ...no);
     const body = await readJson(req);
     if (!Array.isArray(body?.messages)) return aerr(res, 400, '"messages" must be an array', 'invalid_request', {}, 'messages');
-    const o = toOpenAI(body), id = bareModel(body.model ?? ''), m = available().find(x => x.id === id);
+    const o = toOpenAI(body), id = bareModel(body.model ?? ''), m = liveFor(a).find(x => x.id === id);
     // auto has no model yet: the count is gpt-oss's, the family it starts with
     send(res, 200, { input_tokens: Math.ceil(countBody(o) * (m ? factor(m.id) : 1)) + images(o) * (m ? imageTokens(m) : 2048) });
   },

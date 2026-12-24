@@ -145,6 +145,7 @@ const TABLE = {
   'GET /api/stats': { expect: adminOnly(200) }, 'GET /api/orgs': { expect: adminOnly(200) }, 'POST /api/orgs': { body: { name: '../x' }, expect: adminOnly(400) },
   'GET /api/orgs/*': { path: '/api/orgs/rights', expect: [401, 403, 403, 200, 200, 403, 401, 200] },
   'POST /api/orgs/*': { path: '/api/orgs/nobody/members', body: { person: 'x' }, expect: adminOnly(404) },
+  'PUT /api/orgs/*': { path: '/api/orgs/nobody/provider-keys/groq', body: { key: 'x' }, expect: adminOnly(404) },
   'DELETE /api/orgs/*': { path: '/api/orgs/nobody/members/x', expect: adminOnly(404) },
   'POST /api/join': { body: {}, expect: Array(8).fill(404) },
   'POST /api/keys': { body: {}, expect: adminOnly(400) }, 'POST /api/keys/*': { path: '/api/keys/none/revoke', expect: adminOnly(404) },

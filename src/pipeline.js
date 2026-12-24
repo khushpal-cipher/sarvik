@@ -9,6 +9,7 @@ import { compressMessages } from './compress.js';
 import { toolSearch, wanted } from './toolsearch.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
 import { settle, record, cost, r8, teamId } from './ledger.js';
+import { keysFor } from './secrets.js';
 import { costByTag } from './status.js';
 import { countBody, countText, factor, exact } from './tokens.js';
 import { db } from './db.js';
@@ -135,7 +136,7 @@ async function chat(body, ctx, sf) {
   for (const n of ctx.notes ?? []) warn(n);
   if (ctx.dropped?.length) kif.dropped_tools = ctx.dropped;
   if (body.tools?.length > MAX_TOOLS && !(wanted(ctx) && !ctx.sink)) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
-  const live = available().filter(m => !m.named_only || m.id === d.pick); // named_only: never Auto's choice, nor a fallback
+  const live = available(undefined, undefined, keysFor(ctx.team)).filter(m => !m.named_only || m.id === d.pick); // named_only: never Auto's choice, nor a fallback
   let models = images(body) ? forImages(live) : live;
   if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3.8-27b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
   if (!models.length && offline()) return fail(503, 'offline mode (KIF_OFFLINE=1) allows only a local provider, and none is running: start Ollama with a model pulled, or set OLLAMA_URL', 'no_provider');

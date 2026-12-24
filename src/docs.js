@@ -488,6 +488,12 @@ curl -X POST ${BASE}/api/orgs -H "x-admin-key: $KIF_ADMIN_KEY" \\
 curl -X POST ${BASE}/api/orgs/acme/members -H "x-admin-key: $KIF_ADMIN_KEY" \\
   -H "content-type: application/json" -d '{"person":"alice","monthly_cap_usd":25}'`)}
 <p>From the command line, ${c('node scripts/keys.js budget <team> <person> <usd | none>')} sets a person's budget, and ${c('node scripts/keys.js create <team> --person <name>')} gives them another key.</p>
+${h2('provider-keys', 'An organisation\'s own provider keys')}
+<p>With ${c('KIF_SECRET_KEY')} set on the gateway (any long random string; keep it, and not next to the ledger file), an organisation can have its own key for Groq, NVIDIA and the other providers that need only a key. Its calls to that provider go out on that key, and nobody else's do:</p>
+${pre(`
+curl -X PUT ${BASE}/api/orgs/acme/provider-keys/groq -H "x-admin-key: $KIF_ADMIN_KEY" \\
+  -H "content-type: application/json" -d '{"key":"..."}'`)}
+<p>The key is stored encrypted (AES-256-GCM) and never shown again: ${c('GET /api/orgs/{name}')} lists only which providers have one, in ${c('provider_keys')}. ${c('DELETE')} on the same address removes it. If ${c('KIF_SECRET_KEY')} is changed or missing, stored keys do not open, and that provider is off for the organisation; the gateway's own key is not used instead. Caps and prices work as before. For a provider the organisation stored no key for, the gateway's own key is used.</p>
 ${h2('holds', 'How the caps hold')}
 <p>Before each billed call (the answer, each escalation, the router's classifier and the sampled judge), the gateway reserves that call's worst case at that model's price: the bytes sent plus the most tokens it may write. The reservation checks the key's cap, the person's budget and the organisation cap together, under one write lock, counting the ledger and every reservation still running, so parallel requests cannot overspend, also over several gateway processes on one ledger file. Reservations are released once the ledger row is written. One left by a process that died stops counting after 76 minutes (less with a lower ${c('KIF_FIRST_OUTPUT_TIMEOUT_MS')}); what the provider charged for that call is then not in the ledger. A request with a cap or budget and no ${c('max_tokens')} gets ${c('max_tokens: 4096')}, so the worst case is known.</p>
 ${h2('refusals', 'Refusals')}

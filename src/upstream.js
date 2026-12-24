@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const cfg = JSON.parse(readFileSync(new URL('../models.json', import.meta.url)));
 export const config = () => cfg;
@@ -23,7 +24,8 @@ export async function probeOllama(env = process.env) {
   return local.ollama;
 }
 
-export function available(env = process.env, ollama = local.ollama) {
+// own: an organisation's own provider keys by provider (secrets.js), used in place of the server's; null = off for them.
+export function available(env = process.env, ollama = local.ollama, own = {}) {
   const off = offline(env);
   return cfg.models.map(m => {
     const providers = env.FAKE_UPSTREAM_URL
@@ -33,7 +35,8 @@ export function available(env = process.env, ollama = local.ollama) {
           if (!model || (off && k !== 'local')) return [];
           if (k === 'keyless' && env.KIF_KEYLESS === '0') return []; // keyless tier switched off
           // base_env: the address may come from the environment; Cloudflare's holds the account id, so without it that lane is off
-          if (k === 'key') return env[p.key_env] && (env[p.base_env] || p.base_url) ? [{ name, kind: k, base_url: env[p.base_env] || p.base_url, key: env[p.key_env], model, ...lane, timeout_ms: p.timeout_ms, tpm: Number(env[p.tpm_env]) || lane?.tpm }] : [];
+          const theirs = name in own, key = theirs ? own[name] : env[p.key_env];
+          if (k === 'key') return key && (env[p.base_env] || p.base_url) ? [{ name, kind: k, base_url: env[p.base_env] || p.base_url, key, model, ...lane, timeout_ms: p.timeout_ms, tpm: !theirs && Number(env[p.tpm_env]) || lane?.tpm }] : [];
           if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model, ...lane }] : [];
           return [{ name, kind: k, base_url: p.base_url, model, ...lane }];
         }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
@@ -110,7 +113,8 @@ export function cap(p, body) {
 // What each lane has left, from its last answer: Groq sends the tokens and requests that remain, and a 429 says when to
 // come back. A lane that is resting, or has less left than this request needs (p.need), goes to the back of the line.
 // shortcut: in memory, per process; two gateways on one key each learn it for themselves, share it through the ledger if that matters
-const lanes = new Map(), laneKey = p => `${p.base_url} ${p.model}`;
+// Each provider account has its own limits, so the lane is told apart by its key too (kept as a hash).
+const lanes = new Map(), laneKey = p => `${p.base_url} ${p.model} ${p.key ? createHash('sha256').update(p.key).digest('hex') : ''}`;
 export const laneReset = () => lanes.clear();
 const MOMENT_MS = 5000; // the longest wait for a lane when no other one is free
 const ms = s => { // "17h2m24s", "25.8s", "757ms", or plain seconds

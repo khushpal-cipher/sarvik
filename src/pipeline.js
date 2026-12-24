@@ -4,7 +4,7 @@ import { features, score, askTier, textOf, LOW, HIGH } from './router.js';
 import { runGate, judge, opening } from './gates.js';
 import { liveAttempt, sendRest, sendTail, sendWhole, LIVE } from './live.js';
 import { matcher } from './stops.js';
-import { cacheable, cacheKey, lastUser, lookup, store } from './semcache.js';
+import { cacheable, fileUnder, lastUser, lookup, store } from './semcache.js';
 import { compressMessages } from './compress.js';
 import { toolSearch, wanted } from './toolsearch.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
@@ -222,7 +222,7 @@ async function chat(body, ctx, sf) {
 
   // 1. cache: answers without a model call
   // offline: no cache read or write, so no prompt or answer is stored
-  const ck = !ctx.sink && !offline() && cacheable(body, ctx) ? cacheKey(body, floor ? `${ctx.dataVersion}\0tier ${floor}` : ctx.dataVersion, ctx.team ?? null) : null;
+  const ck = !ctx.sink && !offline() && cacheable(body, ctx) ? fileUnder(body, ctx, floor) : null;
   let hit = ck && await lookup(ck, lastUser(body));
   for (const k = ck && ck + '\0' + lastUser(body); ck && !hit;) {
     const leader = inflight.get(k);
@@ -529,7 +529,7 @@ async function chat(body, ctx, sf) {
   }
   if (!released) named(final.m.id);
   if (final.lowered) kif.max_tokens_lowered = final.lowered; else delete kif.max_tokens_lowered;
-  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion, Date.now(), teamId(ctx.team));
+  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion ?? null, Date.now(), teamId(ctx.team));
   Object.assign(kif, { served_by: { model: final.m.id, ...final.resp.lane }, gate: { passed: final.g.ok, escalations,
     ...(!final.g.ok && { reason: final.g.reason, ...(released && { late: true }) }) }, cost_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved,
     ...(failures.length && { failures }) });

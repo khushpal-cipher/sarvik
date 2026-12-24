@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { STOP } from './compress.js';
 // Freshness rule, key (incl. team) and last-user extraction are unchanged from cache.js.
-export { cacheable, cacheKey, lastUser } from './cache.js';
+export { cacheable, cacheKey, fileUnder, lastUser } from './cache.js';
 
 const TTL = 7 * 24 * 3600 * 1000;
 const DIM = 512;

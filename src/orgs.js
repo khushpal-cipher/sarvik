@@ -33,11 +33,13 @@ const scopeList = v => {
 export const tier = (v, what = '"min_tier"') => { if (v == null || v === '') return null; if (!/^[012]$/.test(v)) throw bad(400, `${what} must be 0, 1 or 2`); return Number(v); };
 const flag = (v, what) => { if (v != null && typeof v !== 'boolean') throw bad(400, `${what} must be true or false`); return v === true; };
 // A new key: returned whole this once, stored as its hash and its first characters, so it can be told apart and revoked.
-export function issueKey({ team, personId = null, cap = null, expires = null, scopes = null, minTier = null, noStore = false }) {
+export function issueKey({ team, personId = null, cap = null, expires = null, scopes = null, minTier = null, noStore = false, cache = null }) {
   scopes = scopeList(scopes); minTier = tier(minTier);
+  if (cache != null && cache !== 'exact') throw bad(400, '"cache" must be "exact" or left out');
+  if (cache && noStore) throw bad(400, 'a key can keep answers ("cache") or store nothing ("no_store"), not both');
   const key = KEY_PREFIX + crypto.randomBytes(32).toString('base64url'), prefix = key.slice(0, KEY_PREFIX.length + 6);
-  db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix, scopes, min_tier, no_store) values (?,?,?,?,?,?,?,?,?,?)')
-    .run(sha(key), team, Date.now(), cap, expires, personId, prefix, scopes, minTier, +flag(noStore, '"no_store"'));
+  db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix, scopes, min_tier, no_store, cache) values (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(sha(key), team, Date.now(), cap, expires, personId, prefix, scopes, minTier, +flag(noStore, '"no_store"'), cache);
   return { key, prefix, scopes: scopesOf(scopes) };
 }
 // key_id is the start of the hash, the same id the ledger keeps; keys made before prefixes were kept have only that
@@ -48,7 +50,7 @@ export const listKeys = team => team == null ? db.prepare(KEYS + ' order by k.cr
 // first admin key is made, with KIF_ADMIN_KEY.
 export function createKey(body = {}) {
   const team = name(body.team, 'the team name');
-  return { team, ...issueKey({ team, cap: cap(body.monthly_cap_usd), scopes: body.scopes, minTier: body.min_tier, noStore: body.no_store }) };
+  return { team, ...issueKey({ team, cap: cap(body.monthly_cap_usd), scopes: body.scopes, minTier: body.min_tier, noStore: body.no_store, cache: body.cache }) };
 }
 
 // Revokes the one key with this prefix or key_id. Its row and its ledger rows stay; a call already running finishes.

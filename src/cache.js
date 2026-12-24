@@ -8,7 +8,18 @@ export function lastUser(body) {
 }
 
 // Freshness rule: no tools, and the client vouches for the data version. Otherwise freshness is unprovable = miss.
-export const cacheable = (body, ctx) => !ctx.noStore && !body.tools?.length && !!ctx.dataVersion && lastUser(body) !== null;
+// A key made with cache "exact" vouches for all its calls instead, but only where the same call would be asked for the same
+// answer again: temperature 0 or not set.
+const exactOnly = (body, ctx) => !ctx.dataVersion && ctx.cache === 'exact' && !(body.temperature > 0);
+export const cacheable = (body, ctx) => !ctx.noStore && !body.tools?.length && (!!ctx.dataVersion || exactOnly(body, ctx)) && lastUser(body) !== null;
+
+// What the answer is filed under. By data version: the conversation, so a reworded or differently routed question can
+// share it. For an exact-cache key: everything that was sent, model and limits included.
+export function fileUnder(body, ctx, floor = 0) {
+  if (!exactOnly(body, ctx)) return cacheKey(body, floor ? `${ctx.dataVersion}\0tier ${floor}` : ctx.dataVersion, ctx.team ?? null);
+  const { stream, stream_options, user, metadata, ...sent } = body;
+  return createHash('sha256').update(JSON.stringify(['exact', ctx.team ?? null, floor, ctx.modelHeader ?? null, ctx.task ?? null, sent])).digest('hex');
+}
 
 // team is part of the key so one tenant can never be served another tenant's answer.
 export const cacheKey = (body, dataVersion, team = null) => createHash('sha256')

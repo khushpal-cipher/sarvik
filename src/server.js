@@ -58,9 +58,9 @@ const aerr = (res, status, message, code, headers, param) =>
 export function auth(req, key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1]) {
   if (!key) return null;
   const hash = sha(key);
-  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.scopes, k.min_tier, k.no_store, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
+  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.scopes, k.min_tier, k.no_store, k.cache, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
     from keys k left join people p on p.id = k.person_id left join orgs o on o.team = k.team where k.hash=?`).get(hash);
-  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), minTier: row.min_tier, noStore: !!row.no_store, expires: row.expires_at,
+  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), minTier: row.min_tier, noStore: !!row.no_store, cache: row.cache, expires: row.expires_at,
     personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
     orgCap: row.org_cap ?? null, // on every call of the team, with or without a person
     revoked: row.revoked != null, expired: row.expires_at != null && row.expires_at <= Date.now() };
@@ -363,7 +363,7 @@ export function publicConfig() {
 export function settings() {
   const env = process.env;
   return {
-    cache: { kind: semMin() ? 'semantic' : 'exact', enabled: !offline(), on_when: 'no tools and x-kif-data-version set', ttl_days: 7,
+    cache: { kind: semMin() ? 'semantic' : 'exact', enabled: !offline(), on_when: 'no tools and x-kif-data-version set, or a key made with the exact cache', ttl_days: 7,
       min_similarity: semMin(),
       embedder: !semMin() ? null : env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
     compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },

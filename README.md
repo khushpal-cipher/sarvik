@@ -202,6 +202,8 @@ Model ids from `models.json`:
 
 A response is cached only when the request declares no tools and sends `x-sarvik-data-version`. Otherwise it is always a miss, by design.
 
+For work where the same call should get the same answer, make a key with `--cache exact` (or `"cache": "exact"` on `POST /api/keys`). Then no header is needed: a call with that key that is the same as an earlier one of its team in every field, has no tools and a temperature of 0 or none, gets the stored answer for up to 7 days. The answer says so (`cache.hit: true`, `x-sarvik-cache: hit`) and costs 0.
+
 The ledger holds no text: a row has models, token counts, costs, tags and rule names, never a prompt or an answer. Text is kept in four other places in the same database file, and nowhere else:
 
 - cached answers, for 7 days (the question only as a hash);

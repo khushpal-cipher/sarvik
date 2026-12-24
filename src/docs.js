@@ -147,6 +147,8 @@ ${pre(`
   <li>in between: the tier-0 model is asked for one word, EASY, MEDIUM or HARD (tier 0, 1 or 2). If that call fails, tier 1.</li>
 </ul>
 <p>${c('reasoning_effort: "high"')} (or xhigh, max) raises the result to tier 1 or above.</p>
+${h2('exact-cache', 'Keys with an exact cache')}
+<p>A key made with ${c('--cache exact')} (or ${c('"cache": "exact"')} on ${c('POST /api/keys')}) reuses answers without a ${c(H + 'data-version')}: when a call is the same as an earlier one of its team in every field, has no tools, and its temperature is 0 or not set, it gets the stored answer for up to 7 days. The answer says ${c('cache.hit: true')} and ${c(H + 'cache: hit')} and costs 0.</p>
 ${h2('no-store', 'Keys that store nothing')}
 <p>The ledger holds no text, but cached answers (7 days), answers under an ${c('Idempotency-Key')} (24 hours) and chats and files saved from the chat page do. A key made with ${c('--no-store')} (or ${c('"no_store": true')} on ${c('POST /api/keys')}) stores none of them: nothing is cached, an ${c('Idempotency-Key')} is a ${c('400')}, and saving a chat or a file is a ${c('403')}. Expired rows are deleted at start and every hour.</p>
 ${h2('min-tier', 'A minimum tier')}

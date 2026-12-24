@@ -215,7 +215,7 @@ ${pre(`
 ${h2('gate', 'The quality gate')}
 <p>Each answer is checked before it is returned: not empty and not truncated; JSON that parses (and matches a json_schema's required top-level keys and types) when JSON was asked for; code blocks syntax-checked where a checker is available; tool calls that name a declared tool, with arguments that parse as JSON and carry the required parameters. A failed check climbs the ladder. If no rung passes, the last answer is returned with ${c('gate.passed: false')} and the reason, unless ${c(H + 'gate: strict')} asked for a ${c('422')}. The gate catches broken answers, not subtly wrong ones.</p>
 ${h2('cache', 'Cache')}
-<p>An answer is cached only when the request sends no tools and sends ${c(H + 'data-version')}. Matches are by meaning, within the same team and data version, and only between questions with the same numbers in them. A hit costs 0 and says ${c('cache.hit: true')} and ${c(H + 'cache: hit')}.</p>
+<p>An answer is cached only when the request sends no tools and sends ${c(H + 'data-version')}. The question must be in the same words, within the same team and data version. Matching by meaning is off, because it gave wrong answers in our test: ${c('KIF_SEM_MIN')} turns it on, and then only questions with the same numbers in them can match. A hit costs 0 and says ${c('cache.hit: true')} and ${c(H + 'cache: hit')}.</p>
 ${h2('errors', 'Errors')}
 <p>Every error has the shape ${c('{"error": {"message", "type", "code"}}')}; an upstream failure adds ${c('failures')}, and ${c(H + 'cost-usd')} says what the failed attempts cost.</p>
 ${table(['Status', 'Code', 'Meaning'], [

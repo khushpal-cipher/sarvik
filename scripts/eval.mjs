@@ -1,8 +1,9 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 // The graded set: eval/tasks/*.jsonl, answers a program can check. Every answer is stored in eval/results/, so a run
 // stopped by a free limit picks up where it was, and a report needs no key and no network.
-//   node scripts/eval.mjs --models sarvik/auto,gpt-oss-120b [--group maths,legal] [--arms full,selected] [--minutes 30]
+//   node scripts/eval.mjs --models auto,gpt-oss-120b [--group maths,legal] [--arms full,selected] [--minutes 30]
 //   node scripts/eval.mjs --report [--group knowledge]
+//   node scripts/eval.mjs --pairs        the semantic cache's limit, on 200 pairs of questions; no model call
 import { readFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -100,11 +101,26 @@ export async function messagesOf(t, arm, compress) {
     ...(t.doc ? [{ role: 'user', content: await docText(t.doc) }, { role: 'assistant', content: 'I have the document. What is the question?' }] : []), { role: 'user', content: t.prompt }];
   return arm === 'selected' ? compress({ messages: ms, task: t.prompt }).messages : ms;
 }
+// ---------- pairs: how often the semantic cache would give the wrong answer, by limit ----------
+export async function pairsTable(file = join(ROOT, 'eval/tasks/pairs.jsonl')) {
+  const { hashEmbed, numbers } = await import('../src/semcache.js'), { embedder } = await import('../src/embed.js');
+  const pairs = lines(file), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0), local = embedder(), out = [];
+  const same = pairs.filter(p => p.same).length, other = pairs.length - same;
+  for (const [name, vec] of [['hash512', hashEmbed], ...(local.name === 'hash512' ? [] : [[local.name, local.vec]])]) {
+    const s = pairs.map(p => ({ same: p.same, score: numbers(p.a) === numbers(p.b) ? dot(vec(p.a), vec(p.b)) : -1 }));
+    out.push(`${name}: ${same} pairs that mean the same, ${other} that do not`, '| Limit | Wrong hits | Missed hits |', '|--:|--:|--:|');
+    for (let l = 80; l <= 99; l += l < 95 ? 1 : 2) out.push(`| 0.${l} | ${s.filter(x => !x.same && x.score >= l / 100).length} of ${other} | ${s.filter(x => x.same && x.score < l / 100).length} of ${same} |`);
+    out.push('');
+  }
+  return out.join('\n');
+}
+
 const MAX_TOKENS = 4000;
 
 async function main() {
   const { values: o } = parseArgs({ options: { set: { type: 'string' }, models: { type: 'string', default: '' }, group: { type: 'string' }, arms: { type: 'string', default: 'full' },
-    minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' } } });
+    minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' }, pairs: { type: 'boolean' } } });
+  if (o.pairs) return console.log(await pairsTable());
   const tasks = loadTasks(o.set && join(process.cwd(), o.set)).filter(t => !o.group || o.group.split(',').includes(t.group));
   if (o.report || !o.models) return console.log(await report(tasks, o.group));
 
@@ -115,7 +131,7 @@ async function main() {
   mkdirSync(RESULTS, { recursive: true });
   const until = Date.now() + Number(o.minutes) * 60_000, left = [];
 
-  await Promise.all(o.models.split(',').map(s => s.trim().replace(/^(sarvik|kif)\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
+  await Promise.all(o.models.split(',').map(s => s.trim().replace(/^\w+\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
     const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id)), n = todo.length;
     const model = available().find(m => m.id === name);
     if (name !== 'auto' && !model) return left.push(`${name}: not live here, ${n} tasks left`);

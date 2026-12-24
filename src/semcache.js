@@ -50,6 +50,12 @@ export async function embed(text) {
   return { vec: hashEmbed(text), embedder: 'hash' + DIM };
 }
 
+// Matching by meaning is off unless KIF_SEM_MIN names a limit: on the 200 question pairs of eval/tasks/pairs.jsonl no limit
+// from 0.80 to 0.99 kept wrong hits at 1% or below and still found reworded questions (node scripts/eval.mjs --pairs).
+export const semMin = (env = process.env) => { const n = Number(env.KIF_SEM_MIN); return n > 0 && n <= 1 ? n : null; };
+// Numbers must match exactly: "order 12" and "order 45" read alike but need different answers.
+export const numbers = s => (s.match(/\d+/g) ?? []).sort().join();
+
 export async function lookup(key, text, now = Date.now()) {
   // shortcut: linear scan of the newest 200 rows of one key; move to a vector index past that
   const rows = db.prepare(`select id, last_user, embed, embedder, response from sem_cache
@@ -60,18 +66,18 @@ export async function lookup(key, text, now = Date.now()) {
   };
   const exact = rows.find(r => r.last_user === text);
   if (exact) return found(exact, 'exact', 1);
-  if (!rows.length) return null;
-  const q = await embed(text), min = Number(process.env.KIF_SEM_MIN ?? 0.82);
-  // Numbers must match exactly: "order 12" and "order 45" read alike but need different answers.
-  const nums = s => (s.match(/\d+/g) ?? []).sort().join(), n = nums(text);
+  const min = semMin();
+  if (!rows.length || !min) return null;
+  const q = await embed(text);
+  const n = numbers(text);
   let best = null, bs = -1;
-  for (const r of rows) if (r.embedder === q.embedder && nums(r.last_user) === n) { const s = dot(q.vec, JSON.parse(r.embed)); if (s > bs) { best = r; bs = s; } }
+  for (const r of rows) if (r.embedder === q.embedder && numbers(r.last_user) === n) { const s = dot(q.vec, JSON.parse(r.embed)); if (s > bs) { best = r; bs = s; } }
   return best && bs >= min ? found(best, 'semantic', +bs.toFixed(3)) : null;
 }
 
 // Call only after the answer passed its gate.
 export async function store(key, text, response, dataVersion, now = Date.now()) {
-  const e = await embed(text);
+  const e = semMin() ? await embed(text) : { vec: [], embedder: '' };
   db.prepare('delete from sem_cache where key=? and last_user=?').run(key, text);
   db.prepare(`insert into sem_cache (key, last_user, embed, embedder, response, data_version, created)
     values (?,?,?,?,?,?,?)`).run(key, text, JSON.stringify(e.vec), e.embedder, JSON.stringify(response), dataVersion, now);

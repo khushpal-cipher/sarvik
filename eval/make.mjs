@@ -252,3 +252,207 @@ const backend = [...TICKETS.map(([t, label]) => ({ json: true, prompt: `Ticket: 
   })].map((t, i) => ({ id: id('backend', i), group: 'backend', ...t }));
 
 for (const [name, rows] of Object.entries({ maths, legal, code, extraction, support, documents, knowledge, backend })) out(name, rows);
+
+// ---- pairs: 100 that ask the same thing and 100 that look alike but need another answer, for the semantic cache ----
+const SAME = `How do I cancel my order? | What is the way to cancel an order I placed?
+How do I cancel my subscription? | I want to end my subscription, how does that work?
+Where is my parcel? | Can you tell me where my package is?
+How long does delivery take? | How many days until my order is delivered?
+Can I get a refund? | Is it possible to get my money back?
+How do I reset my password? | I forgot my password, how can I set a new one?
+Do you ship to Austria? | Is delivery to Austria possible?
+What are your opening hours? | When are you open?
+How do I change my email address? | Where can I update the email on my account?
+Can I pay by invoice? | Is payment on invoice offered?
+How do I delete my account? | I would like my account removed, what do I do?
+Why was my card declined? | My card payment was rejected, what is the reason?
+How do I download my invoice? | Where can I get a copy of my invoice?
+Is there a student discount? | Do students get a lower price?
+How do I contact support? | What is the best way to reach customer service?
+Can I change the delivery address? | Is it possible to send my order to a different address?
+What does express shipping cost? | How much do you charge for express delivery?
+How do I add a team member? | How can I invite a colleague to my team?
+How do I turn off notifications? | Where do I disable notifications?
+Does the app work offline? | Can I use the app without an internet connection?
+How do I export my data? | Is there a way to download all my data?
+What payment methods do you accept? | Which ways of paying are supported?
+How do I upgrade my plan? | I want to move to a higher plan, how do I do that?
+Is my data encrypted? | Do you encrypt the data I store?
+Where are your servers located? | In which country is my data hosted?
+How do I enable two-factor authentication? | How can I switch on 2FA?
+What is the warranty period? | How long is the guarantee?
+Can I return a sale item? | Are discounted items returnable?
+How do I track my order? | Where can I follow the status of my order?
+How do I change my username? | Can I pick a different user name?
+What happens after the free trial? | What comes next when my trial ends?
+Can I use one licence on two computers? | Is a single licence valid for two machines?
+How do I connect my calendar? | How can I link my calendar to the app?
+Why is the page loading so slowly? | What makes the site so slow to load?
+How do I print a return label? | Where do I get the label to send something back?
+Do you offer gift cards? | Can I buy a voucher as a present?
+How do I update my billing address? | Where can I change the address on my bills?
+Can I pause my membership? | Is it possible to put my membership on hold?
+How do I unsubscribe from the newsletter? | How can I stop getting your newsletter?
+What is the maximum file size for uploads? | How large may a file be when I upload it?
+How do I merge two accounts? | Can two accounts be combined into one?
+Which browsers are supported? | What browsers does it work in?
+How do I restore a deleted file? | I deleted a file by mistake, can I get it back?
+Is there an API? | Do you have an interface for developers?
+How do I create an API key? | Where can I generate a key for the API?
+What does error 404 mean? | What is the meaning of a 404 error?
+How do I share a document? | How can I give someone access to a document?
+Can I change the language? | How do I switch to another language?
+How do I report a bug? | Where can I tell you about a software problem?
+When will I be charged? | On what date do you take the payment?
+What is the capital of France? | Which city is France's capital?
+Who wrote Faust? | Who is the author of Faust?
+How do I sort a list in Python? | What is the way to sort a Python list?
+How do I reverse a string in JavaScript? | In JavaScript, how can a string be reversed?
+What is a foreign key? | Can you explain what a foreign key is?
+How do I undo the last git commit? | How can I take back my latest commit in git?
+What is the difference between TCP and UDP? | How do TCP and UDP differ?
+How do I boil an egg? | What is the right way to boil eggs?
+How many calories does a banana have? | What is the calorie count of a banana?
+What is the boiling point of water? | At what temperature does water boil?
+Summarise the holiday policy | Give me a short summary of our holiday policy
+How many vacation days do I get? | What is my yearly holiday allowance?
+How do I submit an expense report? | Where do I hand in my expenses?
+What is the travel budget? | How much money is there for travel?
+Who approves overtime? | Whose approval do I need for overtime?
+How do I book a meeting room? | How can I reserve a conference room?
+What is the wifi password for guests? | Which password do visitors use for the wifi?
+How do I call in sick? | What do I do when I am ill and cannot work?
+When is the salary paid? | On which day do we receive our pay?
+How do I order a new laptop? | I need a new laptop, how do I request one?
+What is our remote work policy? | What are the rules for working from home?
+Can I bring my dog to the office? | Are dogs allowed at work?
+How do I get a parking permit? | Where can I apply for a parking space permit?
+What is the dress code? | How should I dress for work?
+How do I change my bank details for payroll? | Where do I update the account my salary goes to?
+What is the notice period? | How far in advance must I give notice?
+How do I access the VPN? | How can I connect to the company VPN?
+Who is the data protection officer? | Who is responsible for data protection here?
+Is parental leave paid? | Do I get paid during parental leave?
+How do I log my working hours? | Where do I record the hours I worked?
+My screen is black | The display shows nothing at all
+The app crashes when I open it | Every time I start the app it closes itself
+I was charged twice | You took the money two times
+I did not receive a confirmation email | The confirmation mail never arrived
+The coupon code does not work | My discount code is not accepted
+The item arrived damaged | My product was broken when it came
+I received the wrong item | You sent me something I did not order
+The checkout button does nothing | Nothing happens when I click on checkout
+I cannot log in | Signing in does not work for me
+The video has no sound | There is no audio in the video
+Translate "good morning" into Spanish | How do you say "good morning" in Spanish?
+Convert 10 miles to kilometres | How many kilometres are 10 miles?
+What time is it in Tokyo? | What is the current time in Tokyo?
+Write a thank-you note to a client | Draft a short message thanking a customer
+Explain photosynthesis simply | Describe photosynthesis in easy words
+What does GDPR stand for? | What is GDPR short for?
+How do I write a cover letter? | What should go into a cover letter?
+How do I remove a red wine stain? | What gets red wine out of fabric?
+How do I speed up my computer? | What can I do to make my PC faster?
+What is machine learning? | Can you explain machine learning?`;
+const OTHER = `How do I cancel my order? | How do I cancel my subscription?
+How do I change my delivery address? | How do I change my email address?
+Can I return a sale item? | Can I return a gift?
+How long does delivery take? | How long does a refund take?
+How do I reset my password? | How do I reset my router?
+Do you ship to Austria? | Do you ship to Australia?
+What does express shipping cost? | What does standard shipping cost?
+How do I add a team member? | How do I remove a team member?
+How do I turn on notifications? | How do I turn off notifications?
+How do I upgrade my plan? | How do I downgrade my plan?
+Can I pay by invoice? | Can I pay by credit card?
+How do I download my invoice? | How do I download my data?
+How do I enable two-factor authentication? | How do I disable two-factor authentication?
+What is the warranty period? | What is the trial period?
+When does my subscription start? | When does my subscription end?
+Is my card data encrypted? | Is my card declined?
+How do I track my order? | How do I change my order?
+What happens after the free trial? | What is included in the free trial?
+Where can I buy a gift card? | Where can I redeem a gift card?
+How do I create an API key? | How do I delete an API key?
+How do I import contacts? | How do I export contacts?
+How do I share a document? | How do I stop sharing a document?
+What is the minimum order value? | What is the maximum order value?
+Can I order without an account? | Can I order with two accounts?
+Who can see my profile? | Who can edit my profile?
+What is the capital of Austria? | What is the capital of Australia?
+Who wrote Faust? | Who wrote Hamlet?
+What is the population of Norway? | What is the population of Sweden?
+How do I sort a list in Python? | How do I sort a dict in Python?
+How do I reverse a string in JavaScript? | How do I reverse a string in Java?
+How do I undo the last git commit? | How do I undo the last git merge?
+What is the boiling point of water? | What is the freezing point of water?
+Convert 10 miles to kilometres | Convert 10 kilometres to miles
+Translate "good morning" into Spanish | Translate "good morning" into Italian
+How many calories does a banana have? | How much potassium does a banana have?
+What time is it in Tokyo? | What time is it in Toronto?
+Is parental leave paid? | Is unpaid leave possible?
+How many vacation days do I get? | How many sick days do I get?
+Who approves overtime? | Who approves vacation?
+When is the salary paid? | When is the bonus paid?
+What is the notice period for employees? | What is the notice period for the employer?
+How do I book a meeting room? | How do I cancel a meeting room?
+How do I order a new laptop? | How do I return my old laptop?
+How do I access the VPN from home? | How do I access my email from home?
+What is the dress code for clients? | What is the wifi code for clients?
+Can I bring my dog to the office? | Can I bring my child to the office?
+Summarise the holiday policy | Summarise the expenses policy
+What is the travel budget for sales? | What is the travel budget for engineering?
+What was revenue in the first quarter? | What was revenue in the second quarter?
+What was profit in the first quarter? | What was revenue in the first quarter?
+Is aspirin safe with alcohol? | Is ibuprofen safe with alcohol?
+What is the dose for adults? | What is the dose for children?
+Can I take this medicine before eating? | Can I take this medicine after eating?
+Is this plant safe for cats? | Is this plant safe for dogs?
+What is the tax rate for companies? | What is the tax rate for individuals?
+Can a tenant end the lease early? | Can a landlord end the lease early?
+Who pays for repairs inside the flat? | Who pays for repairs to the roof?
+What is the deadline for filing? | What is the penalty for late filing?
+Is the contract valid without a signature? | Is the contract valid without a date?
+Can I deduct travel costs? | Can I deduct training costs?
+Which server is the primary? | Which server is the backup?
+How do I start the server? | How do I stop the server?
+How do I open the port? | How do I close the port?
+How do I add a column to a table? | How do I drop a column from a table?
+How do I grant access to a user? | How do I revoke access from a user?
+What is the read timeout? | What is the write timeout?
+How do I encrypt a file? | How do I decrypt a file?
+How do I increase the font size? | How do I decrease the font size?
+Is the service up? | Is the service down for maintenance tomorrow?
+Show me orders before Monday | Show me orders after Monday
+List all paid invoices | List all unpaid invoices
+List all active users | List all inactive users
+Show me customers with an open ticket | Show me customers without an open ticket
+Which products are in stock? | Which products are out of stock?
+Did the payment succeed? | Did the payment fail?
+Approve the request from Anna | Reject the request from Anna
+Send the report to Maria | Send the report to Marta
+What did Tom say about the budget? | What did Tim say about the budget?
+Move the meeting to Tuesday | Move the meeting to Thursday
+What is the weather in Paris today? | What is the weather in Paris tomorrow?
+What is the cheapest plan? | What is the most expensive plan?
+What is the largest file in the folder? | What is the smallest file in the folder?
+What is the first step? | What is the last step?
+What changed since version two? | What changed since version three?
+Is the red model available? | Is the blue model available?
+Do you have this shoe in a larger size? | Do you have this shoe in a smaller size?
+What are the advantages of remote work? | What are the disadvantages of remote work?
+Why should I buy this? | Why should I not buy this?
+Which side effects are common? | Which side effects are rare?
+Is smoking allowed on the balcony? | Is grilling allowed on the balcony?
+How do I install the app on Android? | How do I install the app on iPhone?
+How do I connect a printer on Windows? | How do I connect a printer on a Mac?
+Write a thank-you note to a client | Write a complaint to a client
+Write an email accepting the offer | Write an email declining the offer
+Explain the pros of nuclear power | Explain the cons of nuclear power
+Who is the CEO of Siemens? | Who is the CEO of Bosch?
+How far is Berlin from Hamburg? | How far is Berlin from Munich?
+When did the First World War begin? | When did the First World War end?
+What is the import tax on cars? | What is the import tax on wine?
+How do I raise the oven temperature? | How do I lower the oven temperature?`;
+const pairs = [[SAME, true], [OTHER, false]].flatMap(([s, same]) => s.split('\n').map((l, i) => { const [a, b] = l.split(' | '); return { id: `pair-${same ? 's' : 'd'}${String(i + 1).padStart(3, '0')}`, same, a, b }; }));
+out('pairs', pairs);

@@ -214,7 +214,9 @@ Off by default. Turn it on per request with `x-sarvik-tool-search: 1`, or for ev
 
 ## Semantic cache
 
-Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs cosine ≥ `KIF_SEM_MIN` (0.82) and the same numbers in both questions, so "order 12" never answers "order 45". It is on whenever the request has no tools and sends `x-sarvik-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
+Off by default since 2026-12-24. Without it, only a question in the same words gets the stored answer. On 200 pairs of questions (`eval/tasks/pairs.jsonl`, half the same meaning, half close but different), the built-in embedder gave the wrong stored answer for 3 of 100 at every limit from 0.80 to 0.99 and recognised none of the 100 rewordings; `potion-base-8M` was wrong for 27 of 100 at the old limit of 0.82. `node scripts/eval.mjs --pairs` prints the table. Ollama's embeddings were not measured.
+
+Turn it on with `KIF_SEM_MIN`, a limit between 0 and 1. Then cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs a similarity of at least `KIF_SEM_MIN` and the same numbers in both questions, so "order 12" never answers "order 45". It is used whenever the request has no tools and sends `x-sarvik-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
 
 ## Automatic tags
 

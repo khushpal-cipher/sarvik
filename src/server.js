@@ -13,7 +13,7 @@ import { take } from './limits.js';
 import { keysFor, storable, saveProviderKey, dropProviderKey, listProviderKeys } from './secrets.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
-import { lastUser } from './cache.js';
+import { lastUser, semMin } from './semcache.js';
 import { resolveTags } from './tagging.js';
 import { POLICY, bareModel } from './taskpolicy.js';
 import { githubStatus } from './connectors/github.js';
@@ -361,9 +361,9 @@ export function publicConfig() {
 export function settings() {
   const env = process.env;
   return {
-    cache: { kind: 'semantic', enabled: !offline(), on_when: 'no tools and x-kif-data-version set', ttl_days: 7,
-      min_similarity: Number(env.KIF_SEM_MIN ?? 0.82),
-      embedder: env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
+    cache: { kind: semMin() ? 'semantic' : 'exact', enabled: !offline(), on_when: 'no tools and x-kif-data-version set', ttl_days: 7,
+      min_similarity: semMin(),
+      embedder: !semMin() ? null : env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
     compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },
     routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, per_request_header: 'x-kif-min-tier: 0, 1 or 2', task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
     rate_limit: { requests_per_minute_per_key: rpm().own, requests_per_minute_per_team: rpm().team, concurrent_calls_per_key: concurrency() },

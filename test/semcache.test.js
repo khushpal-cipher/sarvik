@@ -1,5 +1,6 @@
 process.env.KIF_DB = ':memory:';
 process.env.KIF_EMBED_URL = 'off'; // deterministic: built-in hashing embedder, no network
+process.env.KIF_SEM_MIN = '0.82'; // matching by meaning is opt-in
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const { cacheable, cacheKey, lookup, store } = await import('../src/semcache.js');
@@ -39,4 +40,16 @@ test('entry older than 7 days misses', async () => {
 test('no data version means no cache', () => {
   assert.equal(cacheable(req(q), {}), false);
   assert.equal(cacheable(req(q), { dataVersion: 'v1' }), true);
+});
+
+test('without KIF_SEM_MIN only the same words hit, and the pairs table says why', async () => {
+  delete process.env.KIF_SEM_MIN;
+  try {
+    assert.equal(await lookup(k, "What's the refund policy on annual plans?", 2000), null);
+    assert.equal((await lookup(k, q, 2000)).kind, 'exact');
+  } finally { process.env.KIF_SEM_MIN = '0.82'; }
+  const { pairsTable } = await import('../scripts/eval.mjs');
+  const rows = (await pairsTable()).split('\n\n')[0].match(/\| 0\.\d\d \| \d+ of 100 \| \d+ of 100 \|/g);
+  assert.equal(rows.length, 18);
+  assert.ok(rows.every(r => Number(/\| (\d+) of/.exec(r)[1]) > 1), 'no limit gets the built-in embedder to 1% wrong');
 });

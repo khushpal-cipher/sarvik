@@ -3,6 +3,7 @@
 import { chat, close, addKey, bodies, db } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+process.env.KIF_SEM_MIN = '0.82'; // matching by meaning is opt-in; read at each call
 import { cacheKey, lookup as oldLookup, store as oldStore } from '../src/cache.js';
 
 test.after(close);

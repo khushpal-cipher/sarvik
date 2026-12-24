@@ -1,0 +1,200 @@
+{"id":"pair-s001","same":true,"a":"How do I cancel my order?","b":"What is the way to cancel an order I placed?"}
+{"id":"pair-s002","same":true,"a":"How do I cancel my subscription?","b":"I want to end my subscription, how does that work?"}
+{"id":"pair-s003","same":true,"a":"Where is my parcel?","b":"Can you tell me where my package is?"}
+{"id":"pair-s004","same":true,"a":"How long does delivery take?","b":"How many days until my order is delivered?"}
+{"id":"pair-s005","same":true,"a":"Can I get a refund?","b":"Is it possible to get my money back?"}
+{"id":"pair-s006","same":true,"a":"How do I reset my password?","b":"I forgot my password, how can I set a new one?"}
+{"id":"pair-s007","same":true,"a":"Do you ship to Austria?","b":"Is delivery to Austria possible?"}
+{"id":"pair-s008","same":true,"a":"What are your opening hours?","b":"When are you open?"}
+{"id":"pair-s009","same":true,"a":"How do I change my email address?","b":"Where can I update the email on my account?"}
+{"id":"pair-s010","same":true,"a":"Can I pay by invoice?","b":"Is payment on invoice offered?"}
+{"id":"pair-s011","same":true,"a":"How do I delete my account?","b":"I would like my account removed, what do I do?"}
+{"id":"pair-s012","same":true,"a":"Why was my card declined?","b":"My card payment was rejected, what is the reason?"}
+{"id":"pair-s013","same":true,"a":"How do I download my invoice?","b":"Where can I get a copy of my invoice?"}
+{"id":"pair-s014","same":true,"a":"Is there a student discount?","b":"Do students get a lower price?"}
+{"id":"pair-s015","same":true,"a":"How do I contact support?","b":"What is the best way to reach customer service?"}
+{"id":"pair-s016","same":true,"a":"Can I change the delivery address?","b":"Is it possible to send my order to a different address?"}
+{"id":"pair-s017","same":true,"a":"What does express shipping cost?","b":"How much do you charge for express delivery?"}
+{"id":"pair-s018","same":true,"a":"How do I add a team member?","b":"How can I invite a colleague to my team?"}
+{"id":"pair-s019","same":true,"a":"How do I turn off notifications?","b":"Where do I disable notifications?"}
+{"id":"pair-s020","same":true,"a":"Does the app work offline?","b":"Can I use the app without an internet connection?"}
+{"id":"pair-s021","same":true,"a":"How do I export my data?","b":"Is there a way to download all my data?"}
+{"id":"pair-s022","same":true,"a":"What payment methods do you accept?","b":"Which ways of paying are supported?"}
+{"id":"pair-s023","same":true,"a":"How do I upgrade my plan?","b":"I want to move to a higher plan, how do I do that?"}
+{"id":"pair-s024","same":true,"a":"Is my data encrypted?","b":"Do you encrypt the data I store?"}
+{"id":"pair-s025","same":true,"a":"Where are your servers located?","b":"In which country is my data hosted?"}
+{"id":"pair-s026","same":true,"a":"How do I enable two-factor authentication?","b":"How can I switch on 2FA?"}
+{"id":"pair-s027","same":true,"a":"What is the warranty period?","b":"How long is the guarantee?"}
+{"id":"pair-s028","same":true,"a":"Can I return a sale item?","b":"Are discounted items returnable?"}
+{"id":"pair-s029","same":true,"a":"How do I track my order?","b":"Where can I follow the status of my order?"}
+{"id":"pair-s030","same":true,"a":"How do I change my username?","b":"Can I pick a different user name?"}
+{"id":"pair-s031","same":true,"a":"What happens after the free trial?","b":"What comes next when my trial ends?"}
+{"id":"pair-s032","same":true,"a":"Can I use one licence on two computers?","b":"Is a single licence valid for two machines?"}
+{"id":"pair-s033","same":true,"a":"How do I connect my calendar?","b":"How can I link my calendar to the app?"}
+{"id":"pair-s034","same":true,"a":"Why is the page loading so slowly?","b":"What makes the site so slow to load?"}
+{"id":"pair-s035","same":true,"a":"How do I print a return label?","b":"Where do I get the label to send something back?"}
+{"id":"pair-s036","same":true,"a":"Do you offer gift cards?","b":"Can I buy a voucher as a present?"}
+{"id":"pair-s037","same":true,"a":"How do I update my billing address?","b":"Where can I change the address on my bills?"}
+{"id":"pair-s038","same":true,"a":"Can I pause my membership?","b":"Is it possible to put my membership on hold?"}
+{"id":"pair-s039","same":true,"a":"How do I unsubscribe from the newsletter?","b":"How can I stop getting your newsletter?"}
+{"id":"pair-s040","same":true,"a":"What is the maximum file size for uploads?","b":"How large may a file be when I upload it?"}
+{"id":"pair-s041","same":true,"a":"How do I merge two accounts?","b":"Can two accounts be combined into one?"}
+{"id":"pair-s042","same":true,"a":"Which browsers are supported?","b":"What browsers does it work in?"}
+{"id":"pair-s043","same":true,"a":"How do I restore a deleted file?","b":"I deleted a file by mistake, can I get it back?"}
+{"id":"pair-s044","same":true,"a":"Is there an API?","b":"Do you have an interface for developers?"}
+{"id":"pair-s045","same":true,"a":"How do I create an API key?","b":"Where can I generate a key for the API?"}
+{"id":"pair-s046","same":true,"a":"What does error 404 mean?","b":"What is the meaning of a 404 error?"}
+{"id":"pair-s047","same":true,"a":"How do I share a document?","b":"How can I give someone access to a document?"}
+{"id":"pair-s048","same":true,"a":"Can I change the language?","b":"How do I switch to another language?"}
+{"id":"pair-s049","same":true,"a":"How do I report a bug?","b":"Where can I tell you about a software problem?"}
+{"id":"pair-s050","same":true,"a":"When will I be charged?","b":"On what date do you take the payment?"}
+{"id":"pair-s051","same":true,"a":"What is the capital of France?","b":"Which city is France's capital?"}
+{"id":"pair-s052","same":true,"a":"Who wrote Faust?","b":"Who is the author of Faust?"}
+{"id":"pair-s053","same":true,"a":"How do I sort a list in Python?","b":"What is the way to sort a Python list?"}
+{"id":"pair-s054","same":true,"a":"How do I reverse a string in JavaScript?","b":"In JavaScript, how can a string be reversed?"}
+{"id":"pair-s055","same":true,"a":"What is a foreign key?","b":"Can you explain what a foreign key is?"}
+{"id":"pair-s056","same":true,"a":"How do I undo the last git commit?","b":"How can I take back my latest commit in git?"}
+{"id":"pair-s057","same":true,"a":"What is the difference between TCP and UDP?","b":"How do TCP and UDP differ?"}
+{"id":"pair-s058","same":true,"a":"How do I boil an egg?","b":"What is the right way to boil eggs?"}
+{"id":"pair-s059","same":true,"a":"How many calories does a banana have?","b":"What is the calorie count of a banana?"}
+{"id":"pair-s060","same":true,"a":"What is the boiling point of water?","b":"At what temperature does water boil?"}
+{"id":"pair-s061","same":true,"a":"Summarise the holiday policy","b":"Give me a short summary of our holiday policy"}
+{"id":"pair-s062","same":true,"a":"How many vacation days do I get?","b":"What is my yearly holiday allowance?"}
+{"id":"pair-s063","same":true,"a":"How do I submit an expense report?","b":"Where do I hand in my expenses?"}
+{"id":"pair-s064","same":true,"a":"What is the travel budget?","b":"How much money is there for travel?"}
+{"id":"pair-s065","same":true,"a":"Who approves overtime?","b":"Whose approval do I need for overtime?"}
+{"id":"pair-s066","same":true,"a":"How do I book a meeting room?","b":"How can I reserve a conference room?"}
+{"id":"pair-s067","same":true,"a":"What is the wifi password for guests?","b":"Which password do visitors use for the wifi?"}
+{"id":"pair-s068","same":true,"a":"How do I call in sick?","b":"What do I do when I am ill and cannot work?"}
+{"id":"pair-s069","same":true,"a":"When is the salary paid?","b":"On which day do we receive our pay?"}
+{"id":"pair-s070","same":true,"a":"How do I order a new laptop?","b":"I need a new laptop, how do I request one?"}
+{"id":"pair-s071","same":true,"a":"What is our remote work policy?","b":"What are the rules for working from home?"}
+{"id":"pair-s072","same":true,"a":"Can I bring my dog to the office?","b":"Are dogs allowed at work?"}
+{"id":"pair-s073","same":true,"a":"How do I get a parking permit?","b":"Where can I apply for a parking space permit?"}
+{"id":"pair-s074","same":true,"a":"What is the dress code?","b":"How should I dress for work?"}
+{"id":"pair-s075","same":true,"a":"How do I change my bank details for payroll?","b":"Where do I update the account my salary goes to?"}
+{"id":"pair-s076","same":true,"a":"What is the notice period?","b":"How far in advance must I give notice?"}
+{"id":"pair-s077","same":true,"a":"How do I access the VPN?","b":"How can I connect to the company VPN?"}
+{"id":"pair-s078","same":true,"a":"Who is the data protection officer?","b":"Who is responsible for data protection here?"}
+{"id":"pair-s079","same":true,"a":"Is parental leave paid?","b":"Do I get paid during parental leave?"}
+{"id":"pair-s080","same":true,"a":"How do I log my working hours?","b":"Where do I record the hours I worked?"}
+{"id":"pair-s081","same":true,"a":"My screen is black","b":"The display shows nothing at all"}
+{"id":"pair-s082","same":true,"a":"The app crashes when I open it","b":"Every time I start the app it closes itself"}
+{"id":"pair-s083","same":true,"a":"I was charged twice","b":"You took the money two times"}
+{"id":"pair-s084","same":true,"a":"I did not receive a confirmation email","b":"The confirmation mail never arrived"}
+{"id":"pair-s085","same":true,"a":"The coupon code does not work","b":"My discount code is not accepted"}
+{"id":"pair-s086","same":true,"a":"The item arrived damaged","b":"My product was broken when it came"}
+{"id":"pair-s087","same":true,"a":"I received the wrong item","b":"You sent me something I did not order"}
+{"id":"pair-s088","same":true,"a":"The checkout button does nothing","b":"Nothing happens when I click on checkout"}
+{"id":"pair-s089","same":true,"a":"I cannot log in","b":"Signing in does not work for me"}
+{"id":"pair-s090","same":true,"a":"The video has no sound","b":"There is no audio in the video"}
+{"id":"pair-s091","same":true,"a":"Translate \"good morning\" into Spanish","b":"How do you say \"good morning\" in Spanish?"}
+{"id":"pair-s092","same":true,"a":"Convert 10 miles to kilometres","b":"How many kilometres are 10 miles?"}
+{"id":"pair-s093","same":true,"a":"What time is it in Tokyo?","b":"What is the current time in Tokyo?"}
+{"id":"pair-s094","same":true,"a":"Write a thank-you note to a client","b":"Draft a short message thanking a customer"}
+{"id":"pair-s095","same":true,"a":"Explain photosynthesis simply","b":"Describe photosynthesis in easy words"}
+{"id":"pair-s096","same":true,"a":"What does GDPR stand for?","b":"What is GDPR short for?"}
+{"id":"pair-s097","same":true,"a":"How do I write a cover letter?","b":"What should go into a cover letter?"}
+{"id":"pair-s098","same":true,"a":"How do I remove a red wine stain?","b":"What gets red wine out of fabric?"}
+{"id":"pair-s099","same":true,"a":"How do I speed up my computer?","b":"What can I do to make my PC faster?"}
+{"id":"pair-s100","same":true,"a":"What is machine learning?","b":"Can you explain machine learning?"}
+{"id":"pair-d001","same":false,"a":"How do I cancel my order?","b":"How do I cancel my subscription?"}
+{"id":"pair-d002","same":false,"a":"How do I change my delivery address?","b":"How do I change my email address?"}
+{"id":"pair-d003","same":false,"a":"Can I return a sale item?","b":"Can I return a gift?"}
+{"id":"pair-d004","same":false,"a":"How long does delivery take?","b":"How long does a refund take?"}
+{"id":"pair-d005","same":false,"a":"How do I reset my password?","b":"How do I reset my router?"}
+{"id":"pair-d006","same":false,"a":"Do you ship to Austria?","b":"Do you ship to Australia?"}
+{"id":"pair-d007","same":false,"a":"What does express shipping cost?","b":"What does standard shipping cost?"}
+{"id":"pair-d008","same":false,"a":"How do I add a team member?","b":"How do I remove a team member?"}
+{"id":"pair-d009","same":false,"a":"How do I turn on notifications?","b":"How do I turn off notifications?"}
+{"id":"pair-d010","same":false,"a":"How do I upgrade my plan?","b":"How do I downgrade my plan?"}
+{"id":"pair-d011","same":false,"a":"Can I pay by invoice?","b":"Can I pay by credit card?"}
+{"id":"pair-d012","same":false,"a":"How do I download my invoice?","b":"How do I download my data?"}
+{"id":"pair-d013","same":false,"a":"How do I enable two-factor authentication?","b":"How do I disable two-factor authentication?"}
+{"id":"pair-d014","same":false,"a":"What is the warranty period?","b":"What is the trial period?"}
+{"id":"pair-d015","same":false,"a":"When does my subscription start?","b":"When does my subscription end?"}
+{"id":"pair-d016","same":false,"a":"Is my card data encrypted?","b":"Is my card declined?"}
+{"id":"pair-d017","same":false,"a":"How do I track my order?","b":"How do I change my order?"}
+{"id":"pair-d018","same":false,"a":"What happens after the free trial?","b":"What is included in the free trial?"}
+{"id":"pair-d019","same":false,"a":"Where can I buy a gift card?","b":"Where can I redeem a gift card?"}
+{"id":"pair-d020","same":false,"a":"How do I create an API key?","b":"How do I delete an API key?"}
+{"id":"pair-d021","same":false,"a":"How do I import contacts?","b":"How do I export contacts?"}
+{"id":"pair-d022","same":false,"a":"How do I share a document?","b":"How do I stop sharing a document?"}
+{"id":"pair-d023","same":false,"a":"What is the minimum order value?","b":"What is the maximum order value?"}
+{"id":"pair-d024","same":false,"a":"Can I order without an account?","b":"Can I order with two accounts?"}
+{"id":"pair-d025","same":false,"a":"Who can see my profile?","b":"Who can edit my profile?"}
+{"id":"pair-d026","same":false,"a":"What is the capital of Austria?","b":"What is the capital of Australia?"}
+{"id":"pair-d027","same":false,"a":"Who wrote Faust?","b":"Who wrote Hamlet?"}
+{"id":"pair-d028","same":false,"a":"What is the population of Norway?","b":"What is the population of Sweden?"}
+{"id":"pair-d029","same":false,"a":"How do I sort a list in Python?","b":"How do I sort a dict in Python?"}
+{"id":"pair-d030","same":false,"a":"How do I reverse a string in JavaScript?","b":"How do I reverse a string in Java?"}
+{"id":"pair-d031","same":false,"a":"How do I undo the last git commit?","b":"How do I undo the last git merge?"}
+{"id":"pair-d032","same":false,"a":"What is the boiling point of water?","b":"What is the freezing point of water?"}
+{"id":"pair-d033","same":false,"a":"Convert 10 miles to kilometres","b":"Convert 10 kilometres to miles"}
+{"id":"pair-d034","same":false,"a":"Translate \"good morning\" into Spanish","b":"Translate \"good morning\" into Italian"}
+{"id":"pair-d035","same":false,"a":"How many calories does a banana have?","b":"How much potassium does a banana have?"}
+{"id":"pair-d036","same":false,"a":"What time is it in Tokyo?","b":"What time is it in Toronto?"}
+{"id":"pair-d037","same":false,"a":"Is parental leave paid?","b":"Is unpaid leave possible?"}
+{"id":"pair-d038","same":false,"a":"How many vacation days do I get?","b":"How many sick days do I get?"}
+{"id":"pair-d039","same":false,"a":"Who approves overtime?","b":"Who approves vacation?"}
+{"id":"pair-d040","same":false,"a":"When is the salary paid?","b":"When is the bonus paid?"}
+{"id":"pair-d041","same":false,"a":"What is the notice period for employees?","b":"What is the notice period for the employer?"}
+{"id":"pair-d042","same":false,"a":"How do I book a meeting room?","b":"How do I cancel a meeting room?"}
+{"id":"pair-d043","same":false,"a":"How do I order a new laptop?","b":"How do I return my old laptop?"}
+{"id":"pair-d044","same":false,"a":"How do I access the VPN from home?","b":"How do I access my email from home?"}
+{"id":"pair-d045","same":false,"a":"What is the dress code for clients?","b":"What is the wifi code for clients?"}
+{"id":"pair-d046","same":false,"a":"Can I bring my dog to the office?","b":"Can I bring my child to the office?"}
+{"id":"pair-d047","same":false,"a":"Summarise the holiday policy","b":"Summarise the expenses policy"}
+{"id":"pair-d048","same":false,"a":"What is the travel budget for sales?","b":"What is the travel budget for engineering?"}
+{"id":"pair-d049","same":false,"a":"What was revenue in the first quarter?","b":"What was revenue in the second quarter?"}
+{"id":"pair-d050","same":false,"a":"What was profit in the first quarter?","b":"What was revenue in the first quarter?"}
+{"id":"pair-d051","same":false,"a":"Is aspirin safe with alcohol?","b":"Is ibuprofen safe with alcohol?"}
+{"id":"pair-d052","same":false,"a":"What is the dose for adults?","b":"What is the dose for children?"}
+{"id":"pair-d053","same":false,"a":"Can I take this medicine before eating?","b":"Can I take this medicine after eating?"}
+{"id":"pair-d054","same":false,"a":"Is this plant safe for cats?","b":"Is this plant safe for dogs?"}
+{"id":"pair-d055","same":false,"a":"What is the tax rate for companies?","b":"What is the tax rate for individuals?"}
+{"id":"pair-d056","same":false,"a":"Can a tenant end the lease early?","b":"Can a landlord end the lease early?"}
+{"id":"pair-d057","same":false,"a":"Who pays for repairs inside the flat?","b":"Who pays for repairs to the roof?"}
+{"id":"pair-d058","same":false,"a":"What is the deadline for filing?","b":"What is the penalty for late filing?"}
+{"id":"pair-d059","same":false,"a":"Is the contract valid without a signature?","b":"Is the contract valid without a date?"}
+{"id":"pair-d060","same":false,"a":"Can I deduct travel costs?","b":"Can I deduct training costs?"}
+{"id":"pair-d061","same":false,"a":"Which server is the primary?","b":"Which server is the backup?"}
+{"id":"pair-d062","same":false,"a":"How do I start the server?","b":"How do I stop the server?"}
+{"id":"pair-d063","same":false,"a":"How do I open the port?","b":"How do I close the port?"}
+{"id":"pair-d064","same":false,"a":"How do I add a column to a table?","b":"How do I drop a column from a table?"}
+{"id":"pair-d065","same":false,"a":"How do I grant access to a user?","b":"How do I revoke access from a user?"}
+{"id":"pair-d066","same":false,"a":"What is the read timeout?","b":"What is the write timeout?"}
+{"id":"pair-d067","same":false,"a":"How do I encrypt a file?","b":"How do I decrypt a file?"}
+{"id":"pair-d068","same":false,"a":"How do I increase the font size?","b":"How do I decrease the font size?"}
+{"id":"pair-d069","same":false,"a":"Is the service up?","b":"Is the service down for maintenance tomorrow?"}
+{"id":"pair-d070","same":false,"a":"Show me orders before Monday","b":"Show me orders after Monday"}
+{"id":"pair-d071","same":false,"a":"List all paid invoices","b":"List all unpaid invoices"}
+{"id":"pair-d072","same":false,"a":"List all active users","b":"List all inactive users"}
+{"id":"pair-d073","same":false,"a":"Show me customers with an open ticket","b":"Show me customers without an open ticket"}
+{"id":"pair-d074","same":false,"a":"Which products are in stock?","b":"Which products are out of stock?"}
+{"id":"pair-d075","same":false,"a":"Did the payment succeed?","b":"Did the payment fail?"}
+{"id":"pair-d076","same":false,"a":"Approve the request from Anna","b":"Reject the request from Anna"}
+{"id":"pair-d077","same":false,"a":"Send the report to Maria","b":"Send the report to Marta"}
+{"id":"pair-d078","same":false,"a":"What did Tom say about the budget?","b":"What did Tim say about the budget?"}
+{"id":"pair-d079","same":false,"a":"Move the meeting to Tuesday","b":"Move the meeting to Thursday"}
+{"id":"pair-d080","same":false,"a":"What is the weather in Paris today?","b":"What is the weather in Paris tomorrow?"}
+{"id":"pair-d081","same":false,"a":"What is the cheapest plan?","b":"What is the most expensive plan?"}
+{"id":"pair-d082","same":false,"a":"What is the largest file in the folder?","b":"What is the smallest file in the folder?"}
+{"id":"pair-d083","same":false,"a":"What is the first step?","b":"What is the last step?"}
+{"id":"pair-d084","same":false,"a":"What changed since version two?","b":"What changed since version three?"}
+{"id":"pair-d085","same":false,"a":"Is the red model available?","b":"Is the blue model available?"}
+{"id":"pair-d086","same":false,"a":"Do you have this shoe in a larger size?","b":"Do you have this shoe in a smaller size?"}
+{"id":"pair-d087","same":false,"a":"What are the advantages of remote work?","b":"What are the disadvantages of remote work?"}
+{"id":"pair-d088","same":false,"a":"Why should I buy this?","b":"Why should I not buy this?"}
+{"id":"pair-d089","same":false,"a":"Which side effects are common?","b":"Which side effects are rare?"}
+{"id":"pair-d090","same":false,"a":"Is smoking allowed on the balcony?","b":"Is grilling allowed on the balcony?"}
+{"id":"pair-d091","same":false,"a":"How do I install the app on Android?","b":"How do I install the app on iPhone?"}
+{"id":"pair-d092","same":false,"a":"How do I connect a printer on Windows?","b":"How do I connect a printer on a Mac?"}
+{"id":"pair-d093","same":false,"a":"Write a thank-you note to a client","b":"Write a complaint to a client"}
+{"id":"pair-d094","same":false,"a":"Write an email accepting the offer","b":"Write an email declining the offer"}
+{"id":"pair-d095","same":false,"a":"Explain the pros of nuclear power","b":"Explain the cons of nuclear power"}
+{"id":"pair-d096","same":false,"a":"Who is the CEO of Siemens?","b":"Who is the CEO of Bosch?"}
+{"id":"pair-d097","same":false,"a":"How far is Berlin from Hamburg?","b":"How far is Berlin from Munich?"}
+{"id":"pair-d098","same":false,"a":"When did the First World War begin?","b":"When did the First World War end?"}
+{"id":"pair-d099","same":false,"a":"What is the import tax on cars?","b":"What is the import tax on wine?"}
+{"id":"pair-d100","same":false,"a":"How do I raise the oven temperature?","b":"How do I lower the oven temperature?"}

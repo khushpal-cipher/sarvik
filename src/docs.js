@@ -133,7 +133,7 @@ ${h2('rule', 'Seeing the rule that picked the model')}
 
   { slug: 'chat-completions', group: 'Chat API', title: 'Chat completions',
     desc: `POST /v1/chat/completions on ${NAME}: the body fields it reads, request headers, the answer with usage.cost and metadata, the quality gate and error codes.`,
-    lede: 'The OpenAI chat completions shape, in and out. The gateway reads a few fields and headers; everything else in the body goes to the model as you sent it.',
+    lede: 'The OpenAI chat completions shape, in and out. A field the gateway cannot honour is refused by name before any model is called.',
     body: `
 ${h2('request', 'Request')}
 ${pre(`
@@ -152,8 +152,12 @@ ${table(['Body field', 'What the gateway does with it'], [
   [`${c('tools')}, ${c('tool_choice')}`, `Function tools, at most 128, sent to the model. See <a href="/docs/tools">Function tools and the tool trail</a>.`],
   [c('stream'), `See <a href="/docs/streaming">Streaming and the raw stream</a>.`],
   [`${c('image_url')} parts`, 'Sent only to a model that reads images.'],
+  [c('stop'), `Matched by the gateway, not the provider: the answer ends before the first match, and ${c('choices[0].stop_reason')} names the sequence that matched. On ${c('/v1/messages')} that is ${c('stop_reason: "stop_sequence"')} with ${c('stop_sequence')}. A checked answer is fetched whole, so the tokens after the stop are still paid for; the raw stream drops the connection at the match.`],
+  [`${c('temperature')}, ${c('top_p')}, ${c('seed')}, ${c('user')}, ${c('frequency_penalty')}, ${c('presence_penalty')}, ${c('parallel_tool_calls')}`, 'Sent to the model as they are.'],
+  [`${c('metadata')}, ${c('store')}, ${c('prompt_cache_key')}, ${c('safety_identifier')}`, 'Accepted and not sent on: nothing is stored.'],
+  ['anything else', `A ${c('400 unsupported_parameter')} with the field in ${c('param')}: for example ${c('n')} above 1, ${c('logprobs')} or ${c('functions')}. On ${c('/v1/messages')} an unknown field is not refused; it is listed in ${c(H + 'warning')}.`],
 ])}
-<p>The request body is limited to 10 MB (${c('413 payload_too_large')}).</p>
+<p>The request body is JSON (${c('415 unsupported_media_type')} for a form) of at most 32 MB on the model endpoints and 10 MB elsewhere (${c('413 payload_too_large')}); ${c('KIF_MAX_BODY_MB')} lowers both.</p>
 ${h2('headers', 'Request headers')}
 ${table(['Header', 'Effect'], [
   [c(H + 'tags'), `Comma-separated ${c('key=value')} pairs. The ledger and the dashboard group cost by them; ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} also come back in ${c('cost_by_tag')}.`],
@@ -193,12 +197,16 @@ ${h2('errors', 'Errors')}
 <p>Every error has the shape ${c('{"error": {"message", "type", "code"}}')}; an upstream failure adds ${c('failures')}, and ${c(H + 'cost-usd')} says what the failed attempts cost.</p>
 ${table(['Status', 'Code', 'Meaning'], [
   ['400', c('invalid_request'), 'A bad body, header or model, or a client error the provider returned.'],
+  ['400', c('unsupported_parameter'), `A body field the gateway cannot honour; ${c('param')} names it.`],
+  ['400', c('hosted_tool_unsupported'), 'The request must call a tool that runs on a vendor\'s servers, such as web search on /v1/messages. When the call is optional the tool is left out and named in the warning.'],
+  ['400', c('web_fetch_unsupported'), 'A hosted web fetch tool: send the page text yourself or use a client tool.'],
   ['400', c('too_many_tools'), 'More than 128 tools.'],
   ['400', c('context_too_long'), 'The request is longer than every model that could answer it accepts.'],
   ['401', `${c('authentication_error')}, ${c('key_expired')}`, 'The key.'],
   ['402', c('rate_limited'), 'The keyless tier is over its limit.'],
   ['404', c('model_not_found'), 'No model here has that name. GET /v1/models lists the ids.'],
-  ['413', c('payload_too_large'), 'The body is over 10 MB.'],
+  ['413', c('payload_too_large'), 'The body is over the size limit; the message says which.'],
+  ['415', c('unsupported_media_type'), 'The body is not JSON.'],
   ['422', c('gate_failed'), `No rung produced valid JSON, or no rung passed under ${c('strict')}.`],
   ['422', c('tool_not_called'), 'No model made the tool call the request asked for.'],
   ['429', `${c('rate_limited')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],

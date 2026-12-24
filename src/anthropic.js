@@ -1,8 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { withAliases } from './brand.js';
+import { REFUSED } from './gates.js';
 
 const text = c => typeof c === 'string' ? c : (c ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n');
 const imageUrl = s => s.type === 'base64' ? `data:${s.media_type};base64,${s.data}` : s.url;
+
+// Tools with no input_schema run on the vendor's own servers (web_search_*, code_execution_*, ...): the gateway has
+// none of them. Returns the names left out; throws when the request cannot do without one.
+export function droppedTools(b) {
+  const bad = (code, message) => Object.assign(new Error(message), { status: 400, code, param: 'tools' });
+  const tools = Array.isArray(b.tools) ? b.tools : [], hosted = tools.filter(t => !t.input_schema), names = hosted.map(t => String(t.name ?? t.type));
+  if (hosted.some(t => /^web_fetch/.test(t.type))) throw bad('web_fetch_unsupported', 'web fetch is not available here: send the page text yourself or use a client tool');
+  const tc = b.tool_choice;
+  if (tc?.type === 'tool' && names.includes(tc.name) || tc?.type === 'any' && tools.length && hosted.length === tools.length)
+    throw bad('hosted_tool_unsupported', `this request must call ${names.join(', ')}, which runs on the vendor's servers and is not available here: use a client tool`);
+  return names;
+}
 
 // Anthropic Messages body -> OpenAI chat body. thinking/redacted_thinking blocks and unknown fields are dropped.
 export function toOpenAI(b) {
@@ -57,22 +70,23 @@ export function toAnthropic(c, requestedModel) {
     content.push({ type: 'tool_use', id: t.id, name: t.function.name, input });
   }
   if (!content.length) content.push({ type: 'text', text: '' });
-  const fr = c.choices?.[0]?.finish_reason;
+  const fr = c.choices?.[0]?.finish_reason, stop = c.choices?.[0]?.stop_reason; // stop_reason: the stop sequence that matched
+  const hit = typeof stop === 'string' ? stop : null, refused = fr === 'content_filter' || c.kif?.gate?.reason === REFUSED;
   return { id: 'msg_' + randomUUID().replaceAll('-', ''), type: 'message', role: 'assistant', model: requestedModel, content,
-    stop_reason: fr === 'tool_calls' ? 'tool_use' : fr === 'length' ? 'max_tokens' : 'end_turn', stop_sequence: null,
+    stop_reason: fr === 'tool_calls' ? 'tool_use' : fr === 'length' ? 'max_tokens' : refused ? 'refusal' : hit != null ? 'stop_sequence' : 'end_turn', stop_sequence: hit,
     usage: { input_tokens: c.usage?.prompt_tokens ?? 0, output_tokens: c.usage?.completion_tokens ?? 0 } };
 }
 
 // Finished message -> Anthropic SSE body (one delta per block; gates need the whole answer first).
 export function toSse(msg) {
   const ev = (event, data) => `event: ${event}\ndata: ${JSON.stringify({ type: event, ...data }, withAliases)}\n\n`;
-  let s = ev('message_start', { message: { ...msg, content: [], stop_reason: null, usage: { input_tokens: msg.usage.input_tokens, output_tokens: 0 } } });
+  let s = ev('message_start', { message: { ...msg, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: msg.usage.input_tokens, output_tokens: 0 } } });
   msg.content.forEach((b, index) => {
     const tool = b.type === 'tool_use';
     s += ev('content_block_start', { index, content_block: tool ? { ...b, input: {} } : { type: 'text', text: '' } });
     s += ev('content_block_delta', { index, delta: tool ? { type: 'input_json_delta', partial_json: JSON.stringify(b.input) } : { type: 'text_delta', text: b.text } });
     s += ev('content_block_stop', { index });
   });
-  s += ev('message_delta', { delta: { stop_reason: msg.stop_reason, stop_sequence: null }, usage: { output_tokens: msg.usage.output_tokens } });
+  s += ev('message_delta', { delta: { stop_reason: msg.stop_reason, stop_sequence: msg.stop_sequence }, usage: { output_tokens: msg.usage.output_tokens } });
   return s + ev('message_stop', {});
 }

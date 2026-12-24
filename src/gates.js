@@ -16,7 +16,7 @@ export async function runGate(body, resp, f) {
   const text = msg.content ?? '';
   if (ch.finish_reason === 'length') return fail('truncated (finish_reason=length)');
   if (f.type === 'agent_step' && msg.tool_calls?.length) return toolGate(body, msg.tool_calls);
-  if (!text.trim()) return fail('empty answer');
+  if (!text.trim()) return ch.stop_reason ? PASS : fail('empty answer'); // cut at the client's own stop sequence: empty is what it asked for
   if (f.type === 'json') return jsonGate(body, text);
   if (f.type === 'code') {
     const blocks = [...text.matchAll(/```([\w+-]*)\n([\s\S]*?)```/g)];
@@ -99,10 +99,11 @@ export function scriptOf(s) {
   return best;
 }
 
+export const REFUSED = 'refusal phrase';
 const REFUSAL = /\b(i (can(no|')t|am unable to|'m unable to) (help|assist|comply|do that)|i'm sorry,? but|as an ai (language )?model)/i;
 
 function textGate(body, text) {
-  if (REFUSAL.test(text.slice(0, 200))) return fail('refusal phrase');
+  if (REFUSAL.test(text.slice(0, 200))) return fail(REFUSED);
   const words = text.toLowerCase().split(/\s+/);
   if (words.length >= 30) {
     const tri = words.slice(2).map((_, i) => words.slice(i, i + 3).join(' '));

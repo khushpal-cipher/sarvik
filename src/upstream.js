@@ -88,6 +88,7 @@ export async function callModel(model, body, timer) {
 // Providers in order until one answers 200 (no retries: a retry after bytes went out would send them twice).
 // onOpen runs once, before the first delta. The timeout is per silence (no byte for upstreamTimeoutMs), not total,
 // so a long answer is not cut off while tokens are still coming. Returns { usage, chars, id, created }.
+// onChunk returning false ends the call there: the connection is dropped, so there is no usage (cut: true).
 export async function streamModel(model, body, timer, onOpen, onChunk) {
   const t0 = Date.now();
   let last = new Error('no provider');
@@ -126,7 +127,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
             const u = c.usage ?? c.x_groq?.usage;
             if (u) usage = u;
             id ??= c.id; created ??= c.created;
-            if (c.choices?.length) { chars += (c.choices[0].delta?.content ?? '').length; onChunk(c); }
+            if (c.choices?.length) { chars += (c.choices[0].delta?.content ?? '').length; if (onChunk(c) === false) return { usage, chars, id, created, cut: true }; }
           }
         }
         return { usage, chars, id, created };

@@ -216,3 +216,13 @@ test('a Codex-shaped Responses turn: developer message, function tool, reasoning
   assert.equal(ev2.at(-1).response.output_text ?? ev2.at(-1).response.output[0].content[0].text, 'It is clear in Harbourtown.');
   assert.equal(lastRow().endpoint, 'responses');
 });
+
+test('a hosted web fetch is refused with its own code, before any call', async () => {
+  const n = seen.length;
+  for (const type of ['web_fetch', 'web_fetch_preview']) {
+    const r = await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: 'read it', tools: [{ type }] }), e = (await r.json()).error;
+    assert.deepEqual([r.status, e.code, e.param], [400, 'web_fetch_unsupported', 'tools']);
+    assert.match(e.message, /send the page text yourself or use a client tool/);
+  }
+  assert.equal(seen.length, n);
+});

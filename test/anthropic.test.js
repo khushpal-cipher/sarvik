@@ -6,7 +6,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 
 // Fake OpenAI-compatible upstream: answers with a tool call when tools are declared, plain text otherwise.
-let lastBody;
+let lastBody, reply = null; // reply: the next answer's message and finish_reason, when a test sets one
 const upstream = http.createServer((req, res) => {
   let raw = ''; req.on('data', c => raw += c);
   req.on('end', () => {
@@ -17,7 +17,7 @@ const upstream = http.createServer((req, res) => {
       : { role: 'assistant', content: 'A perfectly fine answer about the topic.' };
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ id: 'x', object: 'chat.completion', created: 1, model: b.model,
-      choices: [{ index: 0, message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }],
+      choices: [{ index: 0, ...(b.max_tokens !== 3 && reply || { message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }) }],
       usage: { prompt_tokens: 100, completion_tokens: 50 } }));
   });
 });
@@ -135,4 +135,83 @@ test('count_tokens returns an estimate', async () => {
   const r = await post({ messages: [{ role: 'user', content: 'a'.repeat(400) }] }, { 'x-api-key': KEY }, '/v1/messages/count_tokens');
   assert.equal(r.status, 200);
   assert.ok((await r.json()).input_tokens >= 100);
+});
+
+// ---- items 29 and 4: stop sequences and stop reasons ----
+const { matcher } = await import('../src/stops.js');
+const say = async (text, body = {}, finish = 'stop') => { reply = { message: { role: 'assistant', content: text }, finish_reason: finish }; try { return await post({ messages: [{ role: 'user', content: 'count' }], ...body }); } finally { reply = null; } };
+const lastDelta = async r => (await r.text()).split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6))).find(e => e.type === 'message_delta').delta;
+
+test('the matcher finds a stop split over pieces, holds back only what could still be one, and flushes the rest', () => {
+  const m = matcher(['END', '\n\nHuman:']);
+  assert.equal(m.push('one E'), 'one ');
+  assert.equal(m.push('Nx'), 'ENx', 'not a stop after all: nothing is lost');
+  assert.equal(m.push(' two EN'), ' two ');
+  assert.equal(m.push('D three'), '');
+  assert.equal(m.hit, 'END');
+  const n = matcher(['aab']);
+  assert.equal(n.push('aa') + n.push('ab!'), 'a', 'overlapping start');
+  assert.equal(n.hit, 'aab');
+  const e = matcher(['END']);
+  assert.equal(e.push('xE') + e.end(), 'xE');
+  assert.equal(e.hit, null);
+  const two = matcher(['cd', 'b']);
+  assert.deepEqual([two.push('abcd'), two.hit], ['a', 'b'], 'the earliest match wins');
+});
+
+test('a stop sequence cuts the text and is named, in JSON and in SSE; no match is end_turn', async () => {
+  const m = await (await say('1, 2, 3, 4, 5', { stop_sequences: ['4'] })).json();
+  assert.deepEqual([m.content[0].text, m.stop_reason, m.stop_sequence], ['1, 2, 3, ', 'stop_sequence', '4']);
+  assert.equal(lastBody.stop, undefined, 'the provider is not told: it could not say which one matched');
+  assert.deepEqual(await lastDelta(await say('1, 2, 3, 4, 5', { stop_sequences: ['4'], stream: true })), { stop_reason: 'stop_sequence', stop_sequence: '4' });
+  const none = await (await say('1, 2, 3', { stop_sequences: ['9'] })).json();
+  assert.deepEqual([none.content[0].text, none.stop_reason, none.stop_sequence], ['1, 2, 3', 'end_turn', null]);
+  const first = await (await say('4, 5', { stop_sequences: ['4'] })).json();
+  assert.deepEqual([first.content[0].text, first.stop_reason], ['', 'stop_sequence'], 'a match at the start is an empty answer, not a failed one');
+  const cut = await (await say('1, 2', {}, 'length')).json();
+  assert.equal(cut.stop_reason, 'max_tokens');
+  assert.equal((await post({ messages: [{ role: 'user', content: 'x' }], stop_sequences: [''] })).status, 400);
+});
+
+test('an answer that is a refusal says refusal', async () => {
+  const m = await (await say("I'm sorry, but I can't help with that.")).json();
+  assert.deepEqual([m.stop_reason, m.stop_sequence], ['refusal', null]);
+});
+
+test('a cached answer never crosses stop sequences', async () => {
+  const dv = { 'x-api-key': KEY, 'x-kif-data-version': 'v1' }, q = { messages: [{ role: 'user', content: 'count to five for the cache' }] };
+  reply = { message: { role: 'assistant', content: '1, 2, 3, 4, 5' }, finish_reason: 'stop' };
+  try {
+    await post(q, dv);
+    const m = await (await post({ ...q, stop_sequences: ['4'] }, dv)).json();
+    assert.deepEqual([m.content[0].text, m.stop_sequence], ['1, 2, 3, ', '4']);
+    const again = await (await post({ ...q, stop_sequences: ['4'] }, dv)).json();
+    assert.deepEqual([again.kif.cache.hit, again.stop_reason, again.stop_sequence], [true, 'stop_sequence', '4']);
+  } finally { reply = null; }
+});
+
+// ---- items 137 and 138: tools that run on a vendor's servers ----
+const search = { type: 'web_search_20250305', name: 'web_search' };
+test('a hosted web search is named as dropped; forced, it is a 400; web fetch is always a 400', async () => {
+  const messages = [{ role: 'user', content: 'news?' }];
+  const r = await post({ messages, tools: [weather, search] }), m = await r.json();
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('x-kif-warning'), /web_search/);
+  assert.deepEqual(m.kif.dropped_tools, ['web_search']);
+  lastBody = null;
+  for (const [body, code] of [[{ tools: [search], tool_choice: { type: 'tool', name: 'web_search' } }, 'hosted_tool_unsupported'],
+    [{ tools: [search], tool_choice: { type: 'any' } }, 'hosted_tool_unsupported'],
+    [{ tools: [weather, { type: 'web_fetch_20250910', name: 'web_fetch' }] }, 'web_fetch_unsupported']]) {
+    const x = await post({ messages, ...body }), e = (await x.json()).error;
+    assert.deepEqual([x.status, e.code, e.type], [400, code, 'invalid_request_error']);
+  }
+  assert.equal(lastBody, null, 'no upstream call');
+  assert.equal((await post({ messages, tools: [{ ...weather, name: 'web_fetch' }] })).status, 200, "a client's own tool may have that name");
+});
+
+test('fields the gateway does not use are listed on Messages, never refused: a request shaped like Claude Code\'s passes', async () => {
+  const r = await post({ messages: [{ role: 'user', content: [{ type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } }] }], system: [{ type: 'text', text: 's', cache_control: { type: 'ephemeral' } }],
+    metadata: { user_id: 'u' }, thinking: { type: 'adaptive' }, output_config: { effort: 'high' }, context_management: { edits: [] }, top_k: 5, brand_new: 1 });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('x-kif-warning'), /not used here: context_management, top_k, brand_new/);
 });

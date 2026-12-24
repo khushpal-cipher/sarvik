@@ -4,7 +4,7 @@ import { withAliases } from './brand.js';
 // OpenAI Responses API <-> chat completions, so /v1/responses runs on the same pipeline, cache, ledger and budget.
 // Stateless: nothing is stored server side, so previous_response_id and the hosted tools are refused, never faked.
 const id = p => p + '_' + randomUUID().replaceAll('-', '');
-const bad = (message, param) => Object.assign(new Error(message), { status: 400, code: 'invalid_request', param });
+const bad = (message, param, code = 'invalid_request') => Object.assign(new Error(message), { status: 400, code, param });
 const HOSTED = 'the gateway runs function tools only; hosted tools (web search, file search, code interpreter, computer use) are not available';
 
 function part(p) {
@@ -40,6 +40,7 @@ export function fromResponses(b) {
   }
   const out = { model: b.model, messages }; // no model: the pipeline's default, the same as chat completions
   if (b.tools?.length) {
+    if (b.tools.some(t => t.type !== 'function' && /fetch/.test(t.type))) throw bad('web fetch is not available here: send the page text yourself or use a client tool', 'tools', 'web_fetch_unsupported');
     if (b.tools.some(t => t.type !== 'function')) throw bad(HOSTED, 'tools');
     out.tools = b.tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters,
       ...(t.strict != null && { strict: t.strict }) } }));

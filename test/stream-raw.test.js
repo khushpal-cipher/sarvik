@@ -269,3 +269,18 @@ test('/v1/responses with the gate off keeps the person budget: a hold the cap ca
   assert.equal(seen.length, n, 'no upstream call');
   assert.equal(db.prepare('select count(*) n from reservations').get().n, 0);
 });
+
+test('a stop sequence split over two deltas ends the raw stream at the match and drops the provider; the row is an estimate, not 0', async () => {
+  const t0 = Date.now(), ev = await events(await ask('Say hello', OFF, { stop: ['lo there'], max_tokens: 4000 }));
+  assert.ok(Date.now() - t0 < 3 * GAP, 'the rest of the answer was not waited for');
+  const ch = ev.filter(e => e.data.choices?.length).map(e => e.data.choices[0]);
+  assert.equal(ch.map(c => c.delta.content ?? '').join(''), 'Hel');
+  assert.deepEqual([ch.at(-1).finish_reason, ch.at(-1).stop_reason], ['stop', 'lo there']);
+  assert.equal(seen.at(-1).stop, undefined);
+  assert.equal(ev.at(-1).data, '[DONE]');
+  const row = lastRow();
+  assert.ok(row.actual_usd > 0 && row.actual_usd < 0.0001, `an estimate of what was sent, not the held maximum: ${row.actual_usd}`);
+  assert.match(row.route_reason, /stop sequence/);
+  const none = await events(await ask('Say hello', OFF, { stop: 'ld.END' }));
+  assert.equal(none.filter(e => e.data.choices?.length).map(e => e.data.choices[0].delta.content ?? '').join(''), 'Hello there, world.', 'text held back for a possible match is not lost');
+});

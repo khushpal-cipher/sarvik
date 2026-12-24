@@ -35,7 +35,7 @@ test('the sentinel and the key appear nowhere in the log file, the ledger or the
         { 'x-kif-gate': 'strict' }),                                                    // gate failure
       call(ask(PROMPT, { reasoning_effort: PROMPT })),                                  // bad parameter
       call(ask(PROMPT), {}, KEY + 'x'),                                                 // bad key
-      fetch(gw.url + '/v1/messages', { method: 'POST', headers: { 'x-api-key': KEY }, body: JSON.stringify({ messages: [] }) }),
+      fetch(gw.url + '/v1/messages', { method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json' }, body: JSON.stringify({ messages: [] }) }),
     ]);
     const bodies = await Promise.all(errors.map(r => r.text()));
     assert.deepEqual(errors.map(r => r.status), [502, 400, 422, 400, 401, 400]);

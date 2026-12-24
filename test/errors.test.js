@@ -1,4 +1,5 @@
 import { base, chat, close, addKey, bodies, script, db, KEY, lastRow } from './helpers.js';
+import http from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -65,10 +66,10 @@ test('every other refusal carries a stable code', async () => {
   assert.equal((await strict.json()).error.code, 'gate_failed');
   const nf = await fetch(base + '/nope');
   assert.equal((await nf.json()).error.code, 'invalid_request');
-  const bad = await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer kif_testkey' }, body: '{oops' });
+  const bad = await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer kif_testkey', 'content-type': 'application/json' }, body: '{oops' });
   assert.equal(bad.status, 400);
   for (const r of [unknown, strict, nf, bad]) assert.ok(r.headers.get('x-correlation-id'));
-  const am = await fetch(base + '/v1/messages', { method: 'POST', headers: { 'x-api-key': 'kif_testkey' }, body: '{"messages":[]}' });
+  const am = await fetch(base + '/v1/messages', { method: 'POST', headers: { 'x-api-key': 'kif_testkey', 'content-type': 'application/json' }, body: '{"messages":[]}' });
   const e = (await am.json()).error;
   assert.equal(e.code, 'invalid_request');
   assert.ok(CODES.includes(e.code));
@@ -106,16 +107,53 @@ test("over the key's monthly cap -> 429 quota_exceeded with Retry-After", async 
 });
 
 test('malformed JSON body -> 400 invalid_request', async () => {
-  const r = await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer kif_testkey' }, body: '{"messages": [' });
+  const r = await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer kif_testkey', 'content-type': 'application/json' }, body: '{"messages": [' });
   assert.equal(r.status, 400);
   assert.equal((await errOf(r)).code, 'invalid_request');
 });
 
-test('body over 10 MB -> 413 payload_too_large', async () => {
-  const r = await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer kif_testkey' },
-    body: JSON.stringify(ask('x'.repeat(11 * 1024 * 1024))) });
-  assert.equal(r.status, 413);
-  assert.equal((await errOf(r)).code, 'payload_too_large');
+test('31 MB is accepted on /v1, 33 MB is 413 payload_too_large with the limit; 10 MB elsewhere; KIF_MAX_BODY_MB lowers both', async () => {
+  const big = mb => ({ model: 'kif/gpt-oss-20b', ...ask('hi'), metadata: { pad: 'x'.repeat(mb * 1024 * 1024) } });
+  const over = async (r, mb) => { const e = await errOf(r); assert.deepEqual([r.status, e.code], [413, 'payload_too_large']); assert.match(e.message, new RegExp(`over ${mb} MB`)); };
+  assert.equal((await chat(big(31))).status, 200);
+  await over(await chat(big(33)), 32);
+  await over(await door('/api/chat/files', big(11)), 10);
+  process.env.KIF_MAX_BODY_MB = '2';
+  try { await over(await chat(big(3)), 2); await over(await door('/api/chat/files', big(3)), 2); } finally { delete process.env.KIF_MAX_BODY_MB; }
+});
+
+// ---- item 47: only JSON bodies ----
+test('a form or multipart body is 415 unsupported_media_type; JSON with a charset, or no content type, passes', async () => {
+  const send = (type, body) => new Promise((ok, no) => {
+    const r = http.request(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + KEY, ...(type && { 'content-type': type }) } },
+      res => { let t = ''; res.on('data', d => t += d); res.on('end', () => ok([res.statusCode, JSON.parse(t).error?.code])); });
+    r.on('error', no); r.end(body);
+  });
+  const json = JSON.stringify({ model: 'kif/gpt-oss-20b', ...ask('hi') });
+  assert.deepEqual(await send('application/x-www-form-urlencoded', 'a=b'), [415, 'unsupported_media_type']);
+  assert.deepEqual(await send('multipart/form-data; boundary=x', '--x--'), [415, 'unsupported_media_type']);
+  assert.deepEqual(await send('application/json; charset=utf-8', json), [200, undefined]);
+  assert.deepEqual(await send(null, json), [200, undefined]);
+});
+
+// ---- item 30: a table of accepted fields ----
+test('a field the gateway cannot honour is refused by name before any call; harmless ones pass and are not forwarded', async () => {
+  const n = bodies.length;
+  for (const [path, base0, extra, param] of [
+    ['/v1/chat/completions', ask('hi'), { n: 2 }, 'n'], ['/v1/chat/completions', ask('hi'), { logprobs: true }, 'logprobs'],
+    ['/v1/chat/completions', ask('hi'), { made_up_field: 1 }, 'made_up_field'], ['/v1/chat/completions', ask('hi'), { functions: [] }, 'functions'],
+    ['/v1/responses', { input: 'hi' }, { background: true }, 'background'], ['/v1/responses', { input: 'hi' }, { made_up_field: 1 }, 'made_up_field']]) {
+    const r = await door(path, { model: 'kif/gpt-oss-20b', ...base0, ...extra }), e = (await r.json()).error;
+    assert.deepEqual([r.status, e.code, e.param], [400, 'unsupported_parameter', param]);
+    assert.match(e.message, new RegExp(param));
+  }
+  assert.equal((await door('/v1/chat/completions', [1])).status, 400, 'a body that is not an object');
+  assert.equal(bodies.length, n, 'no upstream call');
+  const ok = await chat({ model: 'kif/gpt-oss-20b', ...ask('hi'), n: 1, logprobs: false, metadata: { a: 'b' }, store: false, user: 'u', seed: 7, service_tier: 'auto', modalities: ['text'], top_p: null });
+  assert.equal(ok.status, 200);
+  const sent = bodies.at(-1);
+  assert.deepEqual([sent.user, sent.seed], ['u', 7]);
+  for (const k of ['n', 'logprobs', 'metadata', 'store', 'service_tier', 'modalities', 'top_p']) assert.ok(!(k in sent), k);
 });
 
 test('upstream 500 -> 502 upstream_unavailable, and the fallback attempts are in route_reason', async () => {

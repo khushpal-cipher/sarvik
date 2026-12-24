@@ -16,7 +16,7 @@ export const cacheable = (body, ctx) => !body.tools?.length && !!ctx.dataVersion
 
 // team is part of the key so one tenant can never be served another tenant's answer.
 export const cacheKey = (body, dataVersion, team = null) => createHash('sha256')
-  .update(JSON.stringify([team, body.messages.slice(0, -1), body.response_format ?? null, dataVersion])).digest('hex');
+  .update(JSON.stringify([team, body.messages.slice(0, -1), body.response_format ?? null, dataVersion, ...(body.stop ? [body.stop] : [])])).digest('hex');
 
 const shingles = s => {
   const w = s.toLowerCase().split(/\s+/).filter(Boolean), n = Math.min(3, w.length);

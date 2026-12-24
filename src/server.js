@@ -2,7 +2,8 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { db } from './db.js';
 import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS } from './pipeline.js';
-import { toOpenAI, toAnthropic, toSse } from './anthropic.js';
+import { toOpenAI, toAnthropic, toSse, droppedTools } from './anthropic.js';
+import { checkParams } from './params.js';
 import { fromResponses, toResponse, toResponseSse, responsesSink } from './responses.js';
 import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
 import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
@@ -20,7 +21,8 @@ import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
 import { renderDocs } from './docs.js';
 
-const MAX_BODY = 10 * 1024 * 1024;
+// Largest body in MB: 32 on the model doors, 10 elsewhere. Each one is held in memory, so KIF_MAX_BODY_MB can lower both on a small host.
+const maxBodyMb = path => { const own = Number(process.env.KIF_MAX_BODY_MB); return /^\/(v1\/|responses$)/.test(path) ? own || 32 : Math.min(own || 10, 10); };
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const eq = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b))); // hash first: equal length, no length leak
 const httpErr = (status, message, code = 'invalid_request') => Object.assign(new Error(message), { status, code });
@@ -75,11 +77,14 @@ const toNextMonth = (now = new Date()) => Math.ceil((Date.UTC(now.getUTCFullYear
 export function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0, chunks = [];
+    const mb = maxBodyMb(req.url.split('?')[0]), MAX_BODY = mb * 1024 * 1024;
+    const type = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (type && type !== 'application/json' && !type.endsWith('+json')) { req.resume(); return reject(httpErr(415, `send the body as application/json, not ${type.slice(0, 64)}`, 'unsupported_media_type')); }
     req.on('data', c => {
       size += c.length;
       if (size > MAX_BODY) {
         // stop buffering but keep draining, so the 413 reaches the client instead of a reset socket
-        if (chunks) { chunks.length = 0; chunks = null; reject(httpErr(413, 'request body over 10 MB', 'payload_too_large')); }
+        if (chunks) { chunks.length = 0; chunks = null; reject(httpErr(413, `request body over ${mb} MB`, 'payload_too_large')); }
       } else chunks.push(c);
     });
     req.on('end', () => { if (size > MAX_BODY) return; try { resolve(JSON.parse(Buffer.concat(chunks) || '{}')); } catch { reject(httpErr(400, 'invalid JSON')); } });
@@ -188,7 +193,10 @@ function personBudget(a, chat) {
 async function gateway(req, res, door, toChat, onErr) {
   const a = auth(req), no = admit(a);
   if (no) return onErr(...no);
-  const body = await readJson(req);
+  const sentBody = await readJson(req), { body, ignored } = checkParams(door, sentBody);
+  const dropped = door === 'anthropic' ? droppedTools(body) : [];
+  if (door === 'anthropic' && body.output_config?.format) ignored.push('output_config.format');
+  const notes = [...(ignored.length ? [`not used here: ${ignored.join(', ')}`] : []), ...(dropped.length ? [`left out, because they run on the vendor's servers: ${dropped.join(', ')}`] : [])];
   // x-kif-gate: off asks for the model's raw token stream: no quality gate, so nothing to wait for
   let sink;
   if (req.headers['x-kif-gate'] === 'off') {
@@ -205,8 +213,8 @@ async function gateway(req, res, door, toChat, onErr) {
   if (refuse) return onErr(...refuse);
   try {
     // the documents' version ids are part of the idempotency fingerprint: a replay after an update is refused, not served stale
-    const r = await idempotent(req, a, door, docs.length ? { body, docs: docs.map(d => d.id) } : body,
-      async () => handleChat(chat, { ...await ctxFrom(req, a), sources: used, withdrawn, hold: budget, door, sink }));
+    const r = await idempotent(req, a, door, docs.length ? { body: sentBody, docs: docs.map(d => d.id) } : sentBody,
+      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink }));
     return { r, body };
   } finally { for (const id of holds) release(id); }
 }
@@ -457,7 +465,7 @@ export function createApp() {
       // name and stack frames only: an error message can quote request or upstream text
       if (!e.status) console.error(`internal error ${req.cid}: ${e.name}\n${String(e.stack).split('\n').slice(1).join('\n')}`);
       const [status, msg, code] = e.status ? [e.status, e.message, e.code ?? 'invalid_request'] : [500, 'internal error', 'upstream_unavailable'];
-      anthropic ? aerr(res, status, msg, code) : fail(res, status, msg, code);
+      anthropic ? aerr(res, status, msg, code, undefined, e.param) : send(res, status, errBody(msg, code, e.param ? { param: e.param } : {}));
     }
   });
 }

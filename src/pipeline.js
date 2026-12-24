@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { available, config, callModel, streamModel, upstreamTimeoutMs, offline, limitsOf } from './upstream.js';
 import { features, score, askTier, textOf, LOW, HIGH } from './router.js';
 import { runGate, judge } from './gates.js';
+import { matcher } from './stops.js';
 import { cacheable, cacheKey, lastUser, lookup, store } from './semcache.js';
 import { compressMessages } from './compress.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
@@ -92,6 +93,10 @@ async function chat(body, ctx, sf) {
   const f = features(body);
   const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type });
   if (d.unknown) return fail(404, `unknown model "${d.unknown}": GET /v1/models lists the ids this gateway serves`, 'model_not_found', { param: 'model', type: 'invalid_request_error' });
+  const stops = [].concat(body.stop ?? []);
+  if (stops.some(s => typeof s !== 'string' || !s)) return fail(400, 'stop must be a non-empty string or a list of them', 'invalid_request', { param: 'stop' });
+  for (const n of ctx.notes ?? []) warn(n);
+  if (ctx.dropped?.length) kif.dropped_tools = ctx.dropped;
   if (body.tools?.length > MAX_TOOLS) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
   const live = available(), models = images(body) ? forImages(live) : live;
   if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3-32b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
@@ -103,7 +108,18 @@ async function chat(body, ctx, sf) {
   const baseline = cfg.baselines[baseId];
   const task = ctx.task ?? (requested.startsWith(MODEL_PREFIX + 'task:') ? requested.slice(MODEL_PREFIX.length + 5) : f.type);
   const tags = { task, ...ctx.tags };
-  const mbody = { ...body, reasoning_effort: effort };
+  const mbody = { ...body, reasoning_effort: effort, stop: undefined }; // stops are matched here, see stops.js
+  // The answer ends before the first stop sequence in its text, and choices[0].stop_reason names it.
+  // shortcut: a checked answer is fetched whole, so the tokens after the stop are paid for; stream it from the provider and drop the connection when that cost matters
+  const cutAtStop = resp => {
+    const ch = resp.choices?.[0], m = stops.length && typeof ch?.message?.content === 'string' ? matcher(stops) : null;
+    if (!m) return;
+    const kept = m.push(ch.message.content);
+    if (!m.hit) return;
+    ch.message.content = kept;
+    delete ch.message.tool_calls; // they would have come after the stop
+    Object.assign(ch, { finish_reason: 'stop', stop_reason: m.hit });
+  };
   if (effort) kif.reasoning_effort = effort;
   kif.routing_mode = d.pick === 'auto' ? 'auto' : 'pinned';
   kif.baseline_model_id = baseId;
@@ -247,20 +263,33 @@ async function chat(body, ctx, sf) {
       return priced(429, [stop, 'quota_exceeded']);
     }
     let opened = false, got = null, e = null;
+    const sm = stops.length ? matcher(stops) : null;
     const called = []; // tool calls seen in the deltas, for the ledger's tool trail (ids and names arrive in the first delta of each)
     try {
       got = await streamModel(m, sent, timer, lane => { opened = true; kif.served_by = { model: m.id, ...lane }; ctx.sink.open(kif); },
         c => {
           for (const t of c.choices?.[0]?.delta?.tool_calls ?? []) if (t.id) called.push({ id: t.id, function: { name: t.function?.name } });
+          const ch = c.choices?.[0];
+          if (sm && ch) {
+            const d = ch.delta ?? {}, over = ch.finish_reason || d.tool_calls;
+            let content = d.content ? sm.push(d.content) : '';
+            if (sm.hit) { ctx.sink.write({ ...c, model: m.id, choices: [{ ...ch, delta: { content }, finish_reason: 'stop', stop_reason: sm.hit }] }); return false; }
+            if (over) content += sm.end();
+            if (d.content || content) c = { ...c, choices: [{ ...ch, delta: { ...d, content } }] };
+          }
           ctx.sink.write({ ...c, model: m.id });
         });
+      const rest = sm?.end();
+      if (rest) ctx.sink.write({ id: got.id, object: 'chat.completion.chunk', created: got.created, model: m.id, choices: [{ index: 0, delta: { content: rest }, finish_reason: null }] });
     } catch (x) { e = x; }
     const u = got?.usage, tin = u?.prompt_tokens ?? 0, tout = u?.completion_tokens ?? 0;
     let usd = 0, note = '';
+    const guess = () => r8(cost(m.price, Math.ceil(JSON.stringify(sent.messages).length / 4), Math.ceil((got?.chars ?? 0) / 4)));
     if (u) usd = r8(cost(m.price, tin, tout));
+    else if (got?.cut) { usd = guess(); note = '; ended at a stop sequence, so the provider sent no usage: charged a chars/4 estimate'; }
     else if (opened) { // the provider may have billed what it sent; charge the most it could have been
       try { usd = callMax(m.price, sent, images(sent) * imageTokens(m)); note = '; provider sent no usage: charged the held maximum'; }
-      catch { usd = r8(cost(m.price, Math.ceil(JSON.stringify(mbody.messages).length / 4), Math.ceil((got?.chars ?? 0) / 4))); note = '; provider sent no usage: charged a chars/4 estimate'; }
+      catch { usd = guess(); note = '; provider sent no usage: charged a chars/4 estimate'; }
     }
     const total = r8(prior + usd), base = r8(cost(baseline, tin, tout));
     attempts.push({ model: m.id, price: m.price, tin, tout });
@@ -322,6 +351,7 @@ async function chat(body, ctx, sf) {
       continue;
     }
     attempts.push(att(m, resp)); rungAtts.push(att(m, resp));
+    cutAtStop(resp);
     const g = await runGate(body, resp, f);
     path.push({ tier: m.tier, model: m.id, ok: g.ok, reason: g.reason });
     if (!g.ok) failures.push({ model: m.id, reason: 'gate_failed', detail: g.reason });

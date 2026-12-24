@@ -70,3 +70,14 @@
 {"id":"knowledge-13","task":"adabc46130","at":"2026-12-24T12:46:57Z","ms":7642,"answer":"Answer: 4","lane":"nvidia","tin":4603,"tout":468,"usd":0.00016188}
 {"id":"knowledge-12","task":"901c3f6224","at":"2026-12-24T12:46:47Z","ms":21485,"answer":"The document states that internet while traveling is reimbursable for up to $50 USD (or local equivalent currency) per day.  \nAnswer: 50","lane":"nvidia","tin":5817,"tout":1142,"usd":0.00025963}
 {"id":"knowledge-14","task":"1ad0e1687c","at":"2026-12-24T12:47:02Z","ms":11768,"answer":"Answer: 3 months","lane":"nvidia","tin":4668,"tout":513,"usd":0.000168}
+{"id":"knowledge-16","task":"e61c7e5043","at":"2026-12-24T12:47:09Z","ms":10737,"answer":"Answer: applicant","lane":"nvidia","tin":5080,"tout":472,"usd":0.0001742}
+{"id":"knowledge-15","task":"961897edff","at":"2026-12-24T12:47:04Z","ms":19430,"answer":"The processing fee for a Critical Skills Employment Permit is €1,000.  \nAnswer: 1000","lane":"nvidia","tin":5064,"tout":863,"usd":0.0002129}
+{"id":"knowledge-17","task":"5c49816f67","at":"2026-12-24T12:47:14Z","ms":11852,"answer":"Answer: 60 days","lane":"nvidia","tin":4195,"tout":627,"usd":0.00016757}
+{"id":"knowledge-18","task":"fba0306d6f","at":"2026-12-24T12:47:20Z","ms":9628,"answer":"Answer: 28 days","lane":"nvidia","tin":3766,"tout":526,"usd":0.00014675}
+{"id":"knowledge-20","task":"62f06e4fcf","at":"2026-12-24T12:47:26Z","ms":27672,"answer":"Answer: 2","lane":"nvidia","tin":4242,"tout":810,"usd":0.00018705}
+{"id":"knowledge-21","task":"ffd15b7b67","at":"2026-12-24T12:47:29Z","ms":24997,"answer":"Answer: 5%","lane":"nvidia","tin":4386,"tout":897,"usd":0.00019935}
+{"id":"knowledge-23","task":"2dbcaf2604","at":"2026-12-24T12:47:55Z","ms":8993,"answer":"Answer: 4","lane":"nvidia","tin":5137,"tout":486,"usd":0.00017703}
+{"id":"knowledge-22","task":"808cc5d1ab","at":"2026-12-24T12:47:54Z","ms":13178,"answer":"Answer: 3","lane":"nvidia","tin":3062,"tout":712,"usd":0.00014775}
+{"id":"knowledge-24","task":"fdba358130","at":"2026-12-24T12:48:04Z","ms":4486,"answer":"Answer: 24 hours","lane":"nvidia","tin":5200,"tout":234,"usd":0.0001534}
+{"id":"knowledge-25","task":"4df84a6891","at":"2026-12-24T12:48:07Z","ms":14111,"answer":"Answer: 12","lane":"nvidia","tin":6656,"tout":272,"usd":0.0001936}
+{"id":"backend-30","task":"be0a166090","at":"2026-12-24T12:48:08Z","ms":21638,"answer":"{\n  \"sku\": \"QT-1523\",\n  \"quantity\": 359,\n  \"city\": \"Kassel\",\n  \"deliver_by\": \"2027-11-27\"\n}","lane":"nvidia","tin":88,"tout":1146,"usd":0.0001168}

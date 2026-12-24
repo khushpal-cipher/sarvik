@@ -7,6 +7,7 @@ import { matcher } from './stops.js';
 import { cacheable, fileUnder, lastUser, lookup, store } from './semcache.js';
 import { compressMessages, summarise } from './compress.js';
 import { getSummary, keepSummary } from './chats.js';
+import { split } from './split.js';
 import { toolSearch, wanted } from './toolsearch.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
 import { settle, record, cost, r8, teamId, sessionId } from './ledger.js';
@@ -101,7 +102,9 @@ export async function handleChat(body, ctx = {}) {
   const sf = {}, live = ctx.live ?? ctx.sink; // live: a checked stream, see live.js; sink: a raw one
   live?.start();
   try {
-    const r = await chat(body, ctx, sf);
+    const parted = [ctx.modelHeader, body?.model].some(m => typeof m === 'string' && canonModel(m) === MODEL_PREFIX + 'split');
+    if (parted && ctx.sink) return err(400, 'a split answer cannot be streamed with the quality gate off', 'invalid_request', { param: 'stream' });
+    const r = await (parted && Array.isArray(body.messages) ? split(body, ctx, chat) : chat(body, ctx, sf));
     if (!live?.opened || r.streamed) return r;
     // a keep-alive already sent the headers, so the outcome travels in the stream
     if (r.status === 200) sendWhole(live, r.body);
@@ -187,7 +190,7 @@ async function chat(body, ctx, sf) {
   const attempts = [];
   const finish = (r, resp) => {
     const atts = attempts.map(a => ({ model: a.model, tokens_in: a.tin, tokens_out: a.tout, usd: r8(cost(a.price, a.tin, a.tout)), ...(a.error && { error: a.error }) }));
-    record({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
+    (ctx.collect ?? record)({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
       baseline_model: baseId, features: JSON.stringify(f), latency_ms: Date.now() - t0, upstream_ms: timer.ms,
       correlation_id: cid, attempts: JSON.stringify(atts), sources: ctx.sources?.length ? JSON.stringify(ctx.sources) : null,
       session_id: sessionId(body, ctx), endpoint: ctx.door ?? null, tool_trail: toolTrail(body, resp),

@@ -68,7 +68,7 @@ export async function resultsOf(model, arm, tasks) {
   // graded again on every read, so a corrected check applies to stored answers
   return new Map(await Promise.all(tasks.filter(t => by.get(t.id)?.task === stamp(t)).map(async t => { const r = by.get(t.id); return [t.id, { ...r, pass: r.error ? null : await grade(t.check, r.answer) }]; })));
 }
-export const MODELS_SEEN = () => [...new Set(arms().filter(([m]) => m !== 'auto').map(([m]) => m))];
+export const MODELS_SEEN = () => [...new Set(arms().filter(([m]) => !['auto', 'split'].includes(m)).map(([m]) => m))];
 const arms = () => existsSync(RESULTS) ? readdirSync(RESULTS).filter(f => /@\w+\.jsonl$/.test(f)).map(f => f.slice(0, -6).split('@')) : [];
 
 export function tally(tasks, res) {
@@ -179,7 +179,8 @@ async function main() {
   await Promise.all(o.models.split(',').map(s => s.trim().replace(/^\w+\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
     const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id)), n = todo.length;
     const model = available().find(m => m.id === name);
-    if (name !== 'auto' && !model) return left.push(`${name}: not live here, ${n} tasks left`);
+    const gateway = ['auto', 'split'].includes(name);
+    if (!gateway && !model) return left.push(`${name}: not live here, ${n} tasks left`);
     let stop = null;
     // one task; true when it is done, false when it must be asked again
     const one = async t => {
@@ -191,8 +192,8 @@ async function main() {
       const body = { messages, max_tokens: MAX_TOKENS, temperature: 0, ...(t.json && { response_format: { type: 'json_object' } }) };
       const t0 = Date.now(), base = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z' };
       const save = r => { appendFileSync(fileOf(name, arm), JSON.stringify({ ...base, ms: Date.now() - t0, ...r }) + '\n'); return true; };
-      if (name === 'auto') {
-        const r = await handleChat({ model: 'kif/auto', ...body }, { team: 'eval', keyId: 'eval', rand: () => 1 });
+      if (gateway) {
+        const r = await handleChat({ model: 'kif/' + name, ...body }, { team: 'eval', keyId: 'eval', rand: () => 1 });
         // an answer given by another model because a free limit was hit is not what Auto would do: ask again later
         const pushed = r.kif?.failures?.find(f => !['gate_failed', 'too_long'].includes(f.reason));
         if (pushed || r.status === 429 || r.status >= 500) throw Object.assign(new Error(`${pushed?.model ?? 'auto'}: ${pushed?.reason ?? r.body.error?.message}`), { status: 429, retryAfter: r.headers?.['retry-after'] });

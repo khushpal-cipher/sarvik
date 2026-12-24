@@ -14,7 +14,7 @@ import { NAME, MODEL_PREFIX } from './brand.js';
 // The error contract: every error is {error:{message, type, code}} with one of these codes.
 const TYPE = { rate_limited: 'rate_limit_error', upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error',
   no_provider: 'api_error', model_not_found: 'api_error', gate_failed: 'invalid_request_error', authentication_error: 'authentication_error',
-  key_expired: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'invalid_request_error', upstream_timeout: 'api_error' };
+  key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'invalid_request_error', upstream_timeout: 'api_error' };
 export const errBody = (message, code, extra = {}) => ({ error: { message, type: TYPE[code] ?? 'invalid_request_error', code, ...extra } });
 const err = (status, message, code, { headers = {}, kif, ...extra } = {}) =>
   ({ status, body: errBody(message, code, extra), headers, kif });

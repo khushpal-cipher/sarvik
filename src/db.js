@@ -41,7 +41,7 @@ create table if not exists sources (name text primary key, type text not null, a
 const has = (t, c) => db.prepare(`pragma table_info(${t})`).all().some(x => x.name === c);
 for (const [t, c, type] of [['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
   ['keys', 'monthly_cap_usd', 'real'], ['keys', 'expires_at', 'integer'],
-  ['keys', 'person_id', 'text'], ['requests', 'person_id', 'text'], ['requests', 'sources', 'text'], ['documents', 'embedder', 'text'], ['requests', 'endpoint', 'text'], ['requests', 'tool_trail', 'text'], ['requests', 'compression', 'text']]) {
+  ['keys', 'person_id', 'text'], ['keys', 'prefix', 'text'], ['keys', 'revoked', 'integer'], ['people', 'removed', 'integer'], ['requests', 'person_id', 'text'], ['requests', 'sources', 'text'], ['documents', 'embedder', 'text'], ['requests', 'endpoint', 'text'], ['requests', 'tool_trail', 'text'], ['requests', 'compression', 'text']]) {
   // two processes opening a new file together can both see the column missing; the second add is harmless
   if (!has(t, c)) try { db.exec(`alter table ${t} add column ${c} ${type}`); } catch (e) { if (!/duplicate column/.test(e.message)) throw e; }
 }

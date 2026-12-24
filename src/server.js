@@ -7,7 +7,7 @@ import { checkParams } from './params.js';
 import { fromResponses, toResponse, toResponseSse, responsesSink } from './responses.js';
 import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
 import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
-import { saveOrg, listOrgs, getOrg, addMember } from './orgs.js';
+import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
 import { resolveTags } from './tagging.js';
@@ -46,7 +46,7 @@ const page = (res, file) => {
 // Anthropic-shaped errors for /v1/messages: {type:'error', error:{type, message, code}}, same codes as the OpenAI door.
 const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rate_limit_error', no_provider: 'overloaded_error',
   upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error', gate_failed: 'invalid_request_error',
-  key_expired: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'request_too_large',
+  key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'request_too_large',
   upstream_timeout: 'api_error', model_not_found: 'api_error' };
 const aerr = (res, status, message, code, headers, param) =>
   send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code] ?? 'invalid_request_error', message, code, ...(param && { param }) } }, headers);
@@ -55,13 +55,13 @@ export function auth(req) {
   const key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1];
   if (!key) return null;
   const hash = sha(key);
-  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
+  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
     from keys k left join people p on p.id = k.person_id left join orgs o on o.team = k.team where k.hash=?`).get(hash);
   return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd,
     personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
     // the organisation cap is on the sum of its members, so it applies to keys that belong to a person
     orgCap: row.person_id ? row.org_cap ?? null : null,
-    expired: row.expires_at != null && row.expires_at <= Date.now() };
+    revoked: row.revoked != null, expired: row.expires_at != null && row.expires_at <= Date.now() };
 }
 
 // Monthly cap per key, calendar month in UTC, from the ledger's own priced rows. Retry-After = seconds to the 1st.
@@ -159,9 +159,16 @@ function notAdmin(req) {
   if (typeof got !== 'string' || !eq(got, want)) return [401, 'bad admin key', 'authentication_error'];
   return null;
 }
-function admit(a) {
+// what is wrong with the key itself, or null
+function badKey(a) {
   if (!a) return [401, 'invalid API key', 'authentication_error'];
+  if (a.revoked) return [401, 'this gateway key was revoked', 'key_revoked'];
   if (a.expired) return [401, 'this gateway key has expired', 'key_expired'];
+  return null;
+}
+function admit(a) {
+  const no = badKey(a);
+  if (no) return no;
   const capWait = overCap(a);
   if (capWait) return [429, `monthly cap of $${a.monthlyCap} reached for this key`, 'quota_exceeded', { 'retry-after': String(capWait) }];
   const wait = limited(a);
@@ -314,7 +321,7 @@ export function settings() {
 }
 
 // Connectors read git for the server's own folder; x-kif-cwd is honoured only with a gateway key.
-const connectorCwd = req => (auth(req) && h(req, 'x-kif-cwd')) || process.cwd();
+const connectorCwd = req => (!badKey(auth(req)) && h(req, 'x-kif-cwd')) || process.cwd();
 
 // OpenAI Responses API, translated onto the same pipeline (cache, ledger, budget). Errors use the OpenAI shape.
 async function responsesDoor(req, res) {
@@ -376,17 +383,26 @@ export const routes = {
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, addMember(decodeURIComponent(m[1]), await readJson(req))); },
 
+  'DELETE /api/orgs/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+    const m = /^\/api\/orgs\/([^/]+)\/members\/([^/]+)$/.exec(url.pathname);
+    if (!m) return fail(res, 404, 'not found', 'not_found');
+    send(res, 200, removeMember(decodeURIComponent(m[1]), decodeURIComponent(m[2]))); },
+  'POST /api/keys/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+    const m = /^\/api\/keys\/([^/]+)\/revoke$/.exec(url.pathname);
+    if (!m) return fail(res, 404, 'not found', 'not_found');
+    send(res, 200, revokeKey(decodeURIComponent(m[1]))); },
+
   'GET /v1/models': (req, res) => {
-    const ant = req.headers['anthropic-version'];
-    if (!auth(req)) return (ant ? aerr : fail)(res, 401, 'invalid API key', 'authentication_error');
+    const ant = req.headers['anthropic-version'], no = badKey(auth(req));
+    if (no) return (ant ? aerr : fail)(res, ...no);
     const data = [MODEL_PREFIX + 'auto', ...available().map(m => MODEL_PREFIX + m.id)].map(modelInfo);
     if (ant) return send(res, 200, { data: data.map(anthropicModel), has_more: false, first_id: data[0].id, last_id: data.at(-1).id });
     send(res, 200, { object: 'list', data });
   },
   // GET /v1/models/{id} and /v1/models/{id}/endpoints; ids may carry the <slug>/ prefix or the old kif/ one
   'GET /v1/models/*': (req, res, url) => {
-    const ant = req.headers['anthropic-version'];
-    if (!auth(req)) return (ant ? aerr : fail)(res, 401, 'invalid API key', 'authentication_error');
+    const ant = req.headers['anthropic-version'], no = badKey(auth(req));
+    if (no) return (ant ? aerr : fail)(res, ...no);
     const rest = decodeURIComponent(url.pathname.slice('/v1/models/'.length)), ep = rest.endsWith('/endpoints');
     const m = modelInfo(ep ? rest.slice(0, -'/endpoints'.length) : rest);
     if (!m) return (ant ? aerr : fail)(res, 404, `unknown model "${rest}"`, ant ? 'model_not_found' : 'invalid_request');
@@ -422,7 +438,8 @@ export const routes = {
 
   // shortcut: chars/4 estimate, not a real tokenizer; upgrade if Claude Code's context budgeting needs accuracy
   'POST /v1/messages/count_tokens': async (req, res) => {
-    if (!auth(req)) return aerr(res, 401, 'invalid API key', 'authentication_error');
+    const no = badKey(auth(req));
+    if (no) return aerr(res, ...no);
     const body = await readJson(req);
     send(res, 200, { input_tokens: Math.ceil(JSON.stringify([body.system, body.messages, body.tools]).length / 4) });
   },
@@ -457,6 +474,7 @@ export function createApp() {
         || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
+        || (url.pathname.startsWith('/api/keys/') && routes[`${req.method} /api/keys/*`])
         || (url.pathname.startsWith('/api/orgs/') && routes[`${req.method} /api/orgs/*`]);
       if (!handler) return fail(res, 404, 'not found');
       await handler(req, res, url);

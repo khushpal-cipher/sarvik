@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/assets/site.css">
 <style>
   #newkey { background: var(--color-paper); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); padding: var(--space-md) var(--space-lg); overflow-wrap: anywhere; }
-  #orgs td button { padding: 2px 10px; }
+  #orgs td button, #members td button { padding: 2px 10px; }
 </style>
 </head>
 <body>
@@ -55,8 +55,8 @@ const usd = n => { if (n == null) return 'no cap'; n = Number(n || 0); const a =
 const status = (msg, err) => { $('status').textContent = msg; $('status').className = err ? 'error' : ''; };
 let current = null;
 
-async function api(path, body) {
-  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-admin-key': sessionStorage.getItem('kif_admin') || '', 'content-type': 'application/json' },
+async function api(path, body, method = body ? 'POST' : 'GET') {
+  const r = await fetch(path, { method, headers: { 'x-admin-key': sessionStorage.getItem('kif_admin') || '', 'content-type': 'application/json' },
     ...(body && { body: JSON.stringify(body) }) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) sessionStorage.removeItem('kif_admin');
@@ -89,8 +89,30 @@ async function open(name) {
   const o = await api('/api/orgs/' + encodeURIComponent(name));
   current = o.name; $('detail').hidden = false;
   $('dname').textContent = `${o.name}: ${usd(o.spent_usd)} spent of ${usd(o.monthly_cap_usd)}`;
-  table($('members'), [['Member'], ['Monthly budget', 1], ['Requests', 1], ['Spent this month', 1]],
-    o.members.map(m => [m.person, usd(m.monthly_cap_usd), String(m.requests), usd(m.spent_usd)]), 'No members yet.');
+  if (o.removed_spent_usd) $('dname').textContent += `, ${usd(o.removed_spent_usd)} of it by people since removed`;
+  table($('members'), [['Member'], ['Monthly budget', 1], ['Requests', 1], ['Spent this month', 1], ['Keys'], ['Remove']],
+    o.members.map(m => [m.person, usd(m.monthly_cap_usd), String(m.requests), usd(m.spent_usd), keysOf(m), act(`Remove ${m.person}`,
+      `Remove ${m.person} from ${o.name}? All their keys stop working at once. This cannot be undone; adding the name again makes a new person.`,
+      () => api(`/api/orgs/${encodeURIComponent(o.name)}/members/${encodeURIComponent(m.person)}`, null, 'DELETE'), `Removed ${m.person}.`)]), 'No members yet.');
+}
+// a button that asks first, acts, then reloads the page's figures
+function act(label, question, run, done) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+  b.addEventListener('click', async () => {
+    if (!confirm(question)) return;
+    try { await run(); $('newkey').hidden = true; await load(); status(done); } catch (e) { status(e.message, true); }
+  });
+  return b;
+}
+function keysOf(m) {
+  const list = document.createElement('div');
+  for (const k of m.keys) {
+    const name = k.prefix ? k.prefix + '…' : k.key_id, row = document.createElement('div');
+    row.append(Object.assign(document.createElement('code'), { textContent: name }), ' ', k.revoked ? 'revoked' : act(`Revoke ${name}`,
+      `Revoke the key ${name} of ${m.person}? It stops working at once and cannot be turned back on.`, () => api(`/api/keys/${encodeURIComponent(k.key_id)}/revoke`, {}), `Revoked ${name}.`));
+    list.append(row);
+  }
+  return m.keys.length ? list : 'none';
 }
 const cap = v => v === '' ? null : Number(v);
 $('login').addEventListener('submit', e => { e.preventDefault(); sessionStorage.setItem('kif_admin', $('key').value); load(); });

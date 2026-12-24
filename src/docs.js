@@ -65,6 +65,7 @@ ${h2('refusals', 'Refusals')}
 ${table(['Status', 'Code', 'When'], [
   ['401', c('authentication_error'), 'No key, or a key the ledger does not know.'],
   ['401', c('key_expired'), 'The key passed its expiry.'],
+  ['401', c('key_revoked'), `The key was revoked: ${c('node scripts/keys.js list')} shows every key's id, ${c('node scripts/keys.js revoke <prefix or key id>')} revokes one, as does ${c('POST /api/keys/{prefix}/revoke')} with the admin key. A call already running finishes; the ledger rows stay.`],
   ['429', c('quota_exceeded'), `The key's monthly cap is reached. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
   ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests in one minute for this key (default 600, 0 turns it off). ${c('retry-after')} says when the window ends.`],
 ])}
@@ -454,6 +455,7 @@ ${table(['Route', 'Body', 'Returns'], [
   [c('GET /api/orgs/{name}'), '', c('{name, monthly_cap_usd, spent_usd, members: [{person, monthly_cap_usd, requests, spent_usd}]}')],
   [c('POST /api/orgs/{name}/members'), c('{"person", "monthly_cap_usd"}'), `Adds the member or changes their budget. ${c('{organisation, person, monthly_cap_usd, requests, spent_usd, key}')}`],
 ])}
+<p>${c('DELETE /api/orgs/{name}/members/{person}')} removes a member and revokes all their keys at once. What they spent still counts in the organisation's total (${c('removed_spent_usd')}). Adding the same name again makes a new person with no history.</p>
 <p>Names are 1 to 100 letters, digits, spaces or ${c('. _ -')}. ${c('monthly_cap_usd')} is a number of dollars, 0 or more, or ${c('null')} for no cap. A member who has no key yet gets one in ${c('key')}, shown this once (only its hash is stored); otherwise ${c('key')} is ${c('null')}. An unknown organisation is a ${c('404')}.</p>
 ${pre(`
 curl -X POST ${BASE}/api/orgs -H "x-admin-key: $KIF_ADMIN_KEY" \\

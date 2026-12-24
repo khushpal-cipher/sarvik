@@ -205,3 +205,47 @@ test('two escalating requests at the same moment never take the budget past its 
   assert.ok(spent(ivy) <= cap, `spent ${spent(ivy)} within ${cap}`);
   assert.equal(holds(ivy), 0);
 });
+
+// ---- item 197: revoke a key ----
+test('a revoked key: works, is revoked, then 401 key_revoked on every door and MCP; the running call finishes and the spend stays', async () => {
+  const { issueKey, listKeys } = await import('../src/orgs.js');
+  const k = issueKey({ team: 'revo' }), other = issueKey({ team: 'revo' });
+  assert.ok(k.key.startsWith(k.prefix) && k.prefix.length < 20, 'the prefix is a short start of the key');
+  assert.equal((await ask(k.key, 'Question 1')).status, 200);
+  const running = ask(k.key, 'SLOW 1');
+  await new Promise(r => setTimeout(r, 100));
+  const admin = (path, key = 'admin-secret') => fetch(base + path, { method: 'POST', headers: { 'x-admin-key': key, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal((await admin(`/api/keys/${k.prefix}/revoke`, 'wrong')).status, 401);
+  assert.equal((await admin('/api/keys/none_such/revoke')).status, 404);
+  const r = await admin(`/api/keys/${k.prefix}/revoke`);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).prefix, k.prefix);
+  assert.equal((await running).status, 200, 'a call already running finishes');
+  const hd = { authorization: 'Bearer ' + k.key, 'content-type': 'application/json' }, post = (path, b) => fetch(base + path, { method: 'POST', headers: hd, body: JSON.stringify(b) });
+  const n = calls.length, m = [{ role: 'user', content: 'hi' }];
+  for (const x of [await post('/v1/chat/completions', { messages: m }), await post('/v1/messages', { max_tokens: 5, messages: m }), await post('/v1/responses', { input: 'hi' }),
+    await post('/v1/messages/count_tokens', { messages: m }), await fetch(base + '/v1/models', { headers: hd }), await fetch(base + '/v1/models/gpt-oss-20b', { headers: hd }), await fetch(base + '/api/chats', { headers: hd })]) {
+    assert.equal(x.status, 401, x.url);
+    assert.equal((await x.json()).error.code, 'key_revoked', x.url);
+  }
+  const mcp = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' });
+  assert.equal(mcp.status, 401);
+  assert.match((await mcp.json()).error.message, /revoked/);
+  assert.equal(calls.length, n, 'no upstream call');
+  assert.equal(db.prepare('select count(*) n from requests where key_id=?').get(sha(k.key).slice(0, 8)).n, 2, 'its spend history is unchanged');
+  assert.equal((await ask(other.key, 'Question 2')).status, 200, "the team's other key still works");
+  const rows = listKeys('revo');
+  assert.deepEqual(rows.map(x => !!x.revoked), [true, false]);
+  assert.ok(rows.every(x => !('hash' in x)));
+});
+
+test('keys.js lists and revokes, by prefix or, for a key made before prefixes were kept, by its id', () => {
+  const env = { ...process.env, KIF_DB: join(mkdtempSync(join(tmpdir(), 'kif-keys-')), 'k.db') };
+  const run = (...a) => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/keys.js', ...a], { env, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const k = run('create', 'acme', '--person', 'cy'), id = sha(k).slice(0, 8);
+  assert.match(run('list'), new RegExp(`${id}.*acme.*cy.*active`));
+  assert.ok(!run('list').includes(k), 'the list never shows a whole key');
+  assert.match(run('revoke', id), /revoked/);
+  assert.match(run('list', 'acme'), /revoked/);
+  assert.throws(() => run('revoke', 'nope'));
+});

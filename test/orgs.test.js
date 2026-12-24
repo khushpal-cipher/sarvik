@@ -147,3 +147,31 @@ test('the page loads with the name and asks for the admin key', async () => {
   assert.match(html, /<h1>.*organisations<\/h1>/);
   assert.match(html, /id="key" type="password"/);
 });
+
+// ---- item 202: remove a person ----
+test('a removed member: all their keys fail, others work, the total stays, and the same name again is a new person', async () => {
+  const { issueKey } = await import('../src/orgs.js');
+  await admin('/api/orgs', { name: 'leavers', monthly_cap_usd: 1 });
+  const { key: a } = await json(await admin('/api/orgs/leavers/members', { person: 'ann lee', monthly_cap_usd: 0.5 })), { key: b } = await json(await admin('/api/orgs/leavers/members', { person: 'bob' }));
+  const a2 = issueKey({ team: 'leavers', personId: personId('leavers', 'ann lee') }).key;
+  for (const k of [a, a2, b]) assert.equal((await ask(k, 'Question 1')).status, 200);
+  const before = await json(await admin('/api/orgs/leavers'));
+  assert.equal(before.members.find(m => m.person === 'ann lee').keys.length, 2);
+  const del = (who, k = 'admin-secret') => fetch(base + '/api/orgs/leavers/members/' + encodeURIComponent(who), { method: 'DELETE', headers: { 'x-admin-key': k } });
+  assert.equal((await del('ann lee', 'wrong')).status, 401);
+  assert.equal((await del('nobody')).status, 404);
+  const gone = await json(await del('ann lee'));
+  assert.deepEqual([gone.status, gone.person, gone.keys_revoked], [200, 'ann lee', 2]);
+  for (const k of [a, a2]) { const r = await ask(k, 'Question 2'); assert.deepEqual([r.status, (await r.json()).error.code], [401, 'key_revoked']); }
+  assert.equal((await ask(b, 'SLOW 9')).status, 200);
+  const after = await json(await admin('/api/orgs/leavers'));
+  assert.deepEqual(after.members.map(m => m.person), ['bob']);
+  assert.ok(Math.abs(after.spent_usd - before.spent_usd - ONE) < 1e-12, 'the total keeps the spend of the person who left');
+  assert.ok(Math.abs(after.removed_spent_usd - 2 * ONE) < 1e-12);
+  const again = await json(await admin('/api/orgs/leavers/members', { person: 'ann lee' }));
+  assert.ok(again.key, 'a new person gets a new key');
+  assert.deepEqual([again.requests, again.spent_usd], [0, 0]);
+  assert.equal((await ask(again.key, 'Question 3')).status, 200);
+  assert.equal((await ask(a, 'Question 3')).status, 401, 'the old key stays dead');
+  assert.equal((await del('ann lee')).status, 200, 'and can be removed again');
+});

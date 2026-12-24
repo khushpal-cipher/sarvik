@@ -16,6 +16,37 @@ const cap = v => {
   if (!Number.isFinite(n) || n < 0) throw bad(400, '"monthly_cap_usd" must be a number of dollars, 0 or more, or null for no cap');
   return n;
 };
+// A new key: returned whole this once, stored as its hash and its first characters, so it can be told apart and revoked.
+export function issueKey({ team, personId = null, cap = null, expires = null }) {
+  const key = KEY_PREFIX + crypto.randomBytes(32).toString('base64url'), prefix = key.slice(0, KEY_PREFIX.length + 6);
+  db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix) values (?,?,?,?,?,?,?)')
+    .run(crypto.createHash('sha256').update(key).digest('hex'), team, Date.now(), cap, expires, personId, prefix);
+  return { key, prefix };
+}
+// key_id is the start of the hash, the same id the ledger keeps; keys made before prefixes were kept have only that
+const KEYS = `select k.prefix, substr(k.hash,1,8) key_id, k.team, p.person, k.created, k.expires_at, k.revoked from keys k left join people p on p.id = k.person_id`;
+export const listKeys = team => team == null ? db.prepare(KEYS + ' order by k.created, k.rowid').all() : db.prepare(KEYS + ' where k.team=? order by k.created, k.rowid').all(team);
+
+// Revokes the one key with this prefix or key_id. Its row and its ledger rows stay; a call already running finishes.
+export function revokeKey(id) {
+  const rows = db.prepare(KEYS + ' where k.prefix=:id or substr(k.hash,1,8)=:id').all({ id: String(id) });
+  if (!rows.length) throw bad(404, 'no key with that prefix or id');
+  if (rows.length > 1) throw bad(409, 'more than one key starts like that: use its key_id');
+  const revoked = rows[0].revoked ?? Date.now();
+  db.prepare('update keys set revoked=? where substr(hash,1,8)=?').run(revoked, rows[0].key_id);
+  return { ...rows[0], revoked };
+}
+
+// The person of that name now in the team, or a new one. A name whose person was removed gets a fresh id, so the old
+// spend, budget and keys stay with the person who left.
+export function personFor(team, person) {
+  const now = db.prepare('select id from people where team=? and person=? and removed is null').get(team, person);
+  if (now) return now.id;
+  const base = personId(team, person), id = db.prepare('select 1 from people where id=?').get(base) ? personId(team, `${person}\0${crypto.randomUUID()}`) : base;
+  db.prepare('insert into people (id, team, person, monthly_cap_usd, created) values (?,?,?,null,?)').run(id, team, person, Date.now());
+  return id;
+}
+
 const spend = db.prepare('select count(*) requests, coalesce(sum(actual_usd),0) spent_usd from requests where person_id=? and ts>=?');
 const org = t => db.prepare('select team, monthly_cap_usd from orgs where team=?').get(t);
 
@@ -31,9 +62,12 @@ export function getOrg(t) {
   const o = org(t);
   if (!o) throw bad(404, `no organisation ${t}`);
   const start = monthStart();
-  const members = db.prepare('select id, person, monthly_cap_usd from people where team=? order by person').all(t)
-    .map(p => ({ person: p.person, monthly_cap_usd: p.monthly_cap_usd, ...spend.get(p.id, start) }));
-  return { name: o.team, monthly_cap_usd: o.monthly_cap_usd, spent_usd: +members.reduce((s, m) => s + m.spent_usd, 0).toFixed(8), members };
+  const people = db.prepare('select id, person, monthly_cap_usd, removed from people where team=? order by person').all(t).map(p => ({ ...p, ...spend.get(p.id, start) }));
+  const sum = list => +list.reduce((s, m) => s + m.spent_usd, 0).toFixed(8);
+  const keysOf = db.prepare('select prefix, substr(hash,1,8) key_id, created, revoked from keys where person_id=? order by created, rowid');
+  // people who left are not listed, but what they spent this month still counts against the cap
+  return { name: o.team, monthly_cap_usd: o.monthly_cap_usd, spent_usd: sum(people), removed_spent_usd: sum(people.filter(p => p.removed)),
+    members: people.filter(p => !p.removed).map(({ id, removed, ...m }) => ({ ...m, keys: keysOf.all(id) })) };
 }
 
 export const listOrgs = () => db.prepare('select team from orgs order by team').all().map(o => {
@@ -45,13 +79,23 @@ export const listOrgs = () => db.prepare('select team from orgs order by team').
 // without a key gets one, returned this once (only its hash is stored), the same as scripts/keys.js create.
 export function addMember(t, body = {}) {
   if (!org(t)) throw bad(404, `no organisation ${t}`);
-  const person = name(body.person, 'the member name'), c = cap(body.monthly_cap_usd), id = personId(t, person);
-  db.prepare('insert into people (id, team, person, monthly_cap_usd, created) values (?,?,?,?,?) on conflict(id) do update set monthly_cap_usd=excluded.monthly_cap_usd')
-    .run(id, t, person, c, Date.now());
-  let key = null;
-  if (!db.prepare('select 1 from keys where person_id=?').get(id)) {
-    key = KEY_PREFIX + crypto.randomBytes(32).toString('base64url');
-    db.prepare('insert into keys (hash, team, created, person_id) values (?,?,?,?)').run(crypto.createHash('sha256').update(key).digest('hex'), t, Date.now(), id);
-  }
+  const person = name(body.person, 'the member name'), c = cap(body.monthly_cap_usd), id = personFor(t, person);
+  db.prepare('update people set monthly_cap_usd=? where id=?').run(c, id);
+  const key = db.prepare('select 1 from keys where person_id=? and revoked is null').get(id) ? null : issueKey({ team: t, personId: id }).key;
   return { organisation: t, person, monthly_cap_usd: c, ...spend.get(id, monthStart()), key };
+}
+
+// DELETE /api/orgs/<name>/members/<person>: the person is marked removed and all their keys are revoked, in one
+// transaction. Their ledger rows stay under their id, so the organisation's spend does not change.
+export function removeMember(t, person) {
+  if (!org(t)) throw bad(404, `no organisation ${t}`);
+  const p = db.prepare('select id from people where team=? and person=? and removed is null').get(t, person), now = Date.now();
+  if (!p) throw bad(404, `no member ${person} in ${t}`);
+  db.exec('begin immediate');
+  try {
+    db.prepare('update people set removed=? where id=?').run(now, p.id);
+    const { changes } = db.prepare('update keys set revoked=? where person_id=? and revoked is null').run(now, p.id);
+    db.exec('commit');
+    return { organisation: t, person, removed: now, keys_revoked: Number(changes) };
+  } catch (e) { db.exec('rollback'); throw e; }
 }

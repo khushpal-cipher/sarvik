@@ -7,7 +7,9 @@ import { KEY_PREFIX } from './brand.js';
 // one), with its own monthly cap on the sum of its members' spend. Its members are the people of that team,
 // each with the person budget (people.monthly_cap_usd) the gateway already enforced. Both caps are checked
 // together in reserve() under one write lock. Spend shown here is read from the ledger's own rows this month.
-const bad = (status, message) => Object.assign(new Error(message), { status, code: status === 404 ? 'not_found' : 'invalid_request' });
+const bad = (status, message, code = status === 404 ? 'not_found' : 'invalid_request') => Object.assign(new Error(message), { status, code });
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const locked = f => { db.exec('begin immediate'); try { const r = f(); db.exec('commit'); return r; } catch (e) { db.exec('rollback'); throw e; } };
 const NAME = /^[\w][\w .-]{0,99}$/;
 const name = (v, what) => { const s = String(v ?? '').trim(); if (!NAME.test(s)) throw bad(400, `${what} must be 1 to 100 letters, digits, spaces or . _ -`); return s; };
 const cap = v => {
@@ -32,7 +34,7 @@ export function issueKey({ team, personId = null, cap = null, expires = null, sc
   scopes = scopeList(scopes);
   const key = KEY_PREFIX + crypto.randomBytes(32).toString('base64url'), prefix = key.slice(0, KEY_PREFIX.length + 6);
   db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix, scopes) values (?,?,?,?,?,?,?,?)')
-    .run(crypto.createHash('sha256').update(key).digest('hex'), team, Date.now(), cap, expires, personId, prefix, scopes);
+    .run(sha(key), team, Date.now(), cap, expires, personId, prefix, scopes);
   return { key, prefix, scopes: scopesOf(scopes) };
 }
 // key_id is the start of the hash, the same id the ledger keeps; keys made before prefixes were kept have only that
@@ -86,7 +88,9 @@ export function getOrg(t) {
   const keysOf = db.prepare('select prefix, substr(hash,1,8) key_id, created, revoked, scopes from keys where person_id=? order by created, rowid');
   // people who left are not listed, but what they spent this month still counts against the cap
   return { name: o.team, monthly_cap_usd: o.monthly_cap_usd, spent_usd: sum(people), removed_spent_usd: sum(people.filter(p => p.removed)),
-    members: people.filter(p => !p.removed).map(({ id, removed, ...m }) => ({ ...m, keys: keysOf.all(id).map(k => ({ ...k, scopes: scopesOf(k.scopes) })) })) };
+    members: people.filter(p => !p.removed).map(({ id, removed, ...m }) => ({ ...m, keys: keysOf.all(id).map(k => ({ ...k, scopes: scopesOf(k.scopes) })) })),
+    invites: db.prepare(`select substr(hash,1,8) id, person, monthly_cap_usd, created, expires from invites
+      where team=? and used is null and withdrawn is null and expires>? order by created, rowid`).all(t, Date.now()) };
 }
 
 export const listOrgs = () => db.prepare('select team from orgs order by team').all().map(o => {
@@ -104,17 +108,44 @@ export function addMember(t, body = {}) {
   return { organisation: t, person, monthly_cap_usd: c, ...spend.get(id, monthStart()), key };
 }
 
+// POST /api/orgs/<name>/invites { person, monthly_cap_usd }: a link, valid 7 days and good once. Whoever opens it gets
+// the key, so the admin never sees it. The token sits after the # and so never reaches a server log.
+const member = (t, person) => db.prepare('select 1 from people where team=? and person=? and removed is null').get(t, person);
+export function invite(t, body = {}) {
+  if (!org(t)) throw bad(404, `no organisation ${t}`);
+  const person = name(body.person, 'the member name'), c = cap(body.monthly_cap_usd), token = crypto.randomBytes(32).toString('base64url'), now = Date.now();
+  if (member(t, person)) throw bad(409, `${person} is already a member of ${t}`);
+  db.prepare('insert into invites (hash, team, person, monthly_cap_usd, created, expires) values (?,?,?,?,?,?)').run(sha(token), t, person, c, now, now + 7 * 864e5);
+  return { id: sha(token).slice(0, 8), organisation: t, person, monthly_cap_usd: c, expires: now + 7 * 864e5, path: '/join#' + token };
+}
+export function withdrawInvite(t, id) {
+  const { changes } = db.prepare('update invites set withdrawn=? where team=? and substr(hash,1,8)=? and used is null and withdrawn is null').run(Date.now(), t, id);
+  if (!changes) throw bad(404, 'no open invite with that id');
+  return { id, organisation: t, withdrawn: true };
+}
+// POST /api/join { token }: the member and their key, made in one transaction with marking the link used.
+export const join = (body = {}) => locked(() => {
+  const now = Date.now(), i = db.prepare('select * from invites where hash=?').get(sha(String(body.token ?? '')));
+  if (!i) throw bad(404, 'this is not an invite link: check that you copied all of it');
+  if (i.used) throw bad(410, 'this invite was already used: ask for a new one', 'invite_used');
+  if (i.withdrawn) throw bad(410, 'this invite was withdrawn: ask for a new one', 'invite_withdrawn');
+  if (i.expires <= now) throw bad(410, 'this invite has expired: ask for a new one', 'invite_expired');
+  if (member(i.team, i.person)) throw bad(409, `${i.person} is already a member of ${i.team}`);
+  db.prepare('update invites set used=? where hash=?').run(now, i.hash);
+  const personId = personFor(i.team, i.person);
+  db.prepare('update people set monthly_cap_usd=? where id=?').run(i.monthly_cap_usd, personId);
+  return { organisation: i.team, person: i.person, monthly_cap_usd: i.monthly_cap_usd, key: issueKey({ team: i.team, personId }).key };
+});
+
 // DELETE /api/orgs/<name>/members/<person>: the person is marked removed and all their keys are revoked, in one
 // transaction. Their ledger rows stay under their id, so the organisation's spend does not change.
 export function removeMember(t, person) {
   if (!org(t)) throw bad(404, `no organisation ${t}`);
   const p = db.prepare('select id from people where team=? and person=? and removed is null').get(t, person), now = Date.now();
   if (!p) throw bad(404, `no member ${person} in ${t}`);
-  db.exec('begin immediate');
-  try {
+  return locked(() => {
     db.prepare('update people set removed=? where id=?').run(now, p.id);
     const { changes } = db.prepare('update keys set revoked=? where person_id=? and revoked is null').run(now, p.id);
-    db.exec('commit');
     return { organisation: t, person, removed: now, keys_revoked: Number(changes) };
-  } catch (e) { db.exec('rollback'); throw e; }
+  });
 }

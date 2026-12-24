@@ -175,3 +175,47 @@ test('a removed member: all their keys fail, others work, the total stays, and t
   assert.equal((await ask(a, 'Question 3')).status, 401, 'the old key stays dead');
   assert.equal((await del('ann lee')).status, 200, 'and can be removed again');
 });
+
+// ---- item 201: an invite link ----
+test('an invite: the invited person gets their own key, once; used, expired and withdrawn links answer 410', async () => {
+  await admin('/api/orgs', { name: 'inviters', monthly_cap_usd: 1 });
+  const invite = async (person, x = {}) => json(await admin('/api/orgs/inviters/invites', { person, ...x }));
+  const join = async link => json(await fetch(base + '/api/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: link.split('#')[1] }) }));
+  assert.equal((await admin('/api/orgs/inviters/invites', { person: 'ida' }, 'wrong')).status, 401);
+  const i = await invite('ida', { monthly_cap_usd: 0.5 });
+  assert.equal(i.status, 200);
+  assert.match(i.path, /^\/join#[\w-]{43}$/);
+  assert.equal(i.key, undefined, 'the admin gets a link, not a key');
+  assert.ok(Math.abs(i.expires - Date.now() - 7 * 864e5) < 5000, 'seven days');
+  const token = i.path.split('#')[1];
+  assert.equal(JSON.stringify(db.prepare('select * from invites').all()).includes(token), false, 'only its hash is stored');
+  assert.deepEqual((await json(await admin('/api/orgs/inviters'))).invites.map(x => [x.id, x.person]), [[i.id, 'ida']]);
+
+  assert.equal((await fetch(base + '/join')).status, 200, 'opening the page uses nothing up');
+  // the same link twice at the same moment: one key
+  const both = await Promise.all([join(i.path), join(i.path)]);
+  assert.deepEqual(both.map(r => r.status).sort(), [200, 410]);
+  const got = both.find(r => r.status === 200);
+  assert.equal((await ask(got.key, 'Question 1')).status, 200);
+  const o = await json(await admin('/api/orgs/inviters'));
+  assert.deepEqual(o.members.map(m => [m.person, m.monthly_cap_usd, m.keys.length]), [['ida', 0.5, 1]]);
+  assert.deepEqual(o.invites, []);
+  assert.equal(JSON.stringify(o).includes(got.key), false, 'the admin never sees the key');
+  const used = await join(i.path);
+  assert.deepEqual([used.status, used.error.code], [410, 'invite_used']);
+
+  const old = await invite('jo');
+  db.prepare('update invites set expires=? where person=?').run(Date.now() - 1, 'jo');
+  const late = await join(old.path);
+  assert.deepEqual([late.status, late.error.code], [410, 'invite_expired']);
+
+  const w = await invite('kim');
+  const del = (id, k = 'admin-secret') => fetch(base + '/api/orgs/inviters/invites/' + id, { method: 'DELETE', headers: { 'x-admin-key': k } });
+  assert.equal((await del(w.id, 'wrong')).status, 401);
+  assert.equal((await del(w.id)).status, 200);
+  const gone = await join(w.path);
+  assert.deepEqual([gone.status, gone.error.code], [410, 'invite_withdrawn']);
+  assert.equal((await join('/join#' + 'x'.repeat(43))).status, 404);
+  assert.equal((await invite('ida')).status, 409, 'a name that is already a member');
+  assert.equal((await del(i.id)).status, 404, 'a used invite cannot be withdrawn');
+});

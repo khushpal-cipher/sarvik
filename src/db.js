@@ -33,6 +33,9 @@ create table if not exists idempotency (team text, key text, hash text not null,
 create table if not exists orgs (team text primary key, monthly_cap_usd real, created integer not null);
 create table if not exists chats (id text primary key, team text not null, title text not null, created integer not null,
   updated integer not null, messages text not null, files text not null);
+-- Invite links: the token is stored as its hash, like a key.
+create table if not exists invites (hash text primary key, team text not null, person text not null, monthly_cap_usd real,
+  created integer not null, expires integer not null, used integer, withdrawn integer);
 create index if not exists chats_team on chats (team, updated);
 -- Which source type owns each ingested source name, and who may read it: the permission check at request time.
 create table if not exists sources (name text primary key, type text not null, access text, updated integer not null);

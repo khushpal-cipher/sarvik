@@ -42,6 +42,7 @@
         <div><label for="mname">Member</label><input id="mname" required maxlength="100"></div>
         <div><label for="mcap">Monthly budget, USD (empty for none)</label><input id="mcap" type="number" min="0" step="any"></div>
         <button type="submit">Add member or change budget</button>
+        <button type="button" id="invite">Make an invite link</button>
       </form>
       <form id="teamkey">
         <div><label for="kscopes">Team key, for a service</label><select id="kscopes">
@@ -54,6 +55,7 @@
       </form>
       <p id="newkey" hidden></p>
       <div class="wrap"><table id="members"></table></div>
+      <div class="wrap" id="invited"><table id="invites"></table></div>
     </section>
   </div>
 </main>
@@ -103,6 +105,10 @@ async function open(name) {
     o.members.map(m => [m.person, usd(m.monthly_cap_usd), String(m.requests), usd(m.spent_usd), keysOf(m), act(`Remove ${m.person}`,
       `Remove ${m.person} from ${o.name}? All their keys stop working at once. This cannot be undone; adding the name again makes a new person.`,
       () => api(`/api/orgs/${encodeURIComponent(o.name)}/members/${encodeURIComponent(m.person)}`, null, 'DELETE'), `Removed ${m.person}.`)]), 'No members yet.');
+  $('invited').hidden = !o.invites.length;
+  table($('invites'), [['Invited'], ['Monthly budget', 1], ['Link works until'], ['Withdraw']], o.invites.map(i => [i.person, usd(i.monthly_cap_usd), new Date(i.expires).toLocaleString(),
+    act(`Withdraw ${i.person}`, `Withdraw the invite for ${i.person}? The link stops working at once.`,
+      () => api(`/api/orgs/${encodeURIComponent(o.name)}/invites/${i.id}`, null, 'DELETE'), `Withdrew the invite for ${i.person}.`)]), '');
 }
 // a button that asks first, acts, then reloads the page's figures
 function act(label, question, run, done) {
@@ -125,6 +131,14 @@ function keysOf(m) {
 }
 const cap = v => v === '' ? null : Number(v);
 const showOnce = (label, secret) => { $('newkey').hidden = false; $('newkey').replaceChildren(label, Object.assign(document.createElement('code'), { textContent: secret })); };
+$('invite').addEventListener('click', async () => {
+  if (!$('member').reportValidity()) return;
+  try {
+    const i = await api('/api/orgs/' + encodeURIComponent(current) + '/invites', { person: $('mname').value, monthly_cap_usd: cap($('mcap').value) });
+    showOnce(`Invite link for ${i.person}, shown this once. It works once, for 7 days; send it yourself: `, location.origin + i.path);
+    $('member').reset(); await load(); status(`Invited ${i.person}.`);
+  } catch (err) { status(err.message, true); }
+});
 $('teamkey').addEventListener('submit', async e => {
   e.preventDefault();
   try {

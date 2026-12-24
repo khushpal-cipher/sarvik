@@ -133,7 +133,7 @@ db.prepare('update keys set revoked=1 where hash=?').run(crypto.createHash('sha2
 const open = Array(8).fill(200), chatOnly = ok => [401, ok, 403, 403, 403, ok, 401, 401], anyKey = ok => [401, ok, ok, ok, ok, ok, 401, 401], adminOnly = ok => [401, 403, 403, 403, ok, 403, 401, ok];
 //                                          who asks: [nobody, chat, usage:own, usage:team, admin, old key, revoked key, KIF_ADMIN_KEY]
 const TABLE = {
-  ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/dashboard', '/chat', '/orgs', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
+  ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/dashboard', '/chat', '/orgs', '/join', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
   'GET /docs/*': { path: '/docs/models', expect: open }, 'GET /assets/*': { path: '/assets/site.css', expect: open },
   'POST /v1/chat/completions': { body: Q, expect: chatOnly(200) }, 'POST /v1/messages': { body: Q, expect: chatOnly(200) },
   'POST /v1/responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) }, 'POST /responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) },
@@ -146,6 +146,7 @@ const TABLE = {
   'GET /api/orgs/*': { path: '/api/orgs/rights', expect: [401, 403, 403, 200, 200, 403, 401, 200] },
   'POST /api/orgs/*': { path: '/api/orgs/nobody/members', body: { person: 'x' }, expect: adminOnly(404) },
   'DELETE /api/orgs/*': { path: '/api/orgs/nobody/members/x', expect: adminOnly(404) },
+  'POST /api/join': { body: {}, expect: Array(8).fill(404) },
   'POST /api/keys': { body: {}, expect: adminOnly(400) }, 'POST /api/keys/*': { path: '/api/keys/none/revoke', expect: adminOnly(404) },
   'POST /mcp': { body: { jsonrpc: '2.0', id: 1, method: 'ping' }, expect: anyKey(200) }, 'GET /mcp': { expect: Array(8).fill(405) },
 };

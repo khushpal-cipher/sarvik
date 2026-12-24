@@ -9,7 +9,7 @@ import { available, config, probeOllama, offline, limitsOf } from './upstream.js
 import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
-import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, allow, scopesOf } from './orgs.js';
+import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
 import { resolveTags } from './tagging.js';
@@ -393,6 +393,7 @@ export const routes = {
   'GET /dashboard': (req, res) => page(res, 'dashboard.html'),
   'GET /chat': (req, res) => page(res, 'chat.html'),
   'GET /orgs': (req, res) => page(res, 'orgs.html'),
+  'GET /join': (req, res) => page(res, 'join.html'),
   'GET /docs': (req, res) => docsPage(res, ''),
   'GET /docs/*': (req, res, url) => docsPage(res, url.pathname.slice('/docs/'.length).replace(/\/$/, ''), url.searchParams.get('q') ?? ''),
   'GET /assets/*': (req, res, url) => {
@@ -427,14 +428,14 @@ export const routes = {
     if (no) return fail(res, ...no);
     send(res, 200, getOrg(team)); },
   'POST /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
-    const m = /^\/api\/orgs\/([^/]+)\/members$/.exec(url.pathname);
+    const m = /^\/api\/orgs\/([^/]+)\/(members|invites)$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
-    send(res, 200, addMember(decodeURIComponent(m[1]), await readJson(req))); },
-
+    send(res, 200, (m[2] === 'invites' ? invite : addMember)(decodeURIComponent(m[1]), await readJson(req))); },
+  'POST /api/join': async (req, res) => send(res, 200, join(await readJson(req)), { 'cache-control': 'no-store' }), // the invite itself is the permission
   'DELETE /api/orgs/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
-    const m = /^\/api\/orgs\/([^/]+)\/members\/([^/]+)$/.exec(url.pathname);
+    const m = /^\/api\/orgs\/([^/]+)\/(members|invites)\/([^/]+)$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
-    send(res, 200, removeMember(decodeURIComponent(m[1]), decodeURIComponent(m[2]))); },
+    send(res, 200, (m[2] === 'invites' ? withdrawInvite : removeMember)(decodeURIComponent(m[1]), decodeURIComponent(m[3]))); },
   'POST /api/keys': async (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, createKey(await readJson(req))); },
   'POST /api/keys/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
     const m = /^\/api\/keys\/([^/]+)\/revoke$/.exec(url.pathname);

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join an organisation on {{NAME}}</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+  #key { background: var(--color-paper); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); padding: var(--space-md) var(--space-lg); overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+{{HEADER}}
+<main id="main" class="container app">
+  <header class="titlebar">
+    <div><h1>Join on {{NAME}}</h1><p>This link makes your own key. It works once, and the key is shown once, only to you.</p></div>
+    <button type="button" class="primary" id="go">Get my key</button>
+  </header>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p id="key" hidden></p>
+</main>
+{{FOOTER}}
+<script>
+const $ = id => document.getElementById(id);
+const say = (msg, err) => { $('status').textContent = msg; $('status').className = err ? 'error' : ''; };
+$('go').addEventListener('click', async () => {
+  $('go').disabled = true;
+  try {
+    const r = await fetch('/api/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: location.hash.slice(1) }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error?.message ?? 'Request failed (' + r.status + ').');
+    $('key').replaceChildren(Object.assign(document.createElement('code'), { textContent: j.key })); $('key').hidden = false; $('go').hidden = true;
+    say(`You are ${j.person} in ${j.organisation}. Copy your key now: it is not shown again.`);
+    history.replaceState(null, '', '/join'); // the used token leaves the address bar
+  } catch (e) { say(e.message, true); $('go').disabled = false; }
+});
+if (!location.hash) { $('go').disabled = true; say('This page needs the whole invite link.', true); }
+</script>
+</body>
+</html>

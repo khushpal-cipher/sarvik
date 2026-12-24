@@ -474,7 +474,9 @@ ${table(['Route', 'Body', 'Returns'], [
   [c('GET /api/orgs'), '', c('{"data": [{name, monthly_cap_usd, spent_usd, members}]}') + ', where members is a count.'],
   [c('GET /api/orgs/{name}'), '', c('{name, monthly_cap_usd, spent_usd, members: [{person, monthly_cap_usd, requests, spent_usd}]}')],
   [c('POST /api/orgs/{name}/members'), c('{"person", "monthly_cap_usd"}'), `Adds the member or changes their budget. ${c('{organisation, person, monthly_cap_usd, requests, spent_usd, key}')}`],
+  [c('POST /api/orgs/{name}/invites'), c('{"person", "monthly_cap_usd"}'), `Makes an invite link. ${c('{id, organisation, person, monthly_cap_usd, expires, path}')}`],
 ])}
+<p>An invite link works once, for 7 days. The person who opens it and presses the button becomes the member and gets their own key, which you never see. Put your gateway's address before ${c('path')} and send the link yourself: nothing is e-mailed. ${c('DELETE /api/orgs/{name}/invites/{id}')} withdraws one. A used, expired or withdrawn link answers ${c('410')}.</p>
 <p>${c('DELETE /api/orgs/{name}/members/{person}')} removes a member and revokes all their keys at once. What they spent still counts in the organisation's total (${c('removed_spent_usd')}). Adding the same name again makes a new person with no history.</p>
 <p>Names are 1 to 100 letters, digits, spaces or ${c('. _ -')}. ${c('monthly_cap_usd')} is a number of dollars, 0 or more, or ${c('null')} for no cap. A member who has no key yet gets one in ${c('key')}, shown this once (only its hash is stored); otherwise ${c('key')} is ${c('null')}. An unknown organisation is a ${c('404')}.</p>
 ${pre(`

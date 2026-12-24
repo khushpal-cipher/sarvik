@@ -1,6 +1,6 @@
 {
  "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
- "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. tpm: the tokens a minute a free account gets, read from Groq's x-ratelimit-limit-tokens header on 2026-12-24 (for qwen3.8-27b the header says 8,000 but its refusals say 7,000, which is what counts); the variable named in tpm_env overrides it for a paid plan. Cloudflare: the context window on its model pages; it publishes no output limit, 65,536 is our own ceiling, and default_output is sent because it cuts answers at 256 tokens otherwise. Gemini: its own model entry. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
+ "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. tpm: the tokens a minute a free account gets, read from Groq's x-ratelimit-limit-tokens header on 2026-12-24 (for qwen3.8-27b the header says 8,000 but its refusals say 7,000, which is what counts); the variable named in tpm_env overrides it for a paid plan. Cloudflare: the context window on its model pages; it publishes no output limit, 65,536 is our own ceiling, and default_output is sent because it cuts answers at 256 tokens otherwise. Gemini: its own model entry. NVIDIA: the context window on its model cards, not tried at that length; its API takes max_tokens up to 1,048,576, 65,536 is our own ceiling. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
  "providers": {
   "groq": {
    "base_url": "https://api.groq.com/openai/v1",
@@ -19,6 +19,13 @@
   "gemini": {
    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
    "key_env": "GEMINI_API_KEY"
+  },
+  "nvidia": {
+   "base_url": "https://integrate.api.nvidia.com/v1",
+   "base_env": "NVIDIA_BASE_URL",
+   "key_env": "NVIDIA_API_KEY",
+   "timeout_ms": 45000,
+   "_note": "NVIDIA NIM, free trial, best effort: it queues under load and a call can hang, so after timeout_ms the next model answers. A model the account has not enabled answers 404"
   },
   "ollama": {
    "base_url": "http://localhost:11434/v1",
@@ -177,6 +184,78 @@
    },
    "lanes": {
     "openrouter": { "context": 262144, "max_output": 8192 }
+   }
+  },
+  {
+   "id": "qwen4-35b-a3b",
+   "tier": 1,
+   "licence": "Apache-2.0",
+   "price": {
+    "in": 0.02,
+    "out": 0.15
+   },
+   "price_source": "OpenRouter list price for qwen/qwen4-35b-a3b, openrouter.ai/api/v1/models, checked 2026-12-24",
+   "_note": "the strong NVIDIA model. Stands last in tier 1: Auto takes it when the others are not live or the prompt is too long for them",
+   "upstream": {
+    "nvidia": "qwen/qwen4-35b-a3b"
+   },
+   "lanes": {
+    "nvidia": { "context": 1048576, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "inkling-2-small",
+   "tier": 1,
+   "licence": "Apache-2.0",
+   "price": {
+    "in": 0.15,
+    "out": 0.5
+   },
+   "price_source": "OpenRouter list price for thinkingmachines/inkling-2-small, openrouter.ai/api/v1/models, checked 2026-12-24",
+   "named_only": true,
+   "min_output": 200,
+   "_note": "answers only when a caller names it. It thinks first and gives no answer when max_tokens is small, so it is always given at least min_output",
+   "upstream": {
+    "nvidia": "thinkingmachines/inkling-2-small"
+   },
+   "lanes": {
+    "nvidia": { "context": 1048576, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "nemotron-3.5-lightning-30b-a3b",
+   "tier": 1,
+   "licence": "OpenMDW-1.1",
+   "price": {
+    "in": 0.025,
+    "out": 0.1
+   },
+   "price_source": "OpenRouter list price for nvidia/nemotron-3.5-lightning, openrouter.ai/api/v1/models, checked 2026-12-24",
+   "named_only": true,
+   "min_output": 200,
+   "_note": "answers only when a caller names it. It thinks first and gives no answer when max_tokens is small, so it is always given at least min_output",
+   "upstream": {
+    "nvidia": "nvidia/nemotron-3.5-lightning-30b-a3b"
+   },
+   "lanes": {
+    "nvidia": { "context": 1000000, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "laguna-xs-2.1",
+   "tier": 0,
+   "licence": "OpenMDW-1.1",
+   "price": {
+    "in": 0.1,
+    "out": 0.2
+   },
+   "price_source": "0.10 / 0.20 as listed for Poolside by kilo.ai, checked 2026-12-24; OpenRouter shows 0.06 / 0.12 as a discount, and Poolside's own price page was not read",
+   "_note": "the small, fast NVIDIA model. Stands behind gpt-oss-20b: Auto takes it when that one is not live or the prompt is too long for it",
+   "upstream": {
+    "nvidia": "poolside/laguna-xs-2.1"
+   },
+   "lanes": {
+    "nvidia": { "context": 262144, "max_output": 65536, "default_output": 4096 }
    }
   },
   {

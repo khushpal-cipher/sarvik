@@ -10,6 +10,7 @@ Node 24+. The gateway runs without anything else; `npm install` is optional and 
    - `GROQ_API_KEY`: all three open models. The one to start with.
    - `CLOUDFLARE_API_TOKEN` with `CLOUDFLARE_AI_BASE_URL` (`https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`): the gpt-oss models, tried when Groq cannot answer. 10,000 free neurons a day.
    - `GEMINI_API_KEY`: `gemini-3.5-flash-lite`, only when you ask for it by name.
+   - `NVIDIA_API_KEY`: four models on NVIDIA's free trial (`NVIDIA_BASE_URL` changes the address). It queues under load, so a model that says nothing for 45 seconds is given up and a Groq or Cloudflare model answers instead; an answer that is not streamed must be complete in that time.
    - `OPENROUTER_API_KEY`: `lfm-3-1.7b`, a very small test model, only when you ask for it by name. Its free pool is shared and often busy.
 2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`). Set `OLLAMA_URL` if it is not on `http://localhost:11434`.
 3. **The keyless tier**, last: `text.pollinations.ai`, model `openai-fast`.
@@ -192,6 +193,9 @@ Model ids from `models.json`:
 - `nemotron-3.5-lightning` (tier 1, on OpenRouter; only by name)
 - `gemini-3.5-flash-lite` (tier 1, closed model, only by name)
 - `lfm-3-1.7b` (tier 0, only by name)
+- `qwen4-35b-a3b` (tier 1, on NVIDIA; stands behind `glm-4.7-flash`)
+- `laguna-xs-2.1` (tier 0, on NVIDIA; stands behind `gpt-oss-20b`)
+- `inkling-2-small` and `nemotron-3.5-lightning-30b-a3b` (tier 1, on NVIDIA, only by name). They think before they answer, so they are given at least 200 tokens even when `max_tokens` is lower; a warning says so.
 - `openai-fast` (tier 0, keyless, Pollinations terms; used only when no keyed tier-0 model is configured)
 
 ## Caching

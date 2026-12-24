@@ -167,6 +167,8 @@ async function chat(body, ctx, sf) {
     const cap = limitsOf(m).max_output, b = { ...mbody };
     delete kif.max_tokens_lowered;
     for (const k of ['max_tokens', 'max_completion_tokens']) if (b[k] > cap) { kif.max_tokens_lowered = { from: b[k], to: cap }; b[k] = cap; }
+    // min_output: a model that thinks first says nothing at all on a small limit
+    for (const k of ['max_tokens', 'max_completion_tokens']) if (b[k] < m.min_output) { warn(`${m.id} thinks before it answers, so it was given ${m.min_output} tokens instead of ${b[k]}`); b[k] = m.min_output; }
     return b;
   };
   // said once the serving model is known
@@ -492,8 +494,8 @@ async function chat(body, ctx, sf) {
 
   // 5. sampled (KIF_JUDGE_RATE, default 10%) log-only judge for hard text (cost is counted, verdict never blocks; no self-grading)
   const gates = { gate: final.g.ok ? 'pass' : final.g.reason };
-  const top = byTier.at(-1);
-  if (final.g.ok && f.type === 'text' && final.m.tier === top.tier && models.length > 1 && rand() < Number(process.env.KIF_JUDGE_RATE ?? 0.1)) {
+  const top = byTier.findLast(m => !m.min_output); // the judge gets 3 tokens: never a model that thinks first
+  if (top && final.g.ok && f.type === 'text' && final.m.tier === top.tier && models.length > 1 && rand() < Number(process.env.KIF_JUDGE_RATE ?? 0.1)) {
     if (hold(ctx, top, body, 16_256, 3)) gates.judge = 'skipped: budget';
     else try {
       const j = await judge(body, final.resp.choices[0].message.content, top, timer);

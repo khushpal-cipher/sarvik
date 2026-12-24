@@ -32,8 +32,8 @@ export function available(env = process.env, ollama = local.ollama) {
           const model = m.upstream[name], k = kind(p), lane = m.lanes?.[name];
           if (!model || (off && k !== 'local')) return [];
           if (k === 'keyless' && env.KIF_KEYLESS === '0') return []; // keyless tier switched off
-          // base_env: the address holds an account id, so it comes from the environment; without it the lane is off
-          if (k === 'key') return env[p.key_env] && (p.base_url || env[p.base_env]) ? [{ name, kind: k, base_url: p.base_url ?? env[p.base_env], key: env[p.key_env], model, ...lane, tpm: Number(env[p.tpm_env]) || lane?.tpm }] : [];
+          // base_env: the address may come from the environment; Cloudflare's holds the account id, so without it that lane is off
+          if (k === 'key') return env[p.key_env] && (env[p.base_env] || p.base_url) ? [{ name, kind: k, base_url: env[p.base_env] || p.base_url, key: env[p.key_env], model, ...lane, timeout_ms: p.timeout_ms, tpm: Number(env[p.tpm_env]) || lane?.tpm }] : [];
           if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model, ...lane }] : [];
           return [{ name, kind: k, base_url: p.base_url, model, ...lane }];
         }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
@@ -53,6 +53,7 @@ export function limitsOf(m) {
 // A call that is not streamed has no first output to see, so the first limit is its total.
 // 300 s is also where Node's fetch gives up by itself, so a longer setting would have no effect.
 export const firstOutputMs = () => Math.min(Number(process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS) || 300_000, 300_000);
+const firstMs = (p, limit) => Math.min(limit, p.timeout_ms ?? Infinity); // timeout_ms: a best-effort provider gets less time, then the next one answers
 export const stallMs = () => Math.min(Number(process.env.KIF_STALL_TIMEOUT_MS) || 60_000, 300_000);
 const timedOut = (code, ms) => Object.assign(new Error(code === 'stall_timeout' ? `the model went quiet for ${ms / 1000} s` : `no output within ${ms / 1000} s`), { name: 'TimeoutError', code });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -156,7 +157,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
       const ac = new AbortController();
       let quiet, opened = false, started = false, finished = false;
       const arm = (code, ms) => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(timedOut(code, ms)), ms); };
-      arm('first_output_timeout', firstOutputMs());
+      arm('first_output_timeout', firstMs(p, firstOutputMs()));
       try {
         const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
           method: 'POST', signal: ac.signal,
@@ -227,7 +228,7 @@ async function tryProviders(model, body, limitMs) {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
           body: JSON.stringify({ ...wire(model, p, body), stream: false, stream_options: undefined }),
-          signal: AbortSignal.timeout(limitMs),
+          signal: AbortSignal.timeout(firstMs(p, limitMs)),
         });
         noteLane(p, res);
         // lane/region ride as a non-enumerable property, so spreading the answer never leaks them
@@ -238,7 +239,7 @@ async function tryProviders(model, body, limitMs) {
         if (res.status < 500) break;
         if (i < 2) await sleep(delay(res, i));
       } catch (e) {
-        last = Object.assign(e.name === 'TimeoutError' ? timedOut('first_output_timeout', limitMs) : e, { model: model.id, upstreamModel: p.model });
+        last = Object.assign(e.name === 'TimeoutError' ? timedOut('first_output_timeout', firstMs(p, limitMs)) : e, { model: model.id, upstreamModel: p.model });
         if (e.name === 'TimeoutError') break; // retrying a timeout would make the client wait the timeout again
         if (i < 2) await sleep(delay(null, i));
       }

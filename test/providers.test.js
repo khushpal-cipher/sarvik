@@ -76,7 +76,7 @@ test.after(close);
 test('a named_only model answers when named, and is never Auto\'s choice', async () => {
   const ask = async model => (await (await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
     body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ERROR_500_ALL' }] }) })).json()).error.failures.map(f => f.model);
-  const named = ['gemini-3.5-flash-lite', 'lfm-3-1.7b', 'gemma-4-26b-a4b-it', 'nemotron-3.5-lightning'];
+  const named = ['gemini-3.5-flash-lite', 'lfm-3-1.7b', 'gemma-4-26b-a4b-it', 'nemotron-3.5-lightning', 'nemotron-3.5-lightning-30b-a3b', 'inkling-2-small'];
   assert.ok(!(await ask('kif/auto')).some(m => named.includes(m)));
   for (const m of named) assert.equal((await ask('kif/' + m))[0], m);
 });
@@ -110,7 +110,7 @@ test('a lane with a minute limit is asked for no more output than the limit leav
 });
 
 test('every listed model has a lane when its keys are set, and none when they are not', () => {
-  const keys = { GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf' };
+  const keys = { GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf', NVIDIA_API_KEY: 'k' };
   const live = available(keys, new Set(['gpt-oss:20b', 'gemma3:4b'])).map(m => m.id);
   assert.deepEqual(config().models.map(m => m.id).filter(id => !live.includes(id)), []);
   assert.deepEqual(available({ KIF_KEYLESS: '0' }, null), [], 'no key: shown as not live');
@@ -177,4 +177,38 @@ test('with no other lane it waits a moment when that is enough, and asks anyway 
     await assert.rejects(go.whole(t.only), { status: 429 });
     t0 = Date.now(); await go.whole(t.only); assert.ok(Date.now() - t0 < 2000, 'did not wait 40 seconds');
   } finally { t.end(); }
+});
+
+// ---- NVIDIA: best effort ----
+test('NVIDIA is off without its key, its address can be set, and Auto finds its two models last in their tier', () => {
+  const groq = { GROQ_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf', KIF_KEYLESS: '0' }, nv = { ...groq, NVIDIA_API_KEY: 'k' };
+  const at = env => available(env, null).filter(m => m.providers.some(p => p.name === 'nvidia'));
+  assert.deepEqual(at(groq), []);
+  assert.deepEqual(at(nv).map(m => m.providers[0].model).sort(), ['nvidia/nemotron-3.5-lightning-30b-a3b', 'poolside/laguna-xs-2.1', 'qwen/qwen4-35b-a3b', 'thinkingmachines/inkling-2-small']);
+  assert.equal(at(nv)[0].providers[0].base_url, 'https://integrate.api.nvidia.com/v1');
+  assert.equal(at({ ...nv, NVIDIA_BASE_URL: 'http://nim/v1' })[0].providers[0].base_url, 'http://nim/v1');
+  const auto = tier => available(nv, null).filter(m => !m.named_only && m.tier === tier).map(m => m.id);
+  assert.deepEqual([auto(0), auto(1)], [['gpt-oss-20b', 'laguna-xs-2.1'], ['qwen3.8-27b', 'glm-4.7-flash', 'qwen4-35b-a3b']]);
+  const all = available(nv, null).sort((a, b) => a.tier - b.tier);
+  for (const m of at(nv)) assert.ok(ladder(all, m).slice(1).some(x => ['groq', 'cloudflare'].includes(x.providers[0].name)), `${m.id} has a Groq or Cloudflare model behind it`);
+});
+
+test('a provider that hangs is left after its own time limit, whole and streamed, and the next lane answers', async () => {
+  const t = await twoLanes(() => {}); // the first lane never answers
+  t.model.providers[0].timeout_ms = 150;
+  try {
+    for (const call of Object.values(go)) { const t0 = Date.now(); assert.equal((await call(t.model)).lane, 'b'); assert.ok(Date.now() - t0 < 2000); }
+    await assert.rejects(callModel({ ...t.only, providers: [t.model.providers[0]] }, { messages: [] }), { code: 'first_output_timeout', message: 'no output within 0.15 s' });
+  } finally { t.end(); }
+});
+
+test('a model that thinks first is given at least 200 tokens, and the answer says so; the others get what was asked', async () => {
+  const ask = async (model, extra) => { bodies.length = 0; const r = await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'kif/' + model, messages: [{ role: 'user', content: `Name a colour, ${model} ${JSON.stringify(extra).replace(/\W/g, ' ')}` }], ...extra }) }); assert.equal(r.status, 200); return [bodies[0], r.headers.get('x-kif-warning')]; };
+  for (const m of ['nemotron-3.5-lightning-30b-a3b', 'inkling-2-small']) {
+    const [b, w] = await ask(m, { max_tokens: 20 });
+    assert.equal(b.max_tokens, 200); assert.match(w, /200 tokens instead of 20/);
+    assert.equal((await ask(m, { max_completion_tokens: 900 }))[0].max_completion_tokens, 900);
+  }
+  assert.equal((await ask('laguna-xs-2.1', { max_tokens: 20 }))[0].max_tokens, 20);
 });

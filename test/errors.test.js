@@ -250,21 +250,21 @@ test('a provider refusal names the field and the limit, and never copies the pro
 // the fake provider always says 100 tokens, which would teach a wrong correction
 const unlearn = () => db.exec('update requests set tokens_est = null');
 const words = n => 'dog '.repeat(n); // one token and four characters each, so the count is the same without the tokenizer
-test('200,000 tokens are refused before any upstream call, with both numbers', async () => {
+test('1,200,000 tokens are refused before any upstream call, with both numbers', async () => {
   unlearn();
-  const before = bodies.length, r = await chat(ask(words(200_000))), e = (await r.json()).error;
+  const before = bodies.length, r = await chat(ask(words(1_200_000))), e = (await r.json()).error;
   assert.deepEqual([r.status, e.code, e.param], [400, 'context_too_long', 'messages']);
   assert.equal(bodies.length, before, 'nothing was sent');
-  assert.match(e.message, /about 200,\d{3} tokens.*131,072/);
-  assert.ok(e.needed_tokens > 199_000 && e.limit_tokens === 131_072);
+  assert.match(e.message, /about 1,200,\d{3} tokens.*1,048,576/);
+  assert.ok(e.needed_tokens > 1_190_000 && e.limit_tokens === 1_048_576);
 });
 
 test('90,000 tokens skip the rung that cannot take them and go to one that can', async () => {
   unlearn();
-  // 65,536 of output next to 90,000 of prompt does not fit in 131,072; the next rung gives 16,384 at most, so it does
+  // 65,536 of output next to 90,000 of prompt does not fit in 131,072; laguna-xs-2.1 reads 262,144, so it does
   const before = bodies.length, r = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 65_536, ...ask(words(90_000)) }), b = await r.json();
   assert.equal(r.status, 200);
-  assert.deepEqual(bodies.slice(before).map(x => x.model), ['qwen3.8-27b']);
+  assert.deepEqual(bodies.slice(before).map(x => x.model), ['laguna-xs-2.1']);
   assert.deepEqual([b.kif.fallback.used, b.kif.fallback.from, b.kif.fallback.reason], [true, 'gpt-oss-20b', 'too_long']);
   assert.match(b.kif.rule, /gpt-oss-20b cannot take about 90,\d{3} tokens/);
   assert.ok(lastRow().tokens_est > 89_000, 'the estimate is kept next to the real count');

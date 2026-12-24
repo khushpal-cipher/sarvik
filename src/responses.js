@@ -170,9 +170,9 @@ export function responsesSink(res, b, head) {
       ev(cut ? 'response.incomplete' : 'response.completed', { response: r });
       res.end();
     },
-    fail: (message, kif) => {
+    fail: (message, kif, code = 'upstream_unavailable') => {
       doneAll();
-      ev('response.failed', { response: { ...start, status: 'failed', error: { code: 'upstream_unavailable', message }, output: items().map(i => i.item), kif } });
+      ev('response.failed', { response: { ...start, status: 'failed', error: { code, message }, output: items().map(i => i.item), kif } });
       res.end();
     },
   };

@@ -35,6 +35,13 @@ const upstream = http.createServer((req, res) => {
       res.write(`data: ${JSON.stringify({ id: 'up-1', object: 'chat.completion.chunk', created: 7, model: b.model, choices: [], usage: { prompt_tokens: 20, completion_tokens: 8 } })}\n\n`);
       return res.end('data: [DONE]\n\n');
     }
+    const slow = /(SLOW_START|STALL)_(\d+)/.exec(raw); // SLOW_START: a role chunk at once, then a wait before any text; STALL: the wait comes after the first text
+    if (slow) {
+      res.write(chunk({ role: 'assistant', content: '' }));
+      if (slow[1] === 'STALL') res.write(chunk({ content: 'Hel' }));
+      await new Promise(r => setTimeout(r, +slow[2]));
+    }
+    if (raw.includes('ERROR_CHUNK')) { res.write(chunk({ content: 'Hel' })); return res.end('data: {"error":{"message":"SECRET","type":"server_error"}}\n\ndata: [DONE]\n\n'); }
     const parts = ['Hello', ' there,', ' world.'];
     for (const [i, p] of parts.entries()) {
       res.write(chunk(i ? { content: p } : { role: 'assistant', content: p }));
@@ -283,4 +290,26 @@ test('a stop sequence split over two deltas ends the raw stream at the match and
   assert.match(row.route_reason, /stop sequence/);
   const none = await events(await ask('Say hello', OFF, { stop: 'ld.END' }));
   assert.equal(none.filter(e => e.data.choices?.length).map(e => e.data.choices[0].delta.content ?? '').join(''), 'Hello there, world.', 'text held back for a possible match is not lost');
+});
+
+test('timeouts in a raw stream: a slow start may outlast the stall limit; no first output, a stall, and headers that never come each have their code', async () => {
+  process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS = '700';
+  process.env.KIF_STALL_TIMEOUT_MS = '300';
+  const failed = async text => (await events(await ask(text, OFF))).at(-2).data.error;
+  try {
+    const ok = await events(await ask('SLOW_START_450', OFF));
+    assert.equal(ok.filter(e => e.data.choices?.length).map(e => e.data.choices[0].delta.content ?? '').join(''), 'Hello there, world.');
+    assert.equal((await failed('SLOW_START_3000')).code, 'first_output_timeout');
+    const e = await failed('STALL_3000');
+    assert.deepEqual([e.code, e.type], ['stall_timeout', 'api_error']);
+    assert.match(e.message, /0\.3 s/);
+    const r = await post('/v1/responses', { model: 'kif/gpt-oss-20b', stream: true, input: 'STALL_3000' }, OFF);
+    assert.match(await r.text(), /"code":"stall_timeout"/);
+  } finally { delete process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS; delete process.env.KIF_STALL_TIMEOUT_MS; }
+});
+
+test('an error the provider sends inside a stream ends it as an error, without its text', async () => {
+  const ev = await events(await ask('ERROR_CHUNK', OFF)), { error } = ev.at(-2).data;
+  assert.equal(error.code, 'upstream_unavailable');
+  assert.doesNotMatch(JSON.stringify(ev), /SECRET/);
 });

@@ -1,4 +1,4 @@
-import { callModel } from './upstream.js';
+import { callModel, stallMs } from './upstream.js';
 
 export const LOW = 0.35, HIGH = 0.65;
 
@@ -38,7 +38,7 @@ export async function askTier(body, model, timer) {
       { role: 'system', content: 'Rate how hard the user task is. Answer with exactly one word: EASY, MEDIUM or HARD.' },
       { role: 'user', content: last }],
     max_tokens: 3, temperature: 0,
-  }, timer);
+  }, timer, stallMs()); // three tokens: do not wait for it as long as for an answer
   const word = /EASY|MEDIUM|HARD/i.exec(resp.choices?.[0]?.message?.content ?? '')?.[0].toUpperCase() ?? 'MEDIUM';
   return { word, tier: { EASY: 0, MEDIUM: 1, HARD: 2 }[word], resp };
 }

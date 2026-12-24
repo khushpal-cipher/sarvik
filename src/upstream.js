@@ -48,7 +48,12 @@ export function limitsOf(m) {
   return { context: Math.min(...lanes.map(l => l.context)), max_output: Math.min(...lanes.map(l => l.max_output)) };
 }
 
-export const upstreamTimeoutMs = () => Number(process.env.KIF_UPSTREAM_TIMEOUT_MS) || 60_000;
+// Two limits: how long until a model says anything (reasoning counts), and how long it may go quiet after that.
+// A call that is not streamed has no first output to see, so the first limit is its total.
+// 300 s is also where Node's fetch gives up by itself, so a longer setting would have no effect.
+export const firstOutputMs = () => Math.min(Number(process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS) || 300_000, 300_000);
+export const stallMs = () => Math.min(Number(process.env.KIF_STALL_TIMEOUT_MS) || 60_000, 300_000);
+const timedOut = (code, ms) => Object.assign(new Error(code === 'stall_timeout' ? `the model went quiet for ${ms / 1000} s` : `no output within ${ms / 1000} s`), { name: 'TimeoutError', code });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const delay = (res, i) => {
   const ra = Number(res?.headers.get('retry-after'));
@@ -79,15 +84,15 @@ export async function upstreamError(res, p, model) {
 // Non-streaming chat completion. 3 tries per provider on 5xx/network, then next provider.
 // 429 moves on at once (the next rung is faster than waiting out a free-tier limit); other 4xx, incl. the
 // keyless tier's 402, are client errors and never retried. Errors carry .status for the caller's ladder.
-export async function callModel(model, body, timer) {
+export async function callModel(model, body, timer, limitMs = firstOutputMs()) {
   const t0 = Date.now();
-  try { return await tryProviders(model, body); } finally { if (timer) timer.ms += Date.now() - t0; }
+  try { return await tryProviders(model, body, limitMs); } finally { if (timer) timer.ms += Date.now() - t0; }
 }
 
 // Streaming chat completion for the gate-off path: the provider's own SSE deltas, handed to onChunk as they arrive.
 // Providers in order until one answers 200 (no retries: a retry after bytes went out would send them twice).
-// onOpen runs once, before the first delta. The timeout is per silence (no byte for upstreamTimeoutMs), not total,
-// so a long answer is not cut off while tokens are still coming. Returns { usage, chars, id, created }.
+// onOpen runs once, before the first delta. There is no limit on the total: firstOutputMs until the first output,
+// then stallMs per silence, so a long answer is not cut off while it is still coming. Returns { usage, chars, id, created }.
 // onChunk returning false ends the call there: the connection is dropped, so there is no usage (cut: true).
 export async function streamModel(model, body, timer, onOpen, onChunk) {
   const t0 = Date.now();
@@ -95,9 +100,9 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
   try {
     for (const p of model.providers) {
       const ac = new AbortController();
-      let quiet, opened = false;
-      const arm = () => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(new DOMException('upstream sent nothing in time', 'TimeoutError')), upstreamTimeoutMs()); };
-      arm();
+      let quiet, opened = false, started = false;
+      const arm = (code, ms) => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(timedOut(code, ms)), ms); };
+      arm('first_output_timeout', firstOutputMs());
       try {
         const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
           method: 'POST', signal: ac.signal,
@@ -115,7 +120,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
         const dec = new TextDecoder();
         let buf = '', usage = null, chars = 0, id, created;
         for await (const part of res.body) {
-          arm();
+          if (started) arm('stall_timeout', stallMs());
           buf += dec.decode(part, { stream: true });
           for (let i; (i = buf.indexOf('\n')) >= 0;) {
             const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
@@ -124,6 +129,9 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
             if (data === '[DONE]') continue;
             let c;
             try { c = JSON.parse(data); } catch { throw new Error('malformed stream chunk from upstream'); } // never quote it
+            if (c.error) throw new Error('the provider reported an error'); // its text can quote the prompt
+            const ch = c.choices?.[0];
+            if (!started && (ch?.finish_reason || Object.entries(ch?.delta ?? {}).some(([k, v]) => k !== 'role' && v?.length))) { started = true; arm('stall_timeout', stallMs()); }
             const u = c.usage ?? c.x_groq?.usage;
             if (u) usage = u;
             id ??= c.id; created ??= c.created;
@@ -141,7 +149,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
   } finally { if (timer) timer.ms += Date.now() - t0; }
 }
 
-async function tryProviders(model, body) {
+async function tryProviders(model, body, limitMs) {
   let last = new Error('no provider');
   for (const p of model.providers) {
     for (let i = 0; i < 3; i++) {
@@ -152,7 +160,7 @@ async function tryProviders(model, body) {
           // reasoning_effort goes only to models that take it; the rest would 400 on an unknown field
           body: JSON.stringify({ ...body, model: p.model, stream: false, stream_options: undefined,
             reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
-          signal: AbortSignal.timeout(upstreamTimeoutMs()),
+          signal: AbortSignal.timeout(limitMs),
         });
         // lane/region ride as a non-enumerable property, so spreading the answer never leaks them
         if (res.ok) return Object.defineProperty(await res.json(), 'lane',
@@ -161,7 +169,7 @@ async function tryProviders(model, body) {
         if (res.status < 500) break;
         if (i < 2) await sleep(delay(res, i));
       } catch (e) {
-        last = Object.assign(e, { model: model.id, upstreamModel: p.model });
+        last = Object.assign(e.name === 'TimeoutError' ? timedOut('first_output_timeout', limitMs) : e, { model: model.id, upstreamModel: p.model });
         if (e.name === 'TimeoutError') break; // retrying a timeout would make the client wait the timeout again
         if (i < 2) await sleep(delay(null, i));
       }

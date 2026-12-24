@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { available, config, callModel, streamModel, upstreamTimeoutMs, offline, limitsOf } from './upstream.js';
+import { available, config, callModel, streamModel, firstOutputMs, offline, limitsOf } from './upstream.js';
 import { features, score, askTier, textOf, LOW, HIGH } from './router.js';
 import { runGate, judge } from './gates.js';
 import { matcher } from './stops.js';
@@ -14,7 +14,7 @@ import { NAME, MODEL_PREFIX } from './brand.js';
 // The error contract: every error is {error:{message, type, code}} with one of these codes.
 const TYPE = { rate_limited: 'rate_limit_error', upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error',
   no_provider: 'api_error', model_not_found: 'api_error', gate_failed: 'invalid_request_error', authentication_error: 'authentication_error',
-  key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'invalid_request_error', upstream_timeout: 'api_error' };
+  key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'invalid_request_error', first_output_timeout: 'api_error', stall_timeout: 'api_error' };
 export const errBody = (message, code, extra = {}) => ({ error: { message, type: TYPE[code] ?? 'invalid_request_error', code, ...extra } });
 const err = (status, message, code, { headers = {}, kif, ...extra } = {}) =>
   ({ status, body: errBody(message, code, extra), headers, kif });
@@ -47,8 +47,8 @@ const hold = (ctx, m, body, extraIn = 0, out) => ctx.hold?.(callMax(m.price, bod
 // an image goes only to a lane whose model can see it (vision in models.json): never silently sent to a text-only model
 export const forImages = models => models.map(m => ({ ...m, providers: m.providers.filter(p => p.vision) })).filter(m => m.providers.length);
 export const MAX_TOOLS = 128; // Groq and OpenAI both refuse more
-// A hold outlives the slowest possible request: every call, 3 tries each, at the upstream timeout.
-export const holdTtlMs = () => (POLICY.max_rungs + 2) * 3 * upstreamTimeoutMs() + 60_000;
+// A hold outlives the slowest possible request: every call, 3 tries each, at the first-output limit.
+export const holdTtlMs = () => (POLICY.max_rungs + 2) * 3 * firstOutputMs() + 60_000;
 export const BUDGET_MAX_TOKENS = 4096;
 
 // Tool trail for the ledger: tools offered, calls the model asked for in this answer, and the results the client sent
@@ -90,6 +90,8 @@ async function chat(body, ctx, sf) {
   if (!Array.isArray(body?.messages) || !body.messages.length) return fail(400, '"messages" must be a non-empty array', 'invalid_request', { param: 'messages' });
   const effort = body.reasoning_effort == null ? undefined : EFFORT[body.reasoning_effort];
   if (body.reasoning_effort != null && !effort) return fail(400, `reasoning_effort must be one of ${Object.keys(EFFORT).join(', ')}`, 'invalid_request', { param: 'reasoning_effort' });
+  const t = body.temperature;
+  if (t != null && !(typeof t === 'number' && t >= 0 && t <= 2)) return fail(400, 'temperature must be a number from 0 to 2', 'invalid_request', { param: 'temperature' });
   const f = features(body);
   const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type });
   if (d.unknown) return fail(404, `unknown model "${d.unknown}": GET /v1/models lists the ids this gateway serves`, 'model_not_found', { param: 'model', type: 'invalid_request_error' });
@@ -304,11 +306,11 @@ async function chat(body, ctx, sf) {
       const known = refused(e, msg, extra);
       if (known) return known;
       if (e.status === 429) return priced(429, [msg, 'rate_limited', extra]);
-      if (e.name === 'TimeoutError') return priced(504, [`upstream sent nothing within ${upstreamTimeoutMs() / 1000} s`, 'upstream_timeout']);
+      if (e.name === 'TimeoutError') return priced(504, [msg, e.code]);
       if (e.status >= 400 && e.status < 500) return priced(400, [msg, 'invalid_request', about(e)]);
       return priced(502, ['upstream failed before streaming: ' + msg, 'upstream_unavailable']);
     }
-    if (e) ctx.sink.fail(`upstream stopped mid-stream: ${e.message}`, kif);
+    if (e) ctx.sink.fail(`upstream stopped mid-stream: ${e.message}`, kif, e.name === 'TimeoutError' ? e.code : undefined);
     else ctx.sink.close({ id: got.id, object: 'chat.completion.chunk', created: got.created, model: m.id, choices: [],
       usage: { prompt_tokens: tin, completion_tokens: tout, total_tokens: tin + tout, cost: total }, kif });
     return { status: 200, streamed: true, kif, headers: {} };
@@ -381,7 +383,7 @@ async function chat(body, ctx, sf) {
     if (st === 429) return priced(429, [msg, 'rate_limited', extra]);
     if (st === 402) return priced(402, [msg + KEYLESS_402, 'rate_limited', extra]);
     // upstream 404 = the model id in models.json is wrong for this provider account: the gateway's config, never the client's request
-    if (stopErr?.name === 'TimeoutError') return priced(504, [`upstream did not answer within ${upstreamTimeoutMs() / 1000} s: ${msg}`, 'upstream_timeout', extra]);
+    if (stopErr?.name === 'TimeoutError') return priced(504, [msg, stopErr.code, extra]);
     if (st === 404) return priced(502, [`upstream has no model "${stopErr.upstreamModel ?? stopErr.model}" for this account (fix its id in models.json): ${msg}`, 'model_not_found', extra]);
     if (st >= 400 && st < 500) return priced(400, [msg, 'invalid_request', { ...about(stopErr), ...extra }]);
     return priced(502, ['all upstream providers failed: ' + msg, 'upstream_unavailable', extra]);

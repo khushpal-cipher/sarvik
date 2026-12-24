@@ -213,7 +213,8 @@ ${table(['Status', 'Code', 'Meaning'], [
   ['429', `${c('rate_limited')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],
   ['502', `${c('upstream_unavailable')}, ${c('model_not_found')}`, 'Every provider failed, or a model id in models.json is wrong for that provider.'],
   ['503', c('no_provider'), 'No provider is configured or running.'],
-  ['504', c('upstream_timeout'), 'The provider did not answer in time.'],
+  ['504', c('first_output_timeout'), `No model gave any output in time: 300 s (${c('KIF_FIRST_OUTPUT_TIMEOUT_MS')} lowers it). For an answer that is not a raw stream this is the limit for the whole answer.`],
+  ['in the stream', c('stall_timeout'), `Raw streams only: the model started and then went quiet for 60 s (${c('KIF_STALL_TIMEOUT_MS')}, at most 300 s). It arrives as an error event, because the reply has already begun.`],
 ])}` },
 
   { slug: 'streaming', group: 'Chat API', title: 'Streaming and the raw stream',

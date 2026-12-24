@@ -47,7 +47,7 @@ const page = (res, file) => {
 const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rate_limit_error', no_provider: 'overloaded_error',
   upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error', gate_failed: 'invalid_request_error',
   key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'request_too_large',
-  upstream_timeout: 'api_error', model_not_found: 'api_error' };
+  first_output_timeout: 'api_error', stall_timeout: 'api_error', model_not_found: 'api_error' };
 const aerr = (res, status, message, code, headers, param) =>
   send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code] ?? 'invalid_request_error', message, code, ...(param && { param }) } }, headers);
 
@@ -259,7 +259,7 @@ const sseSink = res => ({
   open: kif => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'raw', 'x-kif-gate': 'off', ...kifHeaders(kif) }),
   write: c => res.write(`data: ${JSON.stringify(c, withAliases)}\n\n`),
   close: tail => res.end(`data: ${JSON.stringify(tail, withAliases)}\n\ndata: [DONE]\n\n`),
-  fail: (message, kif) => res.end(`data: ${JSON.stringify({ ...errBody(message, 'upstream_unavailable'), kif }, withAliases)}\n\ndata: [DONE]\n\n`),
+  fail: (message, kif, code = 'upstream_unavailable') => res.end(`data: ${JSON.stringify({ ...errBody(message, code), kif }, withAliases)}\n\ndata: [DONE]\n\n`),
 });
 
 // Gate on: the gate needs the whole answer before anything can be sent, so the stream is buffered: one content chunk

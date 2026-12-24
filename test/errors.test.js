@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 test.after(close);
 const CODES = ['rate_limited', 'upstream_unavailable', 'invalid_request', 'no_provider', 'gate_failed', 'authentication_error',
-  'key_expired', 'quota_exceeded', 'payload_too_large', 'upstream_timeout', 'model_not_found'];
+  'key_expired', 'quota_exceeded', 'payload_too_large', 'first_output_timeout', 'stall_timeout', 'model_not_found'];
 const ask = content => ({ messages: [{ role: 'user', content }] });
 
 test('a 429 from the upstream yields code rate_limited plus Retry-After, never the raw upstream body', async () => {
@@ -171,15 +171,24 @@ test('upstream 500 -> 502 upstream_unavailable, and the fallback attempts are in
   assert.match(rowOf('err-500-first').route_reason, /gpt-oss-20b \(upstream: fake returned 500\) -> /);
 });
 
-test('upstream timeout -> 504 upstream_timeout', async () => {
-  process.env.KIF_UPSTREAM_TIMEOUT_MS = '200';
+test('a slow answer under the first-output limit works, even past the stall limit; over it -> 504 first_output_timeout', async () => {
+  process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS = '400';
+  process.env.KIF_STALL_TIMEOUT_MS = '50';
   try {
+    assert.equal((await chat({ model: 'kif/gpt-oss-20b', ...ask('SLEEP_150 slow one') })).status, 200);
     const t0 = Date.now();
-    const r = await chat({ model: 'kif/gpt-oss-20b', ...ask('SLEEP_1500 slow one') });
+    const r = await chat({ model: 'kif/gpt-oss-20b', ...ask('SLEEP_3000 slow one') });
     assert.equal(r.status, 504);
-    assert.equal((await errOf(r)).code, 'upstream_timeout');
-    assert.ok(Date.now() - t0 < 1500, 'a timeout is not retried on the same provider');
-  } finally { delete process.env.KIF_UPSTREAM_TIMEOUT_MS; }
+    const e = await errOf(r);
+    assert.deepEqual([e.code, e.type], ['first_output_timeout', 'api_error']);
+    assert.match(e.message, /0\.4 s/);
+    assert.ok(Date.now() - t0 < 2500, 'a timeout is not retried on the same provider');
+  } finally { delete process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS; delete process.env.KIF_STALL_TIMEOUT_MS; }
+});
+
+test('the default limits: 300 s to the first output, 60 s of silence after it', async () => {
+  const { firstOutputMs, stallMs } = await import('../src/upstream.js');
+  assert.deepEqual([firstOutputMs(), stallMs()], [300_000, 60_000]);
 });
 
 test("upstream 404 model_not_found -> 502 model_not_found, never 400 invalid_request", async () => {

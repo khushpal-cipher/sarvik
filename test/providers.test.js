@@ -52,3 +52,26 @@ test('when every keyed or local rung fails, the keyless model is the last rung',
   const only = [...available({}, null)];
   assert.deepEqual(ladder(only, only[0]).map(m => m.id), ['openai-fast'], 'keyless alone: one rung, not repeated');
 });
+
+// ---- item 21: temperature ----
+const { bodies, base, KEY, close } = await import('./helpers.js');
+test.after(close);
+test('temperature reaches the provider unchanged on all three doors; out of range is a 400 with no call', async () => {
+  const messages = [{ role: 'user', content: 'Name a random animal.' }];
+  const doors = { '/v1/chat/completions': { messages }, '/v1/messages': { messages, max_tokens: 20 }, '/v1/responses': { input: 'Name a random animal.' } };
+  const send = (path, temperature) => fetch(base + path, { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'kif/gpt-oss-20b', ...doors[path], temperature }) });
+  for (const path of Object.keys(doors)) {
+    for (const t of [0, 1.5]) {
+      bodies.length = 0;
+      assert.equal((await send(path, t)).status, 200, path);
+      assert.equal(bodies[0].temperature, t, path);
+    }
+    bodies.length = 0;
+    for (const t of [-0.1, 2.1, '1']) {
+      const r = await send(path, t);
+      assert.deepEqual([r.status, (await r.json()).error.param], [400, 'temperature'], `${path} ${t}`);
+    }
+    assert.equal(bodies.length, 0);
+  }
+});

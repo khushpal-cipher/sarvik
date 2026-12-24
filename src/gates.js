@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { callModel } from './upstream.js';
+import { callModel, stallMs } from './upstream.js';
 import { textOf } from './router.js';
 
 const run = promisify(execFile);
@@ -130,7 +130,7 @@ export async function judge(body, answer, model, timer) {
       { role: 'system', content: 'You grade answers. Reply PASS if the answer correctly and fully does the task, otherwise FAIL. One word.' },
       { role: 'user', content: `TASK:\n${task}\n\nANSWER:\n${answer.slice(0, 4000)}` }],
     max_tokens: 3, temperature: 0,
-  }, timer);
+  }, timer, stallMs());
   const c = resp.choices?.[0]?.message?.content ?? '';
   return { verdict: /PASS/i.test(c) ? 'PASS' : /FAIL/i.test(c) ? 'FAIL' : 'UNKNOWN', resp };
 }

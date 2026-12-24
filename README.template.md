@@ -202,6 +202,15 @@ Model ids from `models.json`:
 
 A response is cached only when the request declares no tools and sends `x-{{SLUG}}-data-version`. Otherwise it is always a miss, by design.
 
+The ledger holds no text: a row has models, token counts, costs, tags and rule names, never a prompt or an answer. Text is kept in four other places in the same database file, and nowhere else:
+
+- cached answers, for 7 days (the question only as a hash);
+- answers under an `Idempotency-Key`, for 24 hours;
+- chats and files saved from the chat page, until you delete the file;
+- documents you ingest.
+
+Expired rows are deleted at start and every hour, and overwritten in the file. A key made with `--no-store` (or `"no_store": true` on `POST /api/keys`) stores none of the first three: no cache, no replay, no saved chats or files.
+
 ## Context compression
 
 Older passages that don't relate to the current question are dropped, and the ones kept are byte-identical. System messages, tool results, the last message and short constraint lines ("must", "only", "JSON"…) are never touched. The cache still keys on the original messages. Turn it on per request with `x-{{SLUG}}-compress: 1`, or for every request with `KIF_COMPRESS=1`.

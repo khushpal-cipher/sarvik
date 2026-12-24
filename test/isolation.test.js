@@ -1,10 +1,10 @@
 // Cache isolation: the cache key includes the customer (team). B never gets A's stored answer, exact or semantic,
-// in the semantic cache (sem_cache) or the older exact/near cache table (cache).
+// in the table of stored answers.
 import { chat, close, addKey, bodies, db } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.KIF_SEM_MIN = '0.82'; // matching by meaning is opt-in; read at each call
-import { cacheKey, lookup as oldLookup, store as oldStore } from '../src/cache.js';
+import { cacheKey } from '../src/cache.js';
 
 test.after(close);
 const A = addKey('kif_iso_a', 'customer-a'), B = addKey('kif_iso_b', 'customer-b');
@@ -12,10 +12,10 @@ const q = text => ({ model: 'kif/gpt-oss-20b', messages: [{ role: 'user', conten
 const H = { 'x-kif-data-version': 'kb-iso' };
 const Q1 = 'How do I get a refund for my annual plan?', Q2 = 'How do I get refunds for my annual plan?';
 
-test('sem_cache: A caches; identical and similar questions from B are misses and never see A\'s answer', async () => {
+test('A caches; identical and similar questions from B are misses and never see A\'s answer', async () => {
   await chat(q(Q1), H, A);
   // mark A's stored answer, so any leak to B is visible
-  db.prepare("update sem_cache set response = json_set(response, '$.choices[0].message.content', 'A-ONLY-ANSWER') where last_user=?").run(Q1);
+  db.prepare("update answers set response = json_set(response, '$.choices[0].message.content', 'A-ONLY-ANSWER')").run();
   const a = await (await chat(q(Q1), H, A)).json();
   assert.equal(a.kif.cache.hit, true);
   assert.equal(a.choices[0].message.content, 'A-ONLY-ANSWER', 'A is served from its own cache');
@@ -31,15 +31,9 @@ test('sem_cache: A caches; identical and similar questions from B are misses and
   }
 });
 
-test('the older cache table: a different team is a different key, exact and near lookups both miss', () => {
-  const body = q(Q1);
-  const ka = cacheKey(body, 'kb-iso', 'customer-a'), kb = cacheKey(body, 'kb-iso', 'customer-b');
-  assert.notEqual(ka, kb);
-  oldStore(ka, Q1, { secret: 'A-ONLY-ANSWER' }, 'kb-iso');
-  assert.equal(oldLookup(ka, Q1).kind, 'exact');
-  assert.equal(oldLookup(kb, Q1), null, 'exact: miss for B');
-  assert.equal(oldLookup(kb, Q2), null, 'near: miss for B');
-  assert.equal(cacheKey(body, 'kb-iso', null) === ka, false, 'no team is not a wildcard');
+test('no team is not a wildcard in the cache key', () => {
+  const k = team => cacheKey(q(Q1), 'kb-iso', team);
+  assert.equal(new Set([k('customer-a'), k('customer-b'), k(null)]).size, 3);
 });
 
 // ---- item 211: an organisation's own provider keys ----

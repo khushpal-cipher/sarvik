@@ -108,3 +108,40 @@ test('model list and per-model detail come from models.json', async () => {
   assert.deepEqual(ep.data, [{ lane: 'fake', upstream_model: 'qwen3.8-27b' }]);
   assert.equal((await fetch(base + '/v1/models/kif/nope', { headers: auth })).status, 404);
 });
+
+// ---- item 116: what is stored, and for how long ----
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fakeUpstream, startGateway } from './spawn.js';
+
+test('after expiry an answer is nowhere in the file, a question never is, and a no-store key leaves neither', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kif-text-')), up = await fakeUpstream(b => /WANT_(\w+)/.exec(JSON.stringify(b.messages))[1].toLowerCase() + ' is the answer');
+  const env = { KIF_DB: join(dir, 'l.db'), KIF_ADMIN_KEY: 'adm', FAKE_UPSTREAM_URL: up.url }, start = () => startGateway({ env, log: join(dir, 'log') });
+  const holds = word => readdirSync(dir).filter(f => readFileSync(join(dir, f)).includes(word));
+  let gw = await start();
+  const post = (path, headers, body, method = 'POST') => fetch(gw.url + path, { method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const key = async extra => (await (await post('/api/keys', { 'x-admin-key': 'adm' }, { team: 't', ...extra })).json()).key;
+  const ask = (k, word, headers) => post('/v1/chat/completions', { authorization: 'Bearer ' + k, 'x-kif-data-version': 'v1', ...headers }, { model: 'kif/gpt-oss-20b', messages: [{ role: 'user', content: `QUESTIONWORD please WANT_${word}` }] });
+  try {
+    const kept = await key(), none = await key({ no_store: true });
+    for (let i = 0; i < 2; i++) assert.equal((await ask(kept, 'KEEPWORD')).headers.get('x-kif-cache'), i ? 'hit' : 'miss');
+    assert.equal((await ask(kept, 'REPLAYWORD', { 'idempotency-key': 'job-1', 'x-kif-data-version': '' })).status, 200);
+    for (let i = 0; i < 2; i++) assert.equal((await ask(none, 'NEVERWORD')).headers.get('x-kif-cache'), 'miss');
+    assert.equal((await ask(none, 'NEVERWORD', { 'idempotency-key': 'job-2' })).status, 400);
+    assert.equal((await post('/api/chats/chat-1', { authorization: 'Bearer ' + none }, { messages: [{ role: 'user', content: 'neverword' }] }, 'PUT')).status, 403);
+    assert.equal((await post('/api/chat/files', { authorization: 'Bearer ' + none }, { chat: 'chat-1', name: 'a.txt', data: Buffer.from('neverword').toString('base64') })).status, 403);
+    assert.equal((await post('/api/keys', { 'x-admin-key': 'adm' }, { team: 't', no_store: 'yes' })).status, 400);
+    await gw.stop('SIGTERM');
+    assert.deepEqual([holds('keepword'), holds('replayword')], [['l.db'], ['l.db']], 'the check can see a stored answer');
+    assert.deepEqual([holds('QUESTIONWORD'), holds('KEEPWORD'), holds('neverword'), holds('NEVERWORD')], [[], [], [], []]);
+    const db = new DatabaseSync(env.KIF_DB);
+    assert.match(db.prepare('select team from answers').get().team, /^t_/);
+    db.exec('update answers set created = created - 8*86400000; update idempotency set created = created - 2*86400000');
+    db.close();
+    gw = await start(); // the sweep at start
+    await gw.stop('SIGTERM');
+    assert.deepEqual([holds('keepword'), holds('replayword')], [[], []]);
+  } finally { gw.child.kill('SIGKILL'); up.close(); rmSync(dir, { recursive: true, force: true }); }
+});

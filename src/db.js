@@ -4,6 +4,8 @@ import { DB_FILE } from './brand.js';
 export const db = new DatabaseSync(process.env.KIF_DB || DB_FILE);
 // Another process holding the write lock (a budget hold, a ledger write) is waited for, not an error.
 db.exec('pragma busy_timeout = 5000');
+// Deleted rows are overwritten in the file, so an expired answer is gone, not only unlisted.
+db.exec('pragma secure_delete = on');
 db.exec(`
 create table if not exists keys (hash text primary key, team text not null, created integer not null);
 create table if not exists requests (
@@ -14,11 +16,7 @@ create table if not exists requests (
   cache_hit integer, verified integer, escalations integer, gate_failed integer,
   latency_ms integer, upstream_ms integer, features text, route_reason text
 );
-create table if not exists cache (
-  key text not null, last_user text not null, response text not null,
-  data_version text, created integer not null
-);
-create index if not exists cache_key on cache(key);
+
 -- People under a team, each with an optional monthly limit across all of their keys.
 create table if not exists people (id text primary key, team text not null, person text not null, monthly_cap_usd real, created integer not null);
 -- Ingested documents, one row per version; a superseded version keeps its row but not its text.
@@ -44,7 +42,7 @@ create table if not exists sources (name text primary key, type text not null, a
 const has = (t, c) => db.prepare(`pragma table_info(${t})`).all().some(x => x.name === c);
 for (const [t, c, type] of [['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
   ['keys', 'monthly_cap_usd', 'real'], ['keys', 'expires_at', 'integer'],
-  ['keys', 'person_id', 'text'], ['keys', 'prefix', 'text'], ['keys', 'revoked', 'integer'], ['people', 'removed', 'integer'], ['requests', 'person_id', 'text'], ['requests', 'sources', 'text'], ['keys', 'scopes', 'text'], ['keys', 'min_tier', 'integer'], ['reservations', 'key_id', 'text'], ['reservations', 'team', 'text'], ['documents', 'embedder', 'text'], ['requests', 'endpoint', 'text'], ['requests', 'tool_trail', 'text'], ['requests', 'compression', 'text'], ['requests', 'tokens_est', 'integer'], ['requests', 'session_id', 'text']]) {
+  ['keys', 'person_id', 'text'], ['keys', 'prefix', 'text'], ['keys', 'revoked', 'integer'], ['people', 'removed', 'integer'], ['requests', 'person_id', 'text'], ['requests', 'sources', 'text'], ['keys', 'scopes', 'text'], ['keys', 'min_tier', 'integer'], ['keys', 'no_store', 'integer'], ['reservations', 'key_id', 'text'], ['reservations', 'team', 'text'], ['documents', 'embedder', 'text'], ['requests', 'endpoint', 'text'], ['requests', 'tool_trail', 'text'], ['requests', 'compression', 'text'], ['requests', 'tokens_est', 'integer'], ['requests', 'session_id', 'text']]) {
   // two processes opening a new file together can both see the column missing; the second add is harmless
   if (!has(t, c)) try { db.exec(`alter table ${t} add column ${c} ${type}`); } catch (e) { if (!/duplicate column/.test(e.message)) throw e; }
 }

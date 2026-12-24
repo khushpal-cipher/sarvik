@@ -179,7 +179,8 @@ async function main() {
       git('-c', 'user.name=bench', '-c', 'user.email=bench@example.invalid', 'commit', '-q', '--allow-empty', '-m', msg);
     }
 
-    const env = { ...process.env, KIF_DB: join(ROOT, 'bench', `${MODE}-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}-ledger.db`), // kept: a later repricing reads it PORT: '0', HOST: '127.0.0.1', KIF_EMBED_URL: 'off',
+    const env = { ...process.env, KIF_DB: join(ROOT, 'bench', `${MODE}-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}-ledger.db`), // kept: a later repricing reads it
+      PORT: '0', HOST: '127.0.0.1', KIF_EMBED_URL: 'off',
       KIF_RPM: '0', KIF_JUDGE_RATE: '0', KIF_COMPRESS: '0' };
     delete env.FAKE_UPSTREAM_URL;
     if (MODE !== 'fast') for (const k of ['GROQ_API_KEY', 'OPENROUTER_API_KEY', 'OLLAMA_URL']) delete env[k];

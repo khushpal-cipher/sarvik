@@ -55,7 +55,7 @@ export function addMarks(scores, list) {
 }
 
 export async function graded() {
-  const tasks = loadTasks().filter(t => !['repair', 'chats'].includes(t.group)), scores = {}, rows = [], e = embedder(), f = new Map();
+  const tasks = loadTasks().filter(t => !['repair', 'chats', 'parts'].includes(t.group)), scores = {}, rows = [], e = embedder(), f = new Map();
   for (const t of tasks) { const body = { messages: await messagesOf(t), ...(t.json && { response_format: { type: 'json_object' } }) }; f.set(t.id, features(body)); }
   for (const model of MODELS_SEEN()) {
     const res = await resultsOf(model, 'full', tasks);

@@ -80,7 +80,7 @@ export function compressMessages({ messages, task = '', budget = 0.55 }) {
 }
 
 // ---------- a summary of the old turns of a long chat ----------
-export const SUMMARY_OVER = () => Number(process.env.KIF_SUMMARY_OVER) || 4000; // tokens of conversation, system messages not counted
+export const SUMMARY_OVER = () => Number(process.env.KIF_SUMMARY_OVER) || 6000; // tokens of conversation, system messages not counted
 const KEEP = 6; // the newest messages, sent word for word
 const SAID = 1000; // tokens of the person's own short statements that stay word for word
 const ASK = `You shorten the older part of a chat so that the chat can go on without it. Write at most 300 words of plain sentences.

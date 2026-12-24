@@ -1,6 +1,7 @@
 process.env.KIF_DB = ':memory:';
 process.env.KIF_ADMIN_KEY = 'admin-secret';
 process.env.KIF_BACKOFF_MS = '1';
+process.env.KIF_ROUTER = 'tiers'; // not the measured scores, which change with every eval run
 process.env.KIF_SEM_MIN = '0.82'; // matching by meaning is opt-in
 import test from 'node:test';
 import assert from 'node:assert/strict';

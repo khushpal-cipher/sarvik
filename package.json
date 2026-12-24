@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/server.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "test": "KIF_ROUTER=tiers node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "status": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/kif-status.mjs",
     "mcp": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/kif-mcp.mjs",
     "bench": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/bench.mjs",

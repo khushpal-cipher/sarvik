@@ -17,8 +17,24 @@
     <p class="lede">A generated day of support tickets, code reviews and docs work, sent through the gateway. Every request is counted, including the ones that failed, and each run says what was live and what was not.</p>
   </header>
 
+  <section class="block" aria-labelledby="h-graded">
+    <h2 id="h-graded">Graded tasks: cost per right answer</h2>
+    <div class="prose">{{evalsection.passed}}
+{{evalsection.graded}}</div>
+  </section>
+
+  <section class="block" aria-labelledby="h-selected">
+    <h2 id="h-selected">Sending only the passages that fit</h2>
+    <div class="prose">{{evalsection.selected}}</div>
+  </section>
+
+  <section class="block" aria-labelledby="h-other">
+    <h2 id="h-other">Repeats, repairs, long chats</h2>
+    <div class="prose">{{evalsection.other}}</div>
+  </section>
+
   <section class="block" aria-labelledby="h-read">
-    <h2 id="h-read">Before the numbers: how to read them</h2>
+    <h2 id="h-read">The working day: how to read it</h2>
     <div class="prose">
       <ul>
         <li><strong>Costs are estimated at list prices.</strong> The fast run used Groq’s free tier, which billed nothing. Each dollar figure is the measured tokens at the published list price of the model that used them, with the source and date of each price on the <a href="/models">models page</a>.</li>

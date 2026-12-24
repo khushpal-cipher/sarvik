@@ -2,7 +2,7 @@
 // The graded set: eval/tasks/*.jsonl, answers a program can check. Every answer is stored in eval/results/, so a run
 // stopped by a free limit picks up where it was, and a report needs no key and no network.
 //   node scripts/eval.mjs --models auto,gpt-oss-120b [--group maths,legal] [--arms full,selected] [--minutes 30]
-//   node scripts/eval.mjs --report [--group knowledge]
+//   node scripts/eval.mjs --report [--group knowledge] [--write]     --write puts the results into EVAL.md, which the website shows
 //   node scripts/eval.mjs --agent --group repair --models nemotron-3.5-lightning-30b-a3b     needs Claude Code
 //   node scripts/eval.mjs --pairs        the semantic cache's limit, on 200 pairs of questions; no model call
 import { readFileSync, appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,6 +34,7 @@ export async function grade(check, raw) {
   // models write narrow spaces, long hyphens and bold inside a number or a phrase
   const text = check.kind === 'code' || check.kind === 'json' ? raw : raw.normalize('NFKC').replace(/[‐‑‒]/g, '-').replace(/\*\*/g, '');
   if (check.kind === 'number') { const a = answerOf(text), v = a == null ? null : number(a); return v != null && Math.abs(v - check.value) <= check.within + 1e-9; }
+  if (check.kind === 'numbers') return check.each.every((c, i) => { const v = number(text.match(new RegExp(`Answer ${i + 1}\\s*:(.*)`, 'gi'))?.at(-1).replace(/^.*?:/, '') ?? ''); return v != null && Math.abs(v - c.value) <= c.within + 1e-9; });
   if (check.kind === 'text') { const a = answerOf(text); return a != null && check.any.some(x => check.within ? new RegExp(`\\b${x}\\b`, 'i').test(a) : plain(a) === x || plain(a).startsWith(x + ',') || plain(a).startsWith(x + ' ')); }
   if (check.kind === 'agent') return raw === 'solved';
   if (check.kind === 'facts') return check.all.every(x => new RegExp(x, 'i').test(text));
@@ -89,6 +90,73 @@ export async function report(tasks, only) {
     for (const g of groups) { const ts = tasks.filter(t => t.group === g), s = tally(ts, res); if (s.skipped < s.tasks) out.push(row(g, m, arm, s)); }
   }
   return out.join('\n');
+}
+
+// ---------- EVAL.md: what the website shows, written from the stored answers with --report --write ----------
+const REF = 'gpt-oss-120b'; // the largest free model Auto uses, in place of a top model, which nobody has paid to run yet
+const TITLE = { knowledge: 'questions about a public document set', documents: 'questions on long public reports' };
+export async function evalPage(tasks) {
+  const core = tasks.filter(t => CORE.includes(t.group)), of = g => tasks.filter(t => t.group === g), all = new Map();
+  for (const [m, arm] of arms()) all.set(`${m}@${arm}`, await resultsOf(m, arm, tasks));
+  const both = (a, b, ts) => { const x = all.get(a), y = all.get(b), on = ts.filter(t => x?.get(t.id)?.pass != null && y?.get(t.id)?.pass != null); return on.length ? { n: on.length, a: tally(on, x), b: tally(on, y), ...compare(on.map(t => x.get(t.id).pass), on.map(t => y.get(t.id).pass)) } : null; };
+  const pts = x => `${x >= 0 ? '+' : ''}${(100 * x).toFixed(1)}`, less = (a, b) => b ? `${(100 * (b - a) / b).toFixed(1)}%` : '-', name = m => m === 'auto' ? 'Auto' : m;
+  const full = [...all.keys()].filter(k => k.endsWith('@full') && k !== 'split@full').map(k => [k.slice(0, -5), tally(core, all.get(k))]).filter(([, s]) => s.graded);
+  const enough = full.filter(([, s]) => s.graded >= 0.9 * core.length).sort(([a, x], [b, y]) => (b === 'auto') - (a === 'auto') || x.usd_per_pass - y.usd_per_pass), rest = full.filter(([, s]) => s.graded < 0.9 * core.length);
+  const at = [...all.values()].flatMap(r => [...r.values()].map(x => x.at)).filter(Boolean).sort().at(-1)?.slice(0, 10);
+  const passed = [`| Model | Right | Pass rate | 95% range | Cost per right answer |`, '|---|--:|--:|--:|--:|',
+    ...enough.map(([m, s]) => `| ${name(m)} | ${s.passed} of ${s.graded} | ${pct(s.passed / s.graded)} | ${pct(s.range[0])} to ${pct(s.range[1])} | $${s.usd_per_pass.toFixed(6)} |`)];
+  const versus = enough.filter(([m]) => m !== REF).map(([m]) => [m, both(`${m}@full`, `${REF}@full`, core)]).filter(([, c]) => c);
+  const cut = ['knowledge', 'documents'].flatMap(g => [...all.keys()].filter(k => k.endsWith('@selected')).map(k => k.slice(0, -9)).map(m => [g, m, both(`${m}@selected`, `${m}@full`, of(g))])).filter(([, , c]) => c);
+  const twice = [...all.keys()].filter(k => k.endsWith('@repeat')).map(k => [k.slice(0, -7), of('backend').map(t => all.get(k).get(t.id)).filter(r => r?.pass != null)]);
+  const agents = [...all.keys()].filter(k => k.endsWith('@agent')).map(k => [k.slice(0, -6), tally(of('repair'), all.get(k))]).filter(([, s]) => s.graded);
+  const chats = [...all.keys()].filter(k => k.endsWith('@summary')).map(k => k.slice(0, -8)).map(m => [m, both(`${m}@summary`, `${m}@full`, of('chats').filter(t => !all.get(`${m}@summary`).get(t.id)?.note))]).filter(([, c]) => c);
+  const parted = both('split@full', 'auto@full', of('parts'));
+  return `# Graded tasks
+
+Written by \`node scripts/eval.mjs --report --write\` from the stored answers in \`eval/results\`. Do not edit it by hand.
+
+<!-- bench:passed -->
+
+${passed.join('\n')}
+<!-- /bench:passed -->
+
+<!-- bench:graded -->
+
+- ${core.length} tasks in ${CORE.length} groups of 25: maths, legal reading, code with tests, extraction, support and long documents. A program checks every answer; no model judges another.
+- Last answer stored on ${at}. Costs are the measured tokens at published list prices. The free lanes billed nothing.
+- No top model was run on these tasks, so nothing here says how one would do.
+- Auto's order of models was chosen from other models' answers to these same tasks, so its result is somewhat flattering.
+${rest.length ? `- Not finished, so not in the first table: ${rest.map(([m, s]) => `${name(m)} (${s.graded} of ${core.length} graded)`).join(', ')}.\n` : ''}
+**Same quality** is written only when the lower end of the 95% range of the difference stays above minus ${100 * MARGIN} points on the same tasks. Otherwise it is **not shown**, which does not mean worse.
+
+${versus.length ? `Each model against ${REF}, the largest model Auto uses on the free lanes, on the tasks both have answered:
+
+| Model | Tasks | Right | ${REF} | Difference in points | 95% range | Verdict |
+|---|--:|--:|--:|--:|--:|---|
+${versus.map(([m, c]) => `| ${name(m)} | ${c.n} | ${c.a.passed} | ${c.b.passed} | ${pts(c.diff)} | ${pts(c.low)} to ${pts(c.high)} | ${c.verdict} |`).join('\n')}
+
+` : ''}Every group, with what was not graded:
+
+${(await report(tasks.filter(t => CORE.includes(t.group)))).split('\n').filter(l => !/\| (selected|repeat|summary|agent) \|/.test(l)).join('\n')}
+<!-- /bench:graded -->
+
+<!-- bench:selected -->
+
+${cut.length ? `The same model with the whole text and with only the passages that fit the question. Off unless asked for.
+
+| Kind of work | Model | Tasks | Tokens in, less | Price, less | Right, selected | Right, whole text | 95% range of the difference | Verdict |
+|---|---|--:|--:|--:|--:|--:|--:|---|
+${cut.map(([g, m, c]) => `| ${TITLE[g]} | ${m} | ${c.n} | ${less(c.a.tokens_in, c.b.tokens_in)} | ${less(c.a.usd, c.b.usd)} | ${c.a.passed} | ${c.b.passed} | ${pts(c.low)} to ${pts(c.high)} | ${c.verdict} |`).join('\n')}` : 'Not run yet.'}
+<!-- /bench:selected -->
+
+<!-- bench:other -->
+
+${[...twice.map(([m, rs]) => `- Asked twice: of ${rs.length} short backend tasks sent again to ${m} in the same words, ${rs.filter(r => r.cached).length} second answers came from the cache. Both rounds cost $${rs.reduce((n, r) => n + r.usd, 0).toFixed(6)} instead of $${(2 * rs.reduce((n, r) => n + r.usd, 0)).toFixed(6)}.`),
+    ...agents.map(([m, s]) => `- Repairs: real Claude Code on ${m} solved ${s.passed} of ${s.graded} small bugs that have a test, for $${s.usd_per_pass?.toFixed(6) ?? '-'} per solved one and ${Math.round(s.tokens_in / s.graded)} tokens in per bug.${s.skipped ? ` ${s.skipped} not run yet.` : ''}`),
+    ...chats.map(([m, c]) => `- Long chats: a fact from the start asked back at the end, ${c.n} chats on ${m}. With a summary of the old messages ${c.a.passed} were right, with the whole chat ${c.b.passed}; ${less(c.a.tokens_in, c.b.tokens_in)} fewer tokens in. For this one question it cost $${c.a.usd.toFixed(5)} against $${c.b.usd.toFixed(5)}, because writing the summary is in the price; the next questions use it again.`),
+    ...(parted ? [`- One task split across models: three questions in one message, all three right in ${parted.a.passed} of ${parted.n}, against ${parted.b.passed} for one Auto call, at $${parted.a.usd.toFixed(6)} against $${parted.b.usd.toFixed(6)}.`] : [])].join('\n') || 'Not run yet.'}
+<!-- /bench:other -->
+`;
 }
 
 // ---------- running ----------
@@ -159,10 +227,11 @@ const MAX_TOKENS = 4000;
 
 async function main() {
   const { values: o } = parseArgs({ options: { set: { type: 'string' }, models: { type: 'string', default: '' }, group: { type: 'string' }, arms: { type: 'string', default: 'full' },
-    minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' }, pairs: { type: 'boolean' }, agent: { type: 'boolean' } } });
+    minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' }, write: { type: 'boolean' }, pairs: { type: 'boolean' }, agent: { type: 'boolean' } } });
   if (o.pairs) return console.log(await pairsTable());
   const all = loadTasks(o.set && join(process.cwd(), o.set)).filter(t => !o.group || o.group.split(',').includes(t.group));
   const tasks = o.models ? all.filter(t => (t.group === 'repair') === !!o.agent) : all;
+  if (o.write) writeFileSync(join(ROOT, 'EVAL.md'), await evalPage(loadTasks()));
   if (o.report || !o.models) return console.log(await report(tasks, o.group));
 
   try { process.loadEnvFile(join(ROOT, '.env')); } catch {}
@@ -173,6 +242,7 @@ async function main() {
   const until = Date.now() + Number(o.minutes) * 60_000, left = [];
   if (o.agent) {
     for (const name of o.models.split(',')) await agent(name.trim().replace(/^\w+\//, ''), tasks, until);
+    writeFileSync(join(ROOT, 'EVAL.md'), await evalPage(loadTasks()));
     return console.log(await report(tasks, 'repair'));
   }
 
@@ -192,6 +262,11 @@ async function main() {
       const body = { messages, max_tokens: MAX_TOKENS, temperature: 0, ...(t.json && { response_format: { type: 'json_object' } }) };
       const t0 = Date.now(), base = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z' };
       const save = r => { appendFileSync(fileOf(name, arm), JSON.stringify({ ...base, ms: Date.now() - t0, ...r }) + '\n'); return true; };
+      if (arm === 'repeat') { // the same words twice, on a key that allows the cache: the second answer should cost nothing
+        const ask = async () => { const r = await handleChat({ model: 'kif/' + name, ...body }, { team: 'eval', keyId: 'eval', dataVersion: 'eval', rand: () => 1 }); if (r.status !== 200) throw Object.assign(new Error(r.body.error.message), { status: r.status === 504 ? undefined : r.status, retryAfter: r.headers?.['retry-after'] }); return r; };
+        const a = await ask(), b = await ask(), u = a.body.usage;
+        return save({ answer: b.body.choices[0].message.content ?? '', cached: !!b.kif.cache.hit, tin: u.prompt_tokens, tout: u.completion_tokens, usd: +(a.kif.cost_usd + b.kif.cost_usd).toFixed(8) });
+      }
       if (gateway) {
         const r = await handleChat({ model: 'kif/' + name, ...body }, { team: 'eval', keyId: 'eval', rand: () => 1 });
         // an answer given by another model because a free limit was hit is not what Auto would do: ask again later
@@ -223,6 +298,7 @@ async function main() {
     }));
     left.push(`${name}@${arm}: ${done} answered now, ${n - done} left${stop ? `. Stopped: ${stop}` : ''}`);
   })));
+  writeFileSync(join(ROOT, 'EVAL.md'), await evalPage(loadTasks()));
   console.log(await report(tasks, o.group));
   console.log('\n' + left.join('\n'));
 }

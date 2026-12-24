@@ -49,7 +49,7 @@ export function benchSection(md, mode) {
       const drop = lines[0].split('|').slice(1, -1).findIndex(c => c.trim() === 'Savings');
       const cells = l => l.split('|').slice(1, -1).map(c => c.trim()).filter((c, k) => k !== drop);
       const [head, , ...body] = lines;
-      const num = v => /^(\$?-?[\d.,]+%?|-)$/.test(v) ? ' class="n"' : '';
+      const num = v => /^(-|\$?[+-]?[\d.,]+%?( (of|to|\/) [+-]?[\d.,]+%?)?( \([^)]*\))?)$/.test(v) ? ' class="n"' : '';
       out.push(`<div class="wrap"><table class="data"><thead><tr>${cells(head).map((h, k) => `<th scope="col"${k ? ' class="n"' : ''}>${inline(h)}</th>`).join('')}</tr></thead><tbody>` +
         body.map(r => `<tr${/^\| \*\*/.test(r) ? ' class="total"' : ''}>${cells(r).map(v => `<td${num(v)}>${inline(v.replace(/\*\*/g, ''))}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>');
     } else if (/^Failed requests/.test(block) && lines.length === 1) {
@@ -59,6 +59,7 @@ export function benchSection(md, mode) {
   return out.join('\n');
 }
 
+const EVAL = new URL('../EVAL.md', import.meta.url);
 const ROUTE = { 'home.html': '/', 'models.html': '/models', 'setup.html': '/setup', 'benchmark.html': '/benchmark', 'dashboard.html': '/dashboard', 'chat.html': '/chat', 'docs.html': '/docs' };
 export function renderPage(file, md) {
   const b = benchFacts(md), vars = { NAME, TAGLINE, SLUG };
@@ -70,7 +71,7 @@ export function renderPage(file, md) {
   const page = pub(file).replace(/<!-- if:(no)?bench -->([\s\S]*?)<!-- \/if:(?:no)?bench -->/g, (m, no, body) => !!no === !b ? body : '');
   const header = pub('partials/header.html').replace(new RegExp(`(<nav[\\s\\S]*?)href="${ROUTE[file]}"`), '$1href="' + ROUTE[file] + '" aria-current="page"');
   const doc = md ?? (existsSync(BENCH) ? readFileSync(BENCH, 'utf8') : '');
-  return page.replace(/\{\{benchsection\.(\w+)\}\}/g, (m, mode) => benchSection(doc, mode)).replace('{{HEADER}}', header).replace('{{FOOTER}}', pub('partials/footer.html'))
+  return page.replace(/\{\{benchsection\.(\w+)\}\}/g, (m, mode) => benchSection(doc, mode)).replace(/\{\{evalsection\.(\w+)\}\}/g, (m, mode) => benchSection(existsSync(EVAL) ? readFileSync(EVAL, 'utf8') : '', mode)).replace('{{HEADER}}', header).replace('{{FOOTER}}', pub('partials/footer.html'))
     .replace(/\{\{([\w.]+)\}\}/g, (m, k) => k in vars ? esc(vars[k]) : k.startsWith('bench.') ? 'not measured' : m);
 }
 

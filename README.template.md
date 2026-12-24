@@ -1,6 +1,6 @@
 # {{NAME}} — {{TAGLINE}}
 
-One OpenAI- and Anthropic-compatible endpoint that routes each request to the cheapest free open-weight model that passes a quality check, escalates on failure, caches repeat answers when freshness is provable, and records cost vs a baseline per PR/ticket/feature.
+One OpenAI- and Anthropic-compatible endpoint that routes each request to a cheap open-weight model, checks the form of the answer, tries a stronger model when that fails, caches repeat answers when freshness is provable, and records cost vs a baseline per PR/ticket/feature.
 
 ## Requirements and setup
 
@@ -245,7 +245,7 @@ Turn it on with `KIF_SEM_MIN`, a limit between 0 and 1. Then cached answers are 
 
 Auto ranks models by what was measured. `node scripts/train-router.mjs` reads the graded answers in `eval/results` and writes `router-weights.json`: per kind of work, how often each model was right and what a right answer cost. Auto starts with the cheapest right answer among the models that were right on at least 85% of at least 20 tasks. The script also trains a small model that guesses from the prompt whether the cheapest model will be wrong, prints how often it is right about answers it did not see, and leaves it out when it is no better than a plain guess. Marks from `POST /v1/feedback` (the two buttons under a chat reply) count when you pass `--db <ledger>`, at most three per key, kind and model. Without the file, or with `KIF_ROUTER=tiers`, Auto goes by its hand-set score and the tiers.
 
-A chat over about 4,000 tokens (`KIF_SUMMARY_OVER`) goes to the model as a summary of the older messages plus the newest ones word for word, when the call names a saved chat in `x-{{SLUG}}-summary`; the chat page does. A summary with a number, code or name that is not in the chat is refused and the whole chat is sent.
+A chat over about 6,000 tokens (`KIF_SUMMARY_OVER`) goes to the model as a summary of the older messages plus the newest ones word for word, when the call names a saved chat in `x-{{SLUG}}-summary`; the chat page does. A summary with a number, code or name that is not in the chat is refused and the whole chat is sent. It can still leave something out: see the long chats in `EVAL.md`.
 
 ## MCP server
 

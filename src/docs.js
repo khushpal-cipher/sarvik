@@ -17,7 +17,7 @@ export const GROUPS = ['Start', 'Models and routing', 'Chat API', 'Chat page', '
 export const PAGES = [
   { slug: '', group: 'Start', title: 'Overview', h1: `${NAME} documentation`,
     desc: `How to call the ${NAME} gateway: keys, models, chat completions, streaming, function tools, the Responses endpoint, files, saved chats, budgets and headers.`,
-    lede: `${NAME} is a self-hosted gateway that speaks the OpenAI and Anthropic APIs. Each request goes to the cheapest model that passes a quality check, and every cost lands in a ledger on your machine.`,
+    lede: `${NAME} is a self-hosted gateway that speaks the OpenAI and Anthropic APIs. Each request starts at a cheap model, a failed check moves it to a stronger one, and every cost lands in a ledger on your machine.`,
     body: `
 ${h2('doors', 'Endpoints')}
 <p>The gateway listens on ${c(BASE)} by default (set ${c('HOST')} and ${c('PORT')} to change it). These are its routes:</p>
@@ -195,7 +195,7 @@ ${table(['Header', 'Effect'], [
   [c(H + 'tags'), `Comma-separated ${c('key=value')} pairs. The ledger and the dashboard group cost by them; ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} also come back in ${c('cost_by_tag')}.`],
   [c(H + 'data-version'), `A git SHA, dataset version or ${c('static')}. Needed for the cache.`],
   [`${c(H + 'model')}, ${c(H + 'task')}, ${c(H + 'baseline')}`, 'Routing and the savings baseline.'],
-  [c(H + 'summary'), `A saved chat's id. When its conversation is over about 4,000 tokens (${c('KIF_SUMMARY_OVER')}), the older messages go to the model as one summary and the newest stay word for word. A summary with a number, code or name that the chat does not have is refused, and the whole chat is sent. The chat page sends this; other calls do not. The reply says so in ${c('summary')}.`],
+  [c(H + 'summary'), `A saved chat's id. When its conversation is over about 6,000 tokens (${c('KIF_SUMMARY_OVER')}), the older messages go to the model as one summary and the newest stay word for word. A summary with a number, code or name that the chat does not have is refused, and the whole chat is sent. It can still leave something out: in our test 12 of 14 facts from the start of a long chat were found again, against 14 of 14 with the whole chat. The chat page sends this; other calls do not. The reply says so in ${c('summary')}.`],
   [c(H + 'compress: 1'), 'Drops older passages unrelated to the question (never rewrites them). Skipped with tools or without a data version.'],
   [c(H + 'gate'), `${c('strict')}: an answer no rung could pass is a ${c('422 gate_failed')}. ${c('off')}: the raw token stream.`],
   [c(H + 'sources'), `Documents to answer from. See <a href="/docs/files">Attached files</a>.`],
@@ -216,8 +216,8 @@ ${pre(`
     "served_by": { "model": "gpt-oss-20b", "lane": "groq", "region": "..." },
     "fallback": { "used": false },
     "rule": "policy:default->auto (task=text, inferred); score 0.3 < 0.35",
-    "gate": { "passed": true, "escalations": 0 },
-    "cost_usd": 0.000035, "baseline_usd": 0.00105, "saved_usd": 0.001015,
+    "gate": { "passed": true, "correct_checked": false, "escalations": 0 },
+    "cost_usd": 0.000035, "baseline_usd": 0.00105, "saved_usd": 0,
     "cost_by_tag": { "feature=search": { ... } }
   }
 }`)}

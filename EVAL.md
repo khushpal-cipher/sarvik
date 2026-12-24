@@ -1,0 +1,79 @@
+# Graded tasks
+
+Written by `node scripts/eval.mjs --report --write` from the stored answers in `eval/results`. Do not edit it by hand.
+
+<!-- bench:passed -->
+
+| Model | Right | Pass rate | 95% range | Cost per right answer |
+|---|--:|--:|--:|--:|
+| nemotron-3.5-lightning-30b-a3b | 139 of 141 | 98.6% | 95.0% to 99.6% | $0.000161 |
+<!-- /bench:passed -->
+
+<!-- bench:graded -->
+
+- 150 tasks in 6 groups of 25: maths, legal reading, code with tests, extraction, support and long documents. A program checks every answer; no model judges another.
+- Last answer stored on 2026-12-24. Costs are the measured tokens at published list prices. The free lanes billed nothing.
+- No top model was run on these tasks, so nothing here says how one would do.
+- Auto's order of models was chosen from other models' answers to these same tasks, so its result is somewhat flattering.
+- Not finished, so not in the first table: gemini-3.5-flash-lite (125 of 150 graded), gpt-oss-120b (90 of 150 graded), gpt-oss-20b (125 of 150 graded), qwen3.8-27b (67 of 150 graded).
+
+**Same quality** is written only when the lower end of the 95% range of the difference stays above minus 5 points on the same tasks. Otherwise it is **not shown**, which does not mean worse.
+
+Each model against gpt-oss-120b, the largest model Auto uses on the free lanes, on the tasks both have answered:
+
+| Model | Tasks | Right | gpt-oss-120b | Difference in points | 95% range | Verdict |
+|---|--:|--:|--:|--:|--:|---|
+| nemotron-3.5-lightning-30b-a3b | 81 | 79 | 81 | -2.5 | -8.6 to +2.4 | not shown |
+
+Every group, with what was not graded:
+
+| Group | Model | Arm | Tasks | Graded | Passed | Failed | Skipped | Pass rate (95% range) | Not graded | Tokens in / out | List price | Per passed task |
+|---|---|---|--:|--:|--:|--:|--:|---|--:|--:|--:|--:|
+| **all 150** | gemini-3.5-flash-lite | full | 150 | 125 | 120 | 0 | 25 | 96.0% (91.0% to 98.3%) | 16.7% | 29011 / 24144 | $0.06906 | $0.000576 |
+| code | gemini-3.5-flash-lite | full | 25 | 25 | 23 | 0 | 0 | 92.0% (75.0% to 97.8%) | 0.0% | 1545 / 5771 | $0.01489 | $0.000647 |
+| extraction | gemini-3.5-flash-lite | full | 25 | 25 | 23 | 0 | 0 | 92.0% (75.0% to 97.8%) | 0.0% | 8168 / 4536 | $0.01379 | $0.000600 |
+| legal | gemini-3.5-flash-lite | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 7496 / 3454 | $0.01088 | $0.000435 |
+| maths | gemini-3.5-flash-lite | full | 25 | 25 | 24 | 0 | 0 | 96.0% (80.5% to 99.3%) | 0.0% | 1099 / 9522 | $0.02413 | $0.001006 |
+| support | gemini-3.5-flash-lite | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 10703 / 861 | $0.00536 | $0.000215 |
+| **all 150** | gpt-oss-120b | full | 150 | 90 | 89 | 0 | 60 | 98.9% (94.0% to 99.8%) | 40.0% | 22023 / 35726 | $0.03263 | $0.000367 |
+| code | gpt-oss-120b | full | 25 | 25 | 24 | 0 | 0 | 96.0% (80.5% to 99.3%) | 0.0% | 3242 / 12859 | $0.01020 | $0.000425 |
+| extraction | gpt-oss-120b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 8546 / 8876 | $0.00912 | $0.000365 |
+| legal | gpt-oss-120b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 8661 / 5354 | $0.00666 | $0.000266 |
+| maths | gpt-oss-120b | full | 25 | 15 | 15 | 0 | 10 | 100.0% (79.6% to 100.0%) | 40.0% | 1574 / 8637 | $0.00665 | $0.000443 |
+| **all 150** | gpt-oss-20b | full | 150 | 125 | 115 | 0 | 25 | 92.0% (85.9% to 95.6%) | 16.7% | 35104 / 72545 | $0.03208 | $0.000279 |
+| code | gpt-oss-20b | full | 25 | 25 | 21 | 0 | 0 | 84.0% (65.3% to 93.6%) | 0.0% | 3238 / 23150 | $0.00888 | $0.000423 |
+| extraction | gpt-oss-20b | full | 25 | 25 | 24 | 0 | 0 | 96.0% (80.5% to 99.3%) | 0.0% | 8658 / 11476 | $0.00560 | $0.000233 |
+| legal | gpt-oss-20b | full | 25 | 25 | 24 | 0 | 0 | 96.0% (80.5% to 99.3%) | 0.0% | 8661 / 7835 | $0.00429 | $0.000179 |
+| maths | gpt-oss-20b | full | 25 | 25 | 22 | 0 | 0 | 88.0% (70.0% to 95.8%) | 0.0% | 2654 / 18601 | $0.00715 | $0.000325 |
+| support | gpt-oss-20b | full | 25 | 25 | 24 | 0 | 0 | 96.0% (80.5% to 99.3%) | 0.0% | 11893 / 11483 | $0.00616 | $0.000256 |
+| **all 150** | nemotron-3.5-lightning-30b-a3b | full | 150 | 141 | 139 | 0 | 9 | 98.6% (95.0% to 99.6%) | 6.0% | 328284 / 141983 | $0.02241 | $0.000161 |
+| code | nemotron-3.5-lightning-30b-a3b | full | 25 | 18 | 17 | 0 | 7 | 94.4% (74.2% to 99.0%) | 28.0% | 1297 / 22916 | $0.00232 | $0.000137 |
+| documents | nemotron-3.5-lightning-30b-a3b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 298209 / 8199 | $0.00828 | $0.000331 |
+| extraction | nemotron-3.5-lightning-30b-a3b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 8410 / 40546 | $0.00426 | $0.000171 |
+| legal | nemotron-3.5-lightning-30b-a3b | full | 25 | 24 | 23 | 0 | 1 | 95.8% (79.8% to 99.3%) | 4.0% | 7612 / 26087 | $0.00280 | $0.000122 |
+| maths | nemotron-3.5-lightning-30b-a3b | full | 25 | 24 | 24 | 0 | 1 | 100.0% (86.2% to 100.0%) | 4.0% | 1420 / 30088 | $0.00304 | $0.000127 |
+| support | nemotron-3.5-lightning-30b-a3b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 11336 / 14147 | $0.00170 | $0.000068 |
+| **all 150** | qwen3.8-27b | full | 150 | 67 | 66 | 0 | 83 | 98.5% (92.0% to 99.7%) | 55.3% | 15672 / 14830 | $0.07186 | $0.001089 |
+| code | qwen3.8-27b | full | 25 | 19 | 19 | 0 | 6 | 100.0% (83.2% to 100.0%) | 24.0% | 1372 / 4529 | $0.01921 | $0.001011 |
+| extraction | qwen3.8-27b | full | 25 | 12 | 12 | 0 | 13 | 100.0% (75.7% to 100.0%) | 52.0% | 3850 / 2049 | $0.01128 | $0.000940 |
+| legal | qwen3.8-27b | full | 25 | 13 | 13 | 0 | 12 | 100.0% (77.2% to 100.0%) | 48.0% | 3957 / 2439 | $0.01292 | $0.000994 |
+| maths | qwen3.8-27b | full | 25 | 10 | 9 | 0 | 15 | 90.0% (59.6% to 98.2%) | 60.0% | 595 / 5248 | $0.02147 | $0.002385 |
+| support | qwen3.8-27b | full | 25 | 13 | 13 | 0 | 12 | 100.0% (77.2% to 100.0%) | 48.0% | 5898 / 565 | $0.00698 | $0.000537 |
+<!-- /bench:graded -->
+
+<!-- bench:selected -->
+
+The same model with the whole text and with only the passages that fit the question. Off unless asked for.
+
+| Kind of work | Model | Tasks | Tokens in, less | Price, less | Right, selected | Right, whole text | 95% range of the difference | Verdict |
+|---|---|--:|--:|--:|--:|--:|--:|---|
+| questions about a public document set | nemotron-3.5-lightning-30b-a3b | 24 | 54.4% | 39.5% | 24 | 24 | -13.8 to +13.8 | not shown |
+| questions on long public reports | nemotron-3.5-lightning-30b-a3b | 24 | 64.9% | 48.2% | 20 | 24 | -35.9 to +0.4 | not shown |
+<!-- /bench:selected -->
+
+<!-- bench:other -->
+
+- Asked twice: of 40 short backend tasks sent again to nemotron-3.5-lightning-30b-a3b in the same words, 40 second answers came from the cache. Both rounds cost $0.001923 instead of $0.003846.
+- Repairs: real Claude Code on nemotron-3.5-lightning-30b-a3b solved 5 of 6 small bugs that have a test, for $0.009274 per solved one and 248929 tokens in per bug. 4 not run yet.
+- Long chats: a fact from the start asked back at the end, 14 chats on gemini-3.5-flash-lite. With a summary of the old messages 12 were right, with the whole chat 14; 76.7% fewer tokens in. For this one question it cost $0.04568 against $0.03032, because writing the summary is in the price; the next questions use it again.
+<!-- /bench:other -->

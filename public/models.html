@@ -64,7 +64,7 @@ Promise.all(['/api/config', '/api/settings'].map(u => fetch(u).then(r => { if (!
       ['Cache', `${s.cache.kind}, on when ${s.cache.on_when}, similarity at least ${s.cache.min_similarity}, kept ${s.cache.ttl_days} days`],
       ['Compression', s.compression.default_on ? 'on for every request' : `off; per request: ${s.compression.per_request_header}`],
       ['Minimum tier', String(s.routing.min_tier)],
-      ['Rate limit', `${s.rate_limit.requests_per_minute_per_key} requests a minute per key`],
+      ['Rate limit', `${s.rate_limit.requests_per_minute_per_key} requests a minute per person or key, ${s.rate_limit.requests_per_minute_per_workspace} per workspace`],
       ['Calls at the same moment', `${s.rate_limit.concurrent_calls_per_key} per key`],
       ['Local-only mode', s.offline ? 'on: nothing leaves this machine' : 'off'],
       ['Baseline', c.default_baseline]]);

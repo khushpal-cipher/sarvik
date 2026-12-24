@@ -71,10 +71,10 @@ ${table(['Status', 'Code', 'When'], [
   ['401', c('key_revoked'), `The key was revoked: ${c('node scripts/keys.js list')} shows every key's id, ${c('node scripts/keys.js revoke <prefix or key id>')} revokes one, as does ${c('POST /api/keys/{prefix}/revoke')} with the admin key. A call already running finishes; the ledger rows stay.`],
   ['403', c('permission_denied'), `The key does not have the right this route needs. See <a href="#rights">What a key may do</a>.`],
   ['429', c('quota_exceeded'), `The key's monthly cap is reached. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
-  ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests in one minute for this key (default 600, 0 turns it off). ${c('retry-after')} says when the window ends.`],
+  ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests a minute for this person over all their keys, or for a key that belongs to no person, or more than ${c('KIF_TEAM_RPM')} for the whole workspace (each 600 unless set, 0 turns it off). The message says which; ${c('retry-after')} says when a request passes again.`],
 ])}
 <p>At most ${c('KIF_CONCURRENCY')} calls of one key run at the same moment (default 64, 0 turns it off). One more gets a 429 ${c('too_many_concurrent')} with ${c('retry-after: 1')}. The place is free again when the answer is out or the client has hung up. Each gateway process keeps this count for itself.</p>
-<p>The rate limit counts in the gateway process: it resets on restart and is not shared between several gateway processes.</p>
+<p>The rate limit is counted in the ledger file: a restart does not clear it, and gateway processes on the same file share it. It looks at the last 60 seconds, so a burst around the change of minute does not get twice the number.</p>
 ${h2('rights', 'What a key may do')}
 ${table(['Right', 'Opens'], [
   [c('chat'), `Every door that sends a request to a model, saved chats, attached files, and the ${c('ask')} tool.`],

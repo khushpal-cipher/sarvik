@@ -9,6 +9,7 @@ import { available, config, probeOllama, offline, limitsOf } from './upstream.js
 import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
+import { take } from './limits.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
@@ -132,15 +133,13 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-warning': k.warning,
 }).filter(([, v]) => v != null).map(([n, v]) => [n, hv(v)]));
 
-// Rate limit per gateway key: fixed one-minute window, KIF_RPM requests (default 600, 0 = off).
-// shortcut: in-process counters, reset on restart and not shared across instances; move to the DB or Redis when scaled out.
-const windows = new Map();
+// Requests a minute, two counts (src/limits.js): KIF_RPM for a person over all their keys, or for a key that belongs to
+// nobody, and KIF_TEAM_RPM for the whole workspace. Both 600 unless set, 0 = off. The stricter one answers.
+const rpm = () => ({ own: Number(process.env.KIF_RPM ?? 600), team: Number(process.env.KIF_TEAM_RPM ?? 600) });
 function limited(a) {
-  const rpm = Number(process.env.KIF_RPM ?? 600), now = Date.now();
-  if (!rpm) return 0;
-  const w = windows.get(a.keyId);
-  if (!w || now - w.start >= 60_000) { windows.set(a.keyId, { start: now, n: 1 }); return 0; }
-  return ++w.n > rpm ? Math.ceil((w.start + 60_000 - now) / 1000) : 0;
+  const max = rpm();
+  const no = take([{ id: a.personId ?? 'k_' + a.keyId, max: max.own, who: a.person ?? 'this key' }, { id: teamId(a.team), max: max.team, who: `the workspace ${a.team}` }]);
+  return no && [429, `rate limit: ${no.max} requests a minute for ${no.who}`, 'rate_limited', { 'retry-after': String(no.wait) }];
 }
 
 // Calls running at the same moment, per gateway key: KIF_CONCURRENCY (default 64, 0 = off) on the model doors and /mcp.
@@ -211,9 +210,7 @@ function admit(a, scope = 'chat') {
   if (no) return no;
   const capWait = overCap(a);
   if (capWait) return [429, `monthly cap of $${a.monthlyCap} reached for this key`, 'quota_exceeded', { 'retry-after': String(capWait) }];
-  const wait = limited(a);
-  if (wait) return [429, `rate limit: ${process.env.KIF_RPM ?? 600} requests a minute per key`, 'rate_limited', { 'retry-after': String(wait) }];
-  return null;
+  return limited(a);
 }
 
 // A person's budget: the pipeline holds each billed call's worst case, at that call's model price, before
@@ -361,7 +358,7 @@ export function settings() {
       embedder: env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
     compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },
     routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
-    rate_limit: { requests_per_minute_per_key: Number(env.KIF_RPM ?? 600), concurrent_calls_per_key: concurrency() },
+    rate_limit: { requests_per_minute_per_key: rpm().own, requests_per_minute_per_workspace: rpm().team, concurrent_calls_per_key: concurrency() },
     keyless: env.KIF_KEYLESS !== '0' && !offline(),
     offline: offline(),
   };

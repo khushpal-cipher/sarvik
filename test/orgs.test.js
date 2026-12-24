@@ -219,3 +219,35 @@ test('an invite: the invited person gets their own key, once; used, expired and 
   assert.equal((await invite('ida')).status, 409, 'a name that is already a member');
   assert.equal((await del(i.id)).status, 404, 'a used invite cannot be withdrawn');
 });
+
+// ---- item 42: a rate limit for the whole workspace ----
+test('two keys of one team share 10 a minute, sent at once; another team is not affected; the message names the workspace', async () => {
+  key('kif_rl_a', 'shared-rate'); key('kif_rl_b', 'shared-rate'); key('kif_rl_c', 'other-rate');
+  process.env.KIF_TEAM_RPM = '10';
+  try {
+    const n = calls.length;
+    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => ask(i % 2 ? 'kif_rl_a' : 'kif_rl_b', 'Question ' + i)));
+    assert.equal(rs.filter(r => r.status === 200).length, 10);
+    assert.equal(calls.length - n, 10, 'the refused ones reached no model');
+    const no = rs.find(r => r.status === 429), e = (await no.json()).error;
+    assert.equal(e.code, 'rate_limited');
+    assert.match(e.message, /10 requests a minute for the workspace shared-rate/);
+    assert.ok(Number(no.headers.get('retry-after')) >= 1);
+    assert.equal((await ask('kif_rl_c', 'Question 1')).status, 200);
+    process.env.KIF_RPM = '3'; // the stricter one answers
+    for (let i = 0; i < 2; i++) assert.equal((await ask('kif_rl_c', 'Question 2')).status, 200);
+    assert.match((await (await ask('kif_rl_c', 'Question 3')).json()).error.message, /3 requests a minute for this key/);
+  } finally { delete process.env.KIF_TEAM_RPM; delete process.env.KIF_RPM; }
+});
+test('without a setting the workspace limit is 600 a minute: of 700 calls from two keys, 100 at a time, 600 pass', async () => {
+  key('kif_rl_600a', 'six-hundred'); key('kif_rl_600b', 'six-hundred');
+  process.env.KIF_CONCURRENCY = '0';
+  const left = 60_000 - Date.now() % 60_000;
+  if (left < 3000) await new Promise(r => setTimeout(r, left)); // all of it inside one minute, so the number is exact
+  try {
+    const list = k => fetch(base + '/api/chats', { headers: { authorization: 'Bearer ' + k } }).then(async r => { await r.text(); return r.status; });
+    const rs = []; // a hundred at a time: more new connections at once than the system's queue takes
+    for (let j = 0; j < 7; j++) rs.push(...await Promise.all(Array.from({ length: 100 }, (_, i) => list(i % 2 ? 'kif_rl_600a' : 'kif_rl_600b'))));
+    assert.deepEqual([rs.filter(s => s === 200).length, rs.filter(s => s === 429).length], [600, 100]);
+  } finally { delete process.env.KIF_CONCURRENCY; }
+});

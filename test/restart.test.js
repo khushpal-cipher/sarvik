@@ -54,3 +54,43 @@ test('SIGKILL mid-request, restart: clean DB, no half row, totals work, new requ
     assert.equal(stats.totals.requests, 3);
   } finally { await gw.stop('SIGTERM'); up.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---- item 41: the rate limit is in the database ----
+test('rate limit: used up, SIGKILL, restart, still 429; and two processes on one file share the count', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kif-rpm-')), dbPath = join(dir, 'ledger.db');
+  const up = await fakeUpstream(), env = { KIF_DB: dbPath, FAKE_UPSTREAM_URL: up.url, KIF_RPM: '10' };
+  let a = await startGateway({ env, log: join(dir, 'a') }), b;
+  const db = new DatabaseSync(dbPath);
+  for (const k of [KEY, KEY + '2']) db.prepare('insert into keys (hash, team, created) values (?,?,?)').run(crypto.createHash('sha256').update(k).digest('hex'), 'team-' + k, Date.now());
+  const ask = (gw, k, i) => fetch(gw.url + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'kif/gpt-oss-20b', messages: [{ role: 'user', content: 'q' + i }] }) }).then(async r => { await r.text(); return r; });
+  try {
+    for (let i = 0; i < 10; i++) assert.equal((await ask(a, KEY, i)).status, 200);
+    assert.equal((await ask(a, KEY, 10)).status, 429);
+    await a.stop('SIGKILL');
+    a = await startGateway({ env, log: join(dir, 'a') });
+    const r = await ask(a, KEY, 11);
+    assert.equal(r.status, 429, 'a restart does not clear the count');
+    assert.ok(Number(r.headers.get('retry-after')) >= 1);
+    b = await startGateway({ env, log: join(dir, 'b') });
+    const rs = await Promise.all(Array.from({ length: 30 }, (_, i) => ask(i % 2 ? a : b, KEY + '2', i)));
+    assert.equal(rs.filter(x => x.status === 200).length, 10, 'thirty calls at once over two processes: ten pass, not twenty');
+  } finally { db.close(); await a.stop('SIGTERM'); await b?.stop('SIGTERM'); up.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the minute change does not double the limit, and waiting as long as told is enough', async () => {
+  process.env.KIF_DB = ':memory:';
+  const { take } = await import('../src/limits.js');
+  const M = 60_000, start = 1000 * M;
+  const many = (id, at, n) => Array.from({ length: n }, () => take([{ id, max: 10 }], at)).filter(w => !w).length;
+  assert.equal(many('k', start + M - 1000, 10), 10, 'ten in the last second of a minute');
+  assert.equal(many('k', start + M + 1000, 10), 0, 'none a second into the next one');
+  const { wait } = take([{ id: 'k', max: 10 }], start + M + 1000);
+  assert.ok(take([{ id: 'k', max: 10 }], start + M + 1000 + (wait - 1) * 1000), 'a second early is still too early');
+  assert.equal(take([{ id: 'k', max: 10 }], start + M + 1000 + wait * 1000), null, 'then it passes');
+  assert.equal(many('k2', start, 10), 10);
+  const full = take([{ id: 'k2', max: 10 }], start + 1000);
+  assert.equal(take([{ id: 'k2', max: 10 }], start + 1000 + full.wait * 1000), null, 'also when this minute is the full one');
+  assert.equal(many('k3', start, 25), 10);
+  assert.equal(many('k3', start + 2 * M, 25), 10, 'two minutes later it is a clean start');
+});

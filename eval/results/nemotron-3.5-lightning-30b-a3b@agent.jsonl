@@ -5,3 +5,6 @@
 {"id":"repair-05-cart","task":"bebd5f25d8","at":"2026-12-24T12:46:13Z","ms":764195,"answer":"solved","calls":54,"tin":587579,"tout":21804,"usd":0.01687}
 {"id":"repair-06-event-bus","task":"50198e09f0","at":"2026-12-24T12:52:33Z","ms":405261,"answer":"solved","calls":31,"tin":268256,"tout":19027,"usd":0.00860917}
 {"id":"repair-08-queue","task":"8407543bbb","at":"2026-12-24T12:55:16Z","ms":162627,"answer":"solved","calls":8,"tin":41867,"tout":7308,"usd":0.00177749}
+{"id":"repair-07-template","task":"5baba1392b","at":"2026-12-24T13:01:13Z","ms":900067,"answer":"not solved","calls":35,"tin":305841,"tout":40463,"usd":0.01169242}
+{"id":"repair-09-inventory","task":"5555c16bf4","at":"2026-12-24T13:04:15Z","ms":538944,"answer":"solved","calls":27,"tin":216393,"tout":17510,"usd":0.00716089}
+{"id":"repair-10-router","task":"770a42214e","at":"2026-12-24T13:16:14Z","ms":900077,"answer":"not solved","calls":49,"tin":491903,"tout":33688,"usd":0.01566644}

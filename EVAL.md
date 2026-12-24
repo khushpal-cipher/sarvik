@@ -15,7 +15,7 @@ Written by `node scripts/eval.mjs --report --write` from the stored answers in `
 - Last answer stored on 2026-12-24. Costs are the measured tokens at published list prices. The free lanes billed nothing.
 - No top model was run on these tasks, so nothing here says how one would do.
 - Auto's order of models was chosen from other models' answers to these same tasks, so its result is somewhat flattering.
-- Not finished, so not in the first table: gemini-3.5-flash-lite (125 of 150 graded), gpt-oss-120b (90 of 150 graded), gpt-oss-20b (125 of 150 graded), qwen3.8-27b (67 of 150 graded).
+- Not finished, so not in the first table: Auto (2 of 150 graded), gemini-3.5-flash-lite (125 of 150 graded), gpt-oss-120b (90 of 150 graded), gpt-oss-20b (125 of 150 graded), qwen3.8-27b (72 of 150 graded).
 
 **Same quality** is written only when the lower end of the 95% range of the difference stays above minus 5 points on the same tasks. Otherwise it is **not shown**, which does not mean worse.
 
@@ -29,6 +29,8 @@ Every group, with what was not graded:
 
 | Group | Model | Arm | Tasks | Graded | Passed | Failed | Skipped | Pass rate (95% range) | Not graded | Tokens in / out | List price | Per passed task |
 |---|---|---|--:|--:|--:|--:|--:|---|--:|--:|--:|--:|
+| **all 150** | auto | full | 150 | 2 | 2 | 1 | 147 | 100.0% (34.2% to 100.0%) | 98.7% | 12607 / 223 | $0.00326 | $0.001632 |
+| documents | auto | full | 25 | 2 | 2 | 1 | 22 | 100.0% (34.2% to 100.0%) | 92.0% | 12607 / 223 | $0.00326 | $0.001632 |
 | **all 150** | gemini-3.5-flash-lite | full | 150 | 125 | 120 | 0 | 25 | 96.0% (91.0% to 98.3%) | 16.7% | 29011 / 24144 | $0.06906 | $0.000576 |
 | code | gemini-3.5-flash-lite | full | 25 | 25 | 23 | 0 | 0 | 92.0% (75.0% to 97.8%) | 0.0% | 1545 / 5771 | $0.01489 | $0.000647 |
 | extraction | gemini-3.5-flash-lite | full | 25 | 25 | 23 | 0 | 0 | 92.0% (75.0% to 97.8%) | 0.0% | 8168 / 4536 | $0.01379 | $0.000600 |
@@ -53,9 +55,9 @@ Every group, with what was not graded:
 | legal | nemotron-3.5-lightning-30b-a3b | full | 25 | 24 | 23 | 0 | 1 | 95.8% (79.8% to 99.3%) | 4.0% | 7612 / 26087 | $0.00280 | $0.000122 |
 | maths | nemotron-3.5-lightning-30b-a3b | full | 25 | 24 | 24 | 0 | 1 | 100.0% (86.2% to 100.0%) | 4.0% | 1420 / 30088 | $0.00304 | $0.000127 |
 | support | nemotron-3.5-lightning-30b-a3b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 11336 / 14147 | $0.00170 | $0.000068 |
-| **all 150** | qwen3.8-27b | full | 150 | 67 | 66 | 0 | 83 | 98.5% (92.0% to 99.7%) | 55.3% | 15672 / 14830 | $0.07186 | $0.001089 |
-| code | qwen3.8-27b | full | 25 | 19 | 19 | 0 | 6 | 100.0% (83.2% to 100.0%) | 24.0% | 1372 / 4529 | $0.01921 | $0.001011 |
-| extraction | qwen3.8-27b | full | 25 | 12 | 12 | 0 | 13 | 100.0% (75.7% to 100.0%) | 52.0% | 3850 / 2049 | $0.01128 | $0.000940 |
+| **all 150** | qwen3.8-27b | full | 150 | 72 | 71 | 0 | 78 | 98.6% (92.5% to 99.8%) | 52.0% | 17058 / 15719 | $0.07652 | $0.001078 |
+| code | qwen3.8-27b | full | 25 | 20 | 20 | 0 | 5 | 100.0% (83.9% to 100.0%) | 20.0% | 1427 / 4690 | $0.01990 | $0.000995 |
+| extraction | qwen3.8-27b | full | 25 | 16 | 16 | 0 | 9 | 100.0% (80.6% to 100.0%) | 36.0% | 5181 / 2777 | $0.01525 | $0.000953 |
 | legal | qwen3.8-27b | full | 25 | 13 | 13 | 0 | 12 | 100.0% (77.2% to 100.0%) | 48.0% | 3957 / 2439 | $0.01292 | $0.000994 |
 | maths | qwen3.8-27b | full | 25 | 10 | 9 | 0 | 15 | 90.0% (59.6% to 98.2%) | 60.0% | 595 / 5248 | $0.02147 | $0.002385 |
 | support | qwen3.8-27b | full | 25 | 13 | 13 | 0 | 12 | 100.0% (77.2% to 100.0%) | 48.0% | 5898 / 565 | $0.00698 | $0.000537 |
@@ -74,6 +76,6 @@ The same model with the whole text and with only the passages that fit the quest
 <!-- bench:other -->
 
 - Asked twice: of 40 short backend tasks sent again to nemotron-3.5-lightning-30b-a3b in the same words, 40 second answers came from the cache. Both rounds cost $0.001923 instead of $0.003846.
-- Repairs: real Claude Code on nemotron-3.5-lightning-30b-a3b solved 5 of 6 small bugs that have a test, for $0.009274 per solved one and 248929 tokens in per bug. 4 not run yet.
+- Repairs: real Claude Code on nemotron-3.5-lightning-30b-a3b solved 7 of 10 small bugs that have a test, for $0.011810 per solved one and 254958 tokens in per bug.
 - Long chats: a fact from the start asked back at the end, 14 chats on gemini-3.5-flash-lite. With a summary of the old messages 12 were right, with the whole chat 14; 76.7% fewer tokens in. For this one question it cost $0.04568 against $0.03032, because writing the summary is in the price; the next questions use it again.
 <!-- /bench:other -->

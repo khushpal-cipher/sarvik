@@ -53,3 +53,22 @@ test('the measured day shows its unchecked 86% of spend next to what was paid an
     assert.doesNotMatch(text, /92\.3|saved \d/);
   }
 });
+
+// ---- item 60: the calls of one conversation share a session id ----
+test('three turns of one chat share a session, another key or another chat does not, and a sent id wins', async () => {
+  const { sessionId } = await import('../src/ledger.js');
+  const u = content => ({ role: 'user', content }), a = content => ({ role: 'assistant', content }), one = { team: 't', keyId: 'aaaa1111' }, two = { team: 't', keyId: 'bbbb2222' };
+  const turns = [[u('hello there')], [u('hello there'), a('hi'), u('and now?')], [{ role: 'system', content: 'x' }, u('hello there'), a('hi'), u('and now?'), a('yes'), u('last')]];
+  const ids = turns.map(messages => sessionId({ messages }, one));
+  assert.match(ids[0], /^s_[0-9a-f]{12}$/);
+  assert.equal(new Set(ids).size, 1);
+  assert.notEqual(sessionId({ messages: turns[0] }, two), ids[0], 'another key');
+  assert.notEqual(sessionId({ messages: [u('something else')] }, one), ids[0], 'another chat');
+  const sent = sessionId({ messages: turns[0] }, { ...one, session: 'my-session' });
+  assert.equal(sessionId({ messages: [u('something else')] }, { ...one, session: 'my-session' }), sent);
+  assert.notEqual(sessionId({ messages: turns[0] }, { ...two, session: 'my-session' }), sent);
+  assert.doesNotMatch(sent, /my-session/, 'the id is a hash: a client may put a name in it');
+  const { ctxFrom } = await import('../src/server.js');
+  assert.equal((await ctxFrom({ headers: { 'x-claude-code-session-id': 'cc-1' } }, one)).session, 'cc-1');
+  assert.equal((await ctxFrom({ headers: { 'x-claude-code-session-id': 'cc-1', 'x-kif-session': 'mine' } }, one)).session, 'mine');
+});

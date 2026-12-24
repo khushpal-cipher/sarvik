@@ -116,7 +116,8 @@ export const ctxFrom = async (req, a) => ({ ...a,
   tags: await resolveTags({ headers: req.headers, cwd: h(req, 'x-kif-cwd') }),
   dataVersion: h(req, 'x-kif-data-version'), task: h(req, 'x-kif-task'), modelHeader: h(req, 'x-kif-model'),
   compress: req.headers['x-kif-compress'] === '1', toolSearch: req.headers['x-kif-tool-search'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
-  minTier: Math.max(a.minTier ?? 0, tier(h(req, 'x-kif-min-tier'), 'x-kif-min-tier') ?? 0), baseline: h(req, 'x-kif-baseline'), correlationId: req.cid });
+  minTier: Math.max(a.minTier ?? 0, tier(h(req, 'x-kif-min-tier'), 'x-kif-min-tier') ?? 0), baseline: h(req, 'x-kif-baseline'), correlationId: req.cid,
+  session: h(req, 'x-kif-session') ?? h(req, 'x-claude-code-session-id') }); // the second is what Claude Code sends (seen from 2.1.353)
 
 // The kif block, flattened into headers so a client that never parses the body still sees it.
 const hv = v => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, 4000);

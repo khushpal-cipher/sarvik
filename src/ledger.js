@@ -5,6 +5,14 @@ import { createHash } from 'node:crypto';
 export const personId = (team, person) => 'p_' + createHash('sha256').update(team + '\0' + person).digest('hex').slice(0, 12);
 export const teamId = team => team == null ? null : 't_' + createHash('sha256').update(String(team)).digest('hex').slice(0, 12);
 
+// Which conversation a call belongs to: the id the client sent, else its first user message, which stays the same from
+// turn to turn. The gateway key is part of it, and only the hash is kept. null = nothing to go by.
+// shortcut: two chats of one key that open with the same words and send no id count as one session
+export function sessionId(body, ctx) {
+  const by = ctx.session ? 'id:' + ctx.session : JSON.stringify(body.messages?.find(m => m.role === 'user')?.content);
+  return by ? 's_' + createHash('sha256').update((ctx.keyId ?? '') + '\0' + by).digest('hex').slice(0, 12) : null;
+}
+
 // Tokens times published price (USD per 1M), nothing modelled. Rounded to 8 decimals where it is summed.
 export const cost = (price, tin, tout) => tin * price.in / 1e6 + tout * price.out / 1e6;
 export const r8 = x => Math.round(x * 1e8) / 1e8;
@@ -19,10 +27,10 @@ export function settle({ attempts, final, baseline, factor = 1, verified, cacheH
 
 export function record(r) {
   db.prepare(`insert into requests (ts,team,key_id,tags,requested_model,baseline_model,tier_path,served_model,gates,
-    tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,verified,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression,tokens_est)
+    tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,verified,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression,tokens_est,session_id)
     values (:ts,:team,:key_id,:tags,:requested_model,:baseline_model,:tier_path,:served_model,:gates,
-    :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:verified,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression,:tokens_est)`)
-    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, tokens_est: null, ...r });
+    :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:verified,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression,:tokens_est,:session_id)`)
+    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, tokens_est: null, session_id: null, ...r });
 }
 
 const SAVED = 'sum(case when verified then baseline_usd-actual_usd else 0 end)';

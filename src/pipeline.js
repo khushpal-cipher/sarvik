@@ -8,7 +8,7 @@ import { cacheable, cacheKey, lastUser, lookup, store } from './semcache.js';
 import { compressMessages } from './compress.js';
 import { toolSearch, wanted } from './toolsearch.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
-import { settle, record, cost, r8, teamId } from './ledger.js';
+import { settle, record, cost, r8, teamId, sessionId } from './ledger.js';
 import { keysFor } from './secrets.js';
 import { costByTag } from './status.js';
 import { countBody, countText, factor, exact } from './tokens.js';
@@ -187,7 +187,7 @@ async function chat(body, ctx, sf) {
     record({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
       baseline_model: baseId, features: JSON.stringify(f), latency_ms: Date.now() - t0, upstream_ms: timer.ms,
       correlation_id: cid, attempts: JSON.stringify(atts), sources: ctx.sources?.length ? JSON.stringify(ctx.sources) : null,
-      endpoint: ctx.door ?? null, tool_trail: toolTrail(body, resp),
+      session_id: sessionId(body, ctx), endpoint: ctx.door ?? null, tool_trail: toolTrail(body, resp),
       tokens_est: attempts.length === 1 && !attempts[0].guess && !images(body) ? est : null, ...r }); // one metered call only, so it compares with tokens_in
     const mine = Object.entries(tags).filter(([k]) => ['pr', 'ticket', 'feature', 'task'].includes(k)).map(([k, v]) => `${k}=${v}`);
     kif.cost_by_tag = Object.fromEntries(costByTag(db, { team: teamId(ctx.team), tags: mine })

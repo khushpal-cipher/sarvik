@@ -126,6 +126,7 @@ ${table(['You send', 'What happens'], [
   ['any other name', `A ${c('404 model_not_found')}, before any model is called. Set ${c('KIF_UNKNOWN_MODEL=auto')} on the gateway if a client cannot change the name it sends: those names are then routed as auto, with the same warning.`],
   [c(`${H}model: ${M}<id>`), 'Header override, ahead of everything else.'],
   [c(`${H}task: code`), 'Sets the task: code, json, agent_step or text.'],
+  [c(`${H}session: my-chat-1`), 'Groups the calls of one conversation in the ledger (stored as a hash, per gateway key). Without it, Claude Code\'s own session header is used, else the first user message.'],
   [c(`${H}min-tier: 2`), 'The lowest tier that may answer: 0, 1 or 2. See <a href="#min-tier">A minimum tier</a>.'],
   [c(`${H}baseline: <model>`), 'The baseline the saving is measured against, if it is one of the baselines in models.json.'],
 ])}

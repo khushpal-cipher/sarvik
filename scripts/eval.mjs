@@ -1,0 +1,162 @@
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
+// The graded set: eval/tasks/*.jsonl, answers a program can check. Every answer is stored in eval/results/, so a run
+// stopped by a free limit picks up where it was, and a report needs no key and no network.
+//   node scripts/eval.mjs --models sarvik/auto,gpt-oss-120b [--group maths,legal] [--arms full,selected] [--minutes 30]
+//   node scripts/eval.mjs --report [--group knowledge]
+import { readFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { runTests, codeIn } from '../src/sandbox.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url)), RESULTS = join(ROOT, 'eval/results');
+export const CORE = ['maths', 'legal', 'code', 'extraction', 'support', 'documents']; // the 150 that decide the overall rate
+const lines = f => existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+export const loadTasks = (dir = join(ROOT, 'eval/tasks')) => readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => lines(join(dir, f))).filter(t => t.check);
+
+// ---------- grading ----------
+const answerOf = text => /answer\s*(?:is)?\s*[:：]\s*(.+)$/im.exec(text.replace(/[*_`$\\]/g, '').split('\n').findLast(l => /answer\s*(?:is)?\s*[:：]/i.test(l)) ?? '')?.[1].trim() ?? null;
+const number = s => { const m = /[-−–+]?\s?\d[\d,\s]*(?:\.\d+)?/.exec(s.replace(/(?<=\d)[  ](?=\d{3})/g, '')); return m ? Number(m[0].replace(/[−–]/, '-').replace(/[,\s+]/g, '')) : null; };
+const plain = s => s.toLowerCase().replace(/[.\s"']+$/g, '').replace(/^["'\s]+/, '');
+const same = (a, b) => typeof a === 'number' ? typeof b === 'number' && Math.abs(a - b) < 0.005
+  : Array.isArray(a) ? Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]))
+  : a && typeof a === 'object' ? !!b && typeof b === 'object' && !Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]))
+  : typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b;
+export async function grade(check, text) {
+  if (check.kind === 'number') { const a = answerOf(text), v = a == null ? null : number(a); return v != null && Math.abs(v - check.value) <= check.within + 1e-9; }
+  if (check.kind === 'text') { const a = answerOf(text); return a != null && check.any.some(x => check.within ? new RegExp(`\\b${x}\\b`, 'i').test(a) : plain(a) === x || plain(a).startsWith(x + ',') || plain(a).startsWith(x + ' ')); }
+  if (check.kind === 'facts') return check.all.every(x => new RegExp(x, 'i').test(text));
+  if (check.kind === 'code') return (await runTests(codeIn(text), check.tests)).ok;
+  if (check.kind === 'json') { try { return same(check.value, JSON.parse(/```(?:json)?\s*\n([\s\S]*?)```/.exec(text)?.[1] ?? text)); } catch { return false; } }
+  throw new Error('unknown check ' + check.kind);
+}
+
+// ---------- counting ----------
+// Wilson's 95% range for k of n
+export function range(k, n, z = 1.96) {
+  if (!n) return [0, 1];
+  const p = k / n, d = 1 + z * z / n, mid = (p + z * z / (2 * n)) / d, half = z / d * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  return [Math.max(0, mid - half), Math.min(1, mid + half)];
+}
+// The rule for "same quality", written down before any run: both arms on the same tasks, and the lower end of the 95%
+// range of the difference (Newcombe, from the two Wilson ranges) above minus 5 points. Else it is "not shown".
+export const MARGIN = 0.05;
+export function compare(a, b) { // lists of true and false: a is the cheaper arm, b the one it is compared with
+  const ka = a.filter(Boolean).length, kb = b.filter(Boolean).length, pa = ka / a.length, pb = kb / b.length;
+  const [la, ua] = range(ka, a.length), [lb, ub] = range(kb, b.length), diff = pa - pb;
+  const low = diff - Math.hypot(pa - la, ub - pb), high = diff + Math.hypot(ua - pa, pb - lb);
+  return { diff, low, high, verdict: !a.length || !b.length || low <= -MARGIN ? 'not shown' : 'same quality' };
+}
+
+// ---------- results ----------
+const fileOf = (model, arm) => join(RESULTS, `${model.replace(/[^\w.-]/g, '_')}@${arm}.jsonl`);
+// the last line of a task wins, and one written for another version of the task does not count
+const stamp = t => createHash('sha256').update(JSON.stringify([t.system, t.doc, t.prompt])).digest('hex').slice(0, 10);
+export async function resultsOf(model, arm, tasks) {
+  const by = new Map(lines(fileOf(model, arm)).map(r => [r.id, r]));
+  // graded again on every read, so a corrected check applies to stored answers
+  return new Map(await Promise.all(tasks.filter(t => by.get(t.id)?.task === stamp(t)).map(async t => { const r = by.get(t.id); return [t.id, { ...r, pass: r.error ? null : await grade(t.check, r.answer) }]; })));
+}
+const arms = () => existsSync(RESULTS) ? readdirSync(RESULTS).filter(f => /@\w+\.jsonl$/.test(f)).map(f => f.slice(0, -6).split('@')) : [];
+
+export function tally(tasks, res) {
+  const rows = tasks.map(t => res.get(t.id)), done = rows.filter(Boolean), graded = done.filter(r => r.pass != null), passed = graded.filter(r => r.pass).length;
+  const sum = k => done.reduce((n, r) => n + (r[k] ?? 0), 0), usd = sum('usd');
+  return { tasks: tasks.length, graded: graded.length, passed, failed: done.length - graded.length, skipped: tasks.length - done.length,
+    range: range(passed, graded.length), tokens_in: sum('tin'), tokens_out: sum('tout'), usd, usd_per_pass: passed ? usd / passed : null };
+}
+const pct = x => (100 * x).toFixed(1) + '%';
+const HEAD = ['| Group | Model | Arm | Tasks | Graded | Passed | Failed | Skipped | Pass rate (95% range) | Not graded | Tokens in / out | List price | Per passed task |', '|---|---|---|--:|--:|--:|--:|--:|---|--:|--:|--:|--:|'];
+const row = (g, m, arm, s) => `| ${g} | ${m} | ${arm} | ${s.tasks} | ${s.graded} | ${s.passed} | ${s.failed} | ${s.skipped} | ${s.graded ? `${pct(s.passed / s.graded)} (${pct(s.range[0])} to ${pct(s.range[1])})` : '-'} | ${pct(1 - s.graded / s.tasks)} | ${s.tokens_in} / ${s.tokens_out} | $${s.usd.toFixed(5)} | ${s.usd_per_pass == null ? '-' : '$' + s.usd_per_pass.toFixed(6)} |`;
+export async function report(tasks, only) {
+  const out = [...HEAD];
+  for (const [m, arm] of arms()) {
+    const res = await resultsOf(m, arm, tasks), groups = [...new Set(tasks.map(t => t.group))];
+    if (!res.size) continue;
+    if (!only) { const core = tasks.filter(t => CORE.includes(t.group)); out.push(row('**all 150**', m, arm, tally(core, res))); }
+    for (const g of groups) { const ts = tasks.filter(t => t.group === g), s = tally(ts, res); if (s.skipped < s.tasks) out.push(row(g, m, arm, s)); }
+  }
+  return out.join('\n');
+}
+
+// ---------- running ----------
+const docs = {};
+async function docText(name) {
+  if (docs[name]) return docs[name];
+  const { url, sha256 } = JSON.parse(readFileSync(join(ROOT, 'eval/docs.json')))[name], file = join(ROOT, 'eval/docs', name + '.txt');
+  if (!existsSync(file)) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+    mkdirSync(join(ROOT, 'eval/docs'), { recursive: true });
+    writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+  }
+  const raw = readFileSync(file);
+  if (createHash('sha256').update(raw).digest('hex') !== sha256) throw new Error(`${file} is not the text the questions were written for`);
+  return docs[name] = raw.toString('utf8').replace(/<[^>]+>/g, '');
+}
+export async function messagesOf(t, arm, compress) {
+  const ms = [...(t.system ? [{ role: 'system', content: t.system }] : []),
+    ...(t.doc ? [{ role: 'user', content: await docText(t.doc) }, { role: 'assistant', content: 'I have the document. What is the question?' }] : []), { role: 'user', content: t.prompt }];
+  return arm === 'selected' ? compress({ messages: ms, task: t.prompt }).messages : ms;
+}
+const MAX_TOKENS = 4000;
+
+async function main() {
+  const { values: o } = parseArgs({ options: { set: { type: 'string' }, models: { type: 'string', default: '' }, group: { type: 'string' }, arms: { type: 'string', default: 'full' },
+    minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' } } });
+  const tasks = loadTasks(o.set && join(process.cwd(), o.set)).filter(t => !o.group || o.group.split(',').includes(t.group));
+  if (o.report || !o.models) return console.log(await report(tasks, o.group));
+
+  try { process.loadEnvFile(join(ROOT, '.env')); } catch {}
+  Object.assign(process.env, { KIF_DB: ':memory:', KIF_JUDGE_RATE: '0', KIF_EMBED_URL: 'off', KIF_KEYLESS: '0' });
+  const { available, callModel } = await import('../src/upstream.js'), { cost } = await import('../src/ledger.js');
+  const { handleChat } = await import('../src/pipeline.js'), { compressMessages } = await import('../src/compress.js');
+  mkdirSync(RESULTS, { recursive: true });
+  const until = Date.now() + Number(o.minutes) * 60_000, left = [];
+
+  await Promise.all(o.models.split(',').map(s => s.trim().replace(/^(sarvik|kif)\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
+    const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id)), n = todo.length;
+    const model = available().find(m => m.id === name);
+    if (name !== 'auto' && !model) return left.push(`${name}: not live here, ${n} tasks left`);
+    let stop = null;
+    // one task; true when it is done, false when it must be asked again
+    const one = async t => {
+      const messages = await messagesOf(t, arm, compressMessages), body = { messages, max_tokens: MAX_TOKENS, temperature: 0, ...(t.json && { response_format: { type: 'json_object' } }) };
+      const t0 = Date.now(), base = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z' };
+      const save = r => { appendFileSync(fileOf(name, arm), JSON.stringify({ ...base, ms: Date.now() - t0, ...r }) + '\n'); return true; };
+      if (name === 'auto') {
+        const r = await handleChat({ model: 'kif/auto', ...body }, { team: 'eval', keyId: 'eval', rand: () => 1 });
+        // an answer given by another model because a free limit was hit is not what Auto would do: ask again later
+        const pushed = r.kif?.failures?.find(f => !['gate_failed', 'too_long'].includes(f.reason));
+        if (pushed || r.status === 429 || r.status >= 500) throw Object.assign(new Error(`${pushed?.model ?? 'auto'}: ${pushed?.reason ?? r.body.error?.message}`), { status: 429, retryAfter: r.headers?.['retry-after'] });
+        if (r.status !== 200) return save({ error: r.body.error.code });
+        const u = r.body.usage;
+        return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, rule: r.kif.rule, gate: r.kif.gate, tin: u.prompt_tokens, tout: u.completion_tokens, usd: r.kif.cost_usd });
+      }
+      const r = await callModel(model, body), u = r.usage ?? {};
+      return save({ answer: r.choices?.[0]?.message?.content ?? '', cut: r.choices?.[0]?.finish_reason === 'length' || undefined, lane: r.lane?.lane, tin: u.prompt_tokens, tout: u.completion_tokens, usd: +cost(model.price, u.prompt_tokens ?? 0, u.completion_tokens ?? 0).toFixed(8) });
+    };
+    let done = 0;
+    const tries = new Map();
+    await Promise.all(Array.from({ length: Number(o.parallel) }, async () => {
+      while (todo.length && !stop) {
+        if (Date.now() > until) { stop = 'the time given with --minutes is over'; break; }
+        const t = todo.shift();
+        try { await one(t); if (++done % 10 === 0) console.error(`${name}@${arm} ${done} of ${n}`); }
+        catch (e) {
+          todo.push(t);
+          const k = (tries.get(t.id) ?? 0) + 1, wait = Number(e.retryAfter) || 15;
+          tries.set(t.id, k);
+          if (e.status && e.status < 500 && e.status !== 429 && e.status !== 404) { todo.pop(); appendFileSync(fileOf(name, arm), JSON.stringify({ id: t.id, task: stamp(t), error: e.message }) + '\n'); continue; }
+          if (wait > 120 || k > 4) stop = `${e.message}${e.retryAfter ? `, free again in ${Math.ceil(wait / 60)} min` : ''}`;
+          else await new Promise(r => setTimeout(r, wait * 1000));
+        }
+      }
+    }));
+    left.push(`${name}@${arm}: ${done} answered now, ${n - done} left${stop ? `. Stopped: ${stop}` : ''}`);
+  })));
+  console.log(await report(tasks, o.group));
+  console.log('\n' + left.join('\n'));
+}
+if (import.meta.main) await main();

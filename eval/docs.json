@@ -1,0 +1,43 @@
+{
+ "_note": "Public texts the questions are about: rules from the US Federal Register (public domain) and pages of the GitLab handbook at one commit. Fetched on first use into eval/docs/ (git-ignored) and checked against the hash, so they are not copied into this repository.",
+ "tce": {
+  "url": "https://www.federalregister.gov/documents/full_text/text/2026/12/23/2026-26112.txt",
+  "sha256": "70694f92d5b5021abb8f8405e7a990f8f483673d23cf7058b32d509bf06c18a8"
+ },
+ "reef": {
+  "url": "https://www.federalregister.gov/documents/full_text/text/2026/12/23/2026-26220.txt",
+  "sha256": "c41983d0adcc16eb35de5e018f2af2d96ccaa582e780cc1de60dfada478410d7"
+ },
+ "checks": {
+  "url": "https://www.federalregister.gov/documents/full_text/text/2026/12/18/2026-25864.txt",
+  "sha256": "0859cfb6c2721e152fb631ff8c3f14e90dcd7c4d581805e51a994f1ec3402dc4"
+ },
+ "regz": {
+  "url": "https://www.federalregister.gov/documents/full_text/text/2026/12/22/2026-26045.txt",
+  "sha256": "222ab35ca5a3670dcade5dafd1d114393e120285b3de1ac2ab703f6bcb0a5fae"
+ },
+ "pollock": {
+  "url": "https://www.federalregister.gov/documents/full_text/text/2026/12/22/2026-26058.txt",
+  "sha256": "7820ba96f41cb801742302eca01a9daaeebe2c724e386af7aa45b636d4b9d030"
+ },
+ "relocation": {
+  "url": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/3e383cb8823627c8ebea44389d133e12e219ce17/content/handbook/people-group/relocation.md",
+  "sha256": "94cfb99c4c243a186ea56140594f59f22da1d96f5c7f81f46050268836b1b066"
+ },
+ "expenses": {
+  "url": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/3e383cb8823627c8ebea44389d133e12e219ce17/content/handbook/finance/expenses.md",
+  "sha256": "e149cf3d48b997c12a9b6d039b92c6b7274b0e45c3386412eaa8eca17529452a"
+ },
+ "visas": {
+  "url": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/3e383cb8823627c8ebea44389d133e12e219ce17/content/handbook/people-group/visas.md",
+  "sha256": "0616a60dd023487fae3b378b597d7ff27685a1989c86b725260751afd3c780ee"
+ },
+ "probation": {
+  "url": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/3e383cb8823627c8ebea44389d133e12e219ce17/content/handbook/people-group/contracts-probation-periods.md",
+  "sha256": "12d429ad0b3cd284e68de7286c43ab9028dd7577cc52e8fe9b035a64ba380790"
+ },
+ "promotions": {
+  "url": "https://gitlab.com/gitlab-com/content-sites/handbook/-/raw/3e383cb8823627c8ebea44389d133e12e219ce17/content/handbook/people-group/promotions-transfers.md",
+  "sha256": "618703b11d3880746fef8590994430ff035474cb8a284be2d65828136569699c"
+ }
+}

@@ -309,7 +309,7 @@ ${h2('limits', 'Limits')}
 <p>Only function tools. The Responses endpoint refuses hosted tools (web search, file search, code interpreter, computer use) with a ${c('400')} that names the problem.</p>` },
 
   { slug: 'responses', group: 'Chat API', title: 'The Responses endpoint',
-    desc: `POST /v1/responses on ${NAME}: the fields it maps onto chat completions, what it refuses, the response object, buffered and raw streams, and Codex setup.`,
+    desc: `POST /v1/responses on ${NAME}: the fields it maps onto chat completions, what it refuses, the response object, buffered and raw streams, and Codex status.`,
     lede: 'The OpenAI Responses API, translated onto the same pipeline: routing, gate, cache, budgets and ledger. It is stateless, so it stores nothing between requests.',
     body: `
 ${h2('request', 'Request')}
@@ -356,18 +356,8 @@ ${h2('streaming', 'Streaming')}
   <li>Gate on (default): buffered. Each item arrives as one delta; ${c('kif_stream')} on the first events says so, and the header is ${c(H + 'stream: buffered')}.</li>
   <li>${c(H + 'gate: off')}: raw. The deltas are written as the model sends them, and ${c(H + 'stream: raw')}. A failure mid-stream ends with ${c('response.failed')}. Everything on <a href="/docs/streaming">Streaming and the raw stream</a> applies.</li>
 </ul>
-${h2('codex', 'Use from Codex')}
-<p>Codex reads custom providers from ${c('~/.codex/config.toml')}:</p>
-${pre(`
-model = "${M}auto"
-model_provider = "${SLUG}"
-
-[model_providers.${SLUG}]
-name = "${NAME} gateway"
-base_url = "${BASE}/v1"
-env_key = "KIF_API_KEY"
-wire_api = "responses"`)}
-<p>The gateway side is tested offline with a request built to Codex's public request shape; Codex itself has not been run against it.</p>` },
+${h2('codex', 'Codex is not supported yet')}
+<p>Codex sends tools of the type ${c('namespace')}, which this gateway does not run, so its first request is refused with a 400 that names the type. This endpoint works for clients that send function tools only.</p>` },
 
   { slug: 'files', group: 'Chat page', title: 'Attached files',
     desc: `Attach text files to a ${NAME} chat: the upload route, formats and limits, versions, using files in a request, what the answer reports, and team scoping.`,

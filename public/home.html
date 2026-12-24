@@ -66,8 +66,8 @@
   <section class="trust" aria-label="What is true of every install">
     <div class="marquee">
       <ul>
-        <li>Self-hosted</li><li>No account and no card</li><li>Node 24, nothing from npm</li><li>Open models first</li><li>The ledger never stores a prompt</li><li>Local-only mode</li><li>Every saving labelled as an estimate</li><li>Failures listed, never hidden</li>
-        <li aria-hidden="true">Self-hosted</li><li aria-hidden="true">No account and no card</li><li aria-hidden="true">Node 24, nothing from npm</li><li aria-hidden="true">Open models first</li><li aria-hidden="true">The ledger never stores a prompt</li><li aria-hidden="true">Local-only mode</li><li aria-hidden="true">Every saving labelled as an estimate</li><li aria-hidden="true">Failures listed, never hidden</li>
+        <li>Self-hosted</li><li>No account and no card</li><li>Node 24, npm install optional</li><li>Open models first</li><li>The ledger never stores a prompt</li><li>Local-only mode</li><li>Every saving labelled as an estimate</li><li>Failures listed, never hidden</li>
+        <li aria-hidden="true">Self-hosted</li><li aria-hidden="true">No account and no card</li><li aria-hidden="true">Node 24, npm install optional</li><li aria-hidden="true">Open models first</li><li aria-hidden="true">The ledger never stores a prompt</li><li aria-hidden="true">Local-only mode</li><li aria-hidden="true">Every saving labelled as an estimate</li><li aria-hidden="true">Failures listed, never hidden</li>
       </ul>
     </div>
   </section>
@@ -194,6 +194,8 @@
 <pre><span class="prompt"># Claude Code</span>
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
 export ANTHROPIC_AUTH_TOKEN={{SLUG}}_...
+export ANTHROPIC_MODEL={{SLUG}}/auto
+claude --tools "Bash,Read,Edit"
 
 <span class="prompt"># any MCP client</span>
 { "mcpServers": {
@@ -230,7 +232,7 @@ export ANTHROPIC_AUTH_TOKEN={{SLUG}}_...
     <div class="faq" data-reveal>
       <details>
         <summary>What do I need to run it?</summary>
-        <p>Node 24. Nothing to install from npm. With no key and no local model it uses a free keyless tier, which is fine for a first look and not for real work: add a free Groq key or run Ollama.</p>
+        <p>Node 24. Running <code>npm install</code> is optional: it adds the document connectors and exact token counts. With no key and no local model it uses a free keyless tier, which is fine for a first look and not for real work: add a free Groq key or run Ollama.</p>
       </details>
       <details>
         <summary>Which answers come from the cache?</summary>

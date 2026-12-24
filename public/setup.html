@@ -14,7 +14,7 @@
 <main id="main" class="container">
   <header class="page-head">
     <h1>{{NAME}} setup: run it on your machine</h1>
-    <p class="lede">You need Node 24. There is nothing to install from npm, no account and no card.</p>
+    <p class="lede">You need Node 24, no account and no card. <code>npm install</code> is optional: it adds the document connectors and exact token counts.</p>
   </header>
 
   <section class="block" aria-labelledby="h-start">
@@ -49,11 +49,18 @@ node scripts/keys.js create my-team</pre></div>
     <h2 id="h-claude">Claude Code: point it at the gateway</h2>
     <div class="split">
       <div class="text prose">
-        <p>Your prompts then go through the router and land in the ledger with their tags.</p>
-        <p class="note">Free tiers have low token limits and Claude Code sends large prompts, so on free tiers this is a demo. On a Pro or Max subscription you pay a flat fee, and a gateway saves you nothing.</p>
+        <p>On a free Groq key, start it with three tools only. Your prompts then go through the router and land in the ledger.</p>
+        <p>Measured on 2026-12-24 with Claude Code 2.1.353: a small planted bug fixed in 103 seconds, with 8 answers and 5 calls refused by the free limit and retried. The README has the whole example.</p>
+        <p class="note">With its default tools one request is about 11,000 tokens and free Groq accepts 8,000 a minute, so the default setup fails on a free key. On a Pro or Max subscription you pay a flat fee, and a gateway saves you nothing.</p>
       </div>
       <div class="show term"><pre>export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
 export ANTHROPIC_AUTH_TOKEN={{SLUG}}_...
+export ANTHROPIC_MODEL={{SLUG}}/auto
+export ANTHROPIC_DEFAULT_HAIKU_MODEL={{SLUG}}/gpt-oss-20b
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+export CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500
+claude --tools "Bash,Read,Edit"
+
 <span class="prompt"># optional: tag the work</span>
 export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></div>
     </div>
@@ -76,23 +83,9 @@ export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></d
   </section>
 
   <section class="block" aria-labelledby="h-codex">
-    <h2 id="h-codex">Codex: point it at the gateway</h2>
-    <div class="split">
-      <div class="text prose">
-        <p>Codex reads custom providers from <code>~/.codex/config.toml</code> only, and speaks the Responses API, which the gateway serves.</p>
-        <p class="note">Tested offline with a request built to Codex's public request shape; Codex itself has not been run against the gateway. Only function tools are served: a hosted or freeform tool is refused with a 400 that names it.</p>
-      </div>
-      <div class="show term"><pre>model = "{{SLUG}}/auto"
-model_provider = "{{SLUG}}"
-
-[model_providers.{{SLUG}}]
-name = "{{NAME}} gateway"
-base_url = "http://127.0.0.1:8787/v1"
-env_key = "KIF_API_KEY"
-wire_api = "responses"
-
-<span class="prompt"># then, in the shell</span>
-export KIF_API_KEY={{SLUG}}_...</pre></div>
+    <h2 id="h-codex">Codex: not supported yet</h2>
+    <div class="prose">
+      <p>Codex sends tools of a type this gateway does not run, so its first request is refused with a 400 that names the type. The Responses endpoint works for clients that send function tools only.</p>
     </div>
   </section>
 

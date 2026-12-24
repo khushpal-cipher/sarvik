@@ -4,7 +4,7 @@ One OpenAI- and Anthropic-compatible endpoint that routes each request to the ch
 
 ## Requirements and setup
 
-Node 24+. The gateway itself needs nothing else; `npm install` is only for the document connectors (Google Docs, Google Sheets, S3). The gateway picks a provider in a fixed order:
+Node 24+. The gateway runs without anything else; `npm install` is optional and adds the document connectors (Google Docs, Google Sheets, S3) and exact token counts for the gpt-oss models. The gateway picks a provider in a fixed order:
 
 1. **A configured key**: `GROQ_API_KEY` or `OPENROUTER_API_KEY`, free tiers, no card. Put it in `.env` (git-ignored); `npm start` loads it.
 2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`). Set `OLLAMA_URL` if it is not on `http://localhost:11434`.
@@ -34,16 +34,33 @@ npm test
 
 ## Use from Claude Code
 
+On a free Groq key, run Claude Code with three tools only. This is a setup that has been run, start to finish, on a small planted bug:
+
 ```sh
+mkdir -p try-it && cd try-it
+echo 'export const add = (a, b) => a - b;' > add.mjs
+printf '%s\n' "import assert from 'node:assert';" "import { add } from './add.mjs';" "assert.equal(add(2, 3), 5);" "console.log('PASS');" > test.mjs
+
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
 export ANTHROPIC_AUTH_TOKEN=sarvik_...
-export ANTHROPIC_CUSTOM_HEADERS="x-sarvik-tags: pr=431,ticket=KIF-12"   # optional
+export ANTHROPIC_MODEL=sarvik/auto
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=sarvik/gpt-oss-20b
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+export CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500
+claude -p "Running 'node test.mjs' fails. Fix the bug in add.mjs, then run the test." \
+  --tools "Bash,Read,Edit" --allowedTools "Bash(node test.mjs)" "Edit" "Read" --permission-mode acceptEdits
+node test.mjs
 ```
 
-Warnings:
+Measured on 2026-12-24 with Claude Code 2.1.353 and a free Groq key, these lines copied word for word into an empty home folder: the bug was fixed and the test printed `PASS` after 103 seconds. It took 8 answers from `gpt-oss-120b` (30,646 tokens in, 2,089 out), and 5 more calls were refused by the free limit and retried by Claude Code. It prints a warning that it does not recognise the model name; that is harmless.
 
-- Free tiers have low rate limits and tokens-per-minute limits. Claude Code's prompts are large, so this setup is a demo on free tiers, not a production setup.
+Why the limits are there:
+
+- **Three tools, not the default set.** Claude Code sends the text of every tool with every request. With its default tools one request is about 11,000 tokens, and free Groq accepts 8,000 a minute, so the default setup fails on a free key.
+- **Free tiers are slow and small.** Claude Code waits and retries when the limit is hit. Use this to try the gateway, not for a working day.
 - If you use Claude Code on a Pro or Max subscription, you pay a flat fee. A gateway saves you nothing there.
+
+To tag the work, add `export ANTHROPIC_CUSTOM_HEADERS="x-sarvik-tags: pr=431,ticket=KIF-12"`.
 
 ### Status line in Claude Code
 
@@ -63,27 +80,7 @@ It shows one line such as `sarvik: 33 req · paid $0.013545 · the same answers 
 
 ## Use from Codex
 
-Codex reads custom providers from `~/.codex/config.toml` only (a project's `.codex/config.toml` ignores them). The gateway serves the Responses API, which is the only `wire_api` Codex supports:
-
-```toml
-model = "sarvik/auto"
-model_provider = "sarvik"
-
-[model_providers.sarvik]
-name = "Sarvik gateway"
-base_url = "http://127.0.0.1:8787/v1"
-env_key = "KIF_API_KEY"
-wire_api = "responses"
-# optional: tag the work, read from an environment variable
-env_http_headers = { "x-sarvik-tags" = "KIF_TAGS" }
-```
-
-```sh
-export KIF_API_KEY=sarvik_...
-export KIF_TAGS="pr=431,ticket=KIF-12"   # optional
-```
-
-What is verified and what is not: the keys above match Codex's published config reference. The gateway side is tested offline with a request built to Codex's public request shape (a developer message, a `function` tool, `reasoning`, `store: false`, `stream: true`, then a replayed reasoning item, function call and output). Codex itself was not run against the gateway here. Two known gaps: the gateway runs function tools only, so any hosted or non-function tool Codex sends (web search, a freeform `custom` tool) is refused with a 400 that names it; and Responses streaming is buffered (see Streaming below).
+Not supported yet. Codex sends tools of a type this gateway does not run (`namespace`), so its first request is refused with a 400 that names it. Codex 0.180.0 was run against the gateway and got exactly that. The Responses endpoint works for clients that send function tools only.
 
 ## Use from an app
 

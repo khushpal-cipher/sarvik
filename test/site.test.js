@@ -78,6 +78,17 @@ test('no page prints a saving percentage, and the dashboard shows the unchecked 
   assert.match(html, /quality was not compared/);
 });
 
+test('README and setup give the Claude Code command that was run, and say Codex is not supported yet', async () => {
+  const { readFileSync } = await import('node:fs');
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8'), { html } = await get('/setup');
+  for (const s of [readme, html]) {
+    assert.match(s, /claude [^\n]*(\\\n[^\n]*)?--tools "Bash,Read,Edit"/);
+    assert.match(s, /[Nn]ot supported yet/);
+    assert.doesNotMatch(s, /model_provider/);
+  }
+  for (const p of ['/', '/setup']) assert.doesNotMatch((await get(p)).html, /nothing (to install )?from npm/i, p);
+});
+
 test('the hero states counts, date and the list-price basis next to the cost; no claim that every answer is cheaper', async () => {
   const { html } = await get('/');
   const b = benchFacts().rows.overall;

@@ -29,23 +29,25 @@ const scopeList = v => {
   if (bad1) throw bad(400, `unknown right "${bad1}": the rights are ${SCOPES.join(', ')}`);
   return s.length ? SCOPES.filter(x => s.includes(x)).join(',') : null;
 };
+// A minimum tier (0, 1 or 2) as a number, or null when none was given.
+export const tier = (v, what = '"min_tier"') => { if (v == null || v === '') return null; if (!/^[012]$/.test(v)) throw bad(400, `${what} must be 0, 1 or 2`); return Number(v); };
 // A new key: returned whole this once, stored as its hash and its first characters, so it can be told apart and revoked.
-export function issueKey({ team, personId = null, cap = null, expires = null, scopes = null }) {
-  scopes = scopeList(scopes);
+export function issueKey({ team, personId = null, cap = null, expires = null, scopes = null, minTier = null }) {
+  scopes = scopeList(scopes); minTier = tier(minTier);
   const key = KEY_PREFIX + crypto.randomBytes(32).toString('base64url'), prefix = key.slice(0, KEY_PREFIX.length + 6);
-  db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix, scopes) values (?,?,?,?,?,?,?,?)')
-    .run(sha(key), team, Date.now(), cap, expires, personId, prefix, scopes);
+  db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix, scopes, min_tier) values (?,?,?,?,?,?,?,?,?)')
+    .run(sha(key), team, Date.now(), cap, expires, personId, prefix, scopes, minTier);
   return { key, prefix, scopes: scopesOf(scopes) };
 }
 // key_id is the start of the hash, the same id the ledger keeps; keys made before prefixes were kept have only that
 const KEYS = `select k.prefix, substr(k.hash,1,8) key_id, k.team, p.person, k.created, k.expires_at, k.revoked, k.scopes from keys k left join people p on p.id = k.person_id`;
 export const listKeys = team => team == null ? db.prepare(KEYS + ' order by k.created, k.rowid').all() : db.prepare(KEYS + ' where k.team=? order by k.created, k.rowid').all(team);
 
-// POST /api/keys { team, scopes, monthly_cap_usd }: a key that belongs to a team and to no person. This is how the
+// POST /api/keys { team, scopes, monthly_cap_usd, min_tier }: a key that belongs to a team and to no person. This is how the
 // first admin key is made, with KIF_ADMIN_KEY.
 export function createKey(body = {}) {
   const team = name(body.team, 'the team name');
-  return { team, ...issueKey({ team, cap: cap(body.monthly_cap_usd), scopes: body.scopes }) };
+  return { team, ...issueKey({ team, cap: cap(body.monthly_cap_usd), scopes: body.scopes, minTier: body.min_tier }) };
 }
 
 // Revokes the one key with this prefix or key_id. Its row and its ledger rows stay; a call already running finishes.

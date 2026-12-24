@@ -16,7 +16,7 @@ import { NAME, MODEL_PREFIX } from './brand.js';
 
 // The error contract: every error is {error:{message, type, code}} with one of these codes.
 const TYPE = { rate_limited: 'rate_limit_error', upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error',
-  no_provider: 'api_error', permission_denied: 'permission_error', model_not_found: 'api_error', gate_failed: 'invalid_request_error', authentication_error: 'authentication_error',
+  no_provider: 'api_error', permission_denied: 'permission_error', min_tier_unavailable: 'api_error', model_not_found: 'api_error', gate_failed: 'invalid_request_error', authentication_error: 'authentication_error',
   key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', too_many_concurrent: 'rate_limit_error', payload_too_large: 'invalid_request_error', first_output_timeout: 'api_error', stall_timeout: 'api_error' };
 export const errBody = (message, code, extra = {}) => ({ error: { message, type: TYPE[code] ?? 'invalid_request_error', code, ...extra } });
 const err = (status, message, code, { headers = {}, kif, ...extra } = {}) =>
@@ -140,6 +140,12 @@ async function chat(body, ctx, sf) {
   if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3.8-27b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
   if (!models.length && offline()) return fail(503, 'offline mode (KIF_OFFLINE=1) allows only a local provider, and none is running: start Ollama with a model pulled, or set OLLAMA_URL', 'no_provider');
   if (!models.length) return fail(503, 'no upstream provider configured (set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL, or leave the keyless tier on)', 'no_provider');
+  // The minimum tier: the highest of the server's (KIF_MIN_TIER), the key's and the request's. Models below it are not
+  // there at all for this request, so nothing later (task policy, a long prompt, a fallback) can go under it. A model
+  // named by the caller is what they asked for, so it is left alone.
+  const floor = d.pick !== 'auto' && d.rule.startsWith('override:') ? 0 : Math.max(Number(process.env.KIF_MIN_TIER) || 0, ctx.minTier ?? 0);
+  models = models.filter(m => m.tier >= floor);
+  if (!models.length) return fail(503, `no live model of tier ${floor} or above, and the minimum tier allows no lower one`, 'min_tier_unavailable');
   let est = null; // the prompt's tokens, counted once the cache has missed
 
   const baseId = [ctx.baseline, requested].find(b => cfg.baselines[b]) ?? cfg.default_baseline;
@@ -215,7 +221,7 @@ async function chat(body, ctx, sf) {
 
   // 1. cache: answers without a model call
   // offline: no cache read or write, so no prompt or answer is stored
-  const ck = !ctx.sink && !offline() && cacheable(body, ctx) ? cacheKey(body, ctx.dataVersion, ctx.team ?? null) : null;
+  const ck = !ctx.sink && !offline() && cacheable(body, ctx) ? cacheKey(body, floor ? `${ctx.dataVersion}\0tier ${floor}` : ctx.dataVersion, ctx.team ?? null) : null;
   let hit = ck && await lookup(ck, lastUser(body));
   for (const k = ck && ck + '\0' + lastUser(body); ck && !hit;) {
     const leader = inflight.get(k);
@@ -261,7 +267,7 @@ async function chat(body, ctx, sf) {
   // 3. first rung: override > task policy > router
   const tiers = [...new Set(byTier.map(m => m.tier))];
   const fallback = { used: false };
-  let reason = d.rule, first;
+  let reason = d.rule + (floor ? `; minimum tier ${floor}` : ''), first;
   if (d.pick !== 'auto') {
     first = models.find(m => m.id === d.pick);
     if (tooLong.includes(d.pick)) {
@@ -269,6 +275,7 @@ async function chat(body, ctx, sf) {
       reason += `; ${d.pick} cannot take about ${num(est)} tokens, starting at ${first.id}`;
       Object.assign(fallback, { used: true, from: d.pick, reason: 'too_long' });
     }
+    if (!first && live.find(m => m.id === d.pick)?.tier < floor) first = byTier[0]; // the task's own model is below the minimum
     if (!first && images(body) && live.some(m => m.id === d.pick)) {
       if (ctx.gateStrict) return fail(400, `${MODEL_PREFIX}${d.pick} cannot take images; pick a vision model or ${MODEL_PREFIX}auto`, 'invalid_request', { param: 'model' });
       first = byTier[0];
@@ -283,8 +290,7 @@ async function chat(body, ctx, sf) {
     }
   } else {
     if (tooLong.length) reason += `; about ${num(est)} tokens is too long for ${tooLong.join(', ')}`;
-    // floor: KIF_MIN_TIER (the minimum-tier setting) and reasoning_effort high
-    const floor = Math.max(Number(process.env.KIF_MIN_TIER) || 0, effort === 'high' ? 1 : 0);
+
     const sc = score(f);
     let want;
     if (sc < LOW) { want = tiers[0]; reason += `; score ${sc} < ${LOW}`; }
@@ -299,7 +305,7 @@ async function chat(body, ctx, sf) {
         want = a.tier; reason += `; score ${sc} ambiguous, classifier said ${a.word}`;
       } catch (e) { want = 1; reason += `; score ${sc} ambiguous, classifier failed (${e.message}), default tier 1`; }
     }
-    if (floor > want) { want = floor; reason += `; floor tier ${floor}`; }
+    if (effort === 'high' && want < 1) { want = 1; reason += '; reasoning effort high starts at tier 1'; }
     first = byTier.find(m => m.tier >= want) ?? byTier.at(-1); // snap to a tier we actually have
   }
   const rungs = POLICY.on_failure === 'next_tier' ? ladder(byTier, first, POLICY.max_rungs) : [first];

@@ -126,6 +126,7 @@ ${table(['You send', 'What happens'], [
   ['any other name', `A ${c('404 model_not_found')}, before any model is called. Set ${c('KIF_UNKNOWN_MODEL=auto')} on the gateway if a client cannot change the name it sends: those names are then routed as auto, with the same warning.`],
   [c(`${H}model: ${M}<id>`), 'Header override, ahead of everything else.'],
   [c(`${H}task: code`), 'Sets the task: code, json, agent_step or text.'],
+  [c(`${H}min-tier: 2`), 'The lowest tier that may answer: 0, 1 or 2. See <a href="#min-tier">A minimum tier</a>.'],
   [c(`${H}baseline: <model>`), 'The baseline the saving is measured against, if it is one of the baselines in models.json.'],
 ])}
 <p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. A request with an image goes only to a provider lane marked ${c('"vision": true')} in models.json (Groq's lane of qwen3.8-27b, or gemma3:4b in a local Ollama); if none is live, it is a ${c('400')}. A pinned model that cannot read images is replaced by the cheapest one that can, with ${c('fallback.reason: needs_vision')}; under ${c(H + 'gate: strict')} it is a ${c('400')} instead.</p>
@@ -144,7 +145,9 @@ ${pre(`
   <li>above 0.65: tier 2;</li>
   <li>in between: the tier-0 model is asked for one word, EASY, MEDIUM or HARD (tier 0, 1 or 2). If that call fails, tier 1.</li>
 </ul>
-<p>Two floors raise the result: ${c('KIF_MIN_TIER')}, and ${c('reasoning_effort: "high"')} (or xhigh, max), which starts at tier 1 or above.</p>
+<p>${c('reasoning_effort: "high"')} (or xhigh, max) raises the result to tier 1 or above.</p>
+${h2('min-tier', 'A minimum tier')}
+<p>Three places can set the lowest tier a request may be answered from: ${c('KIF_MIN_TIER')} on the gateway, ${c('--min-tier')} (or ${c('min_tier')} on ${c('POST /api/keys')}) when a key is made, and the header ${c(H + 'min-tier')} on one request, each 0, 1 or 2. The highest of the three counts, for every task, and a fallback never goes below it. If no model of that tier can be reached, the answer is a ${c('503 min_tier_unavailable')}, not a lower model. A request that names its model gets that model, whatever the minimum.</p>
 ${h2('ladder', 'The ladder')}
 <p>A failed quality check, or a ${c('429')}, ${c('5xx')}, ${c('404')} or timeout from the provider, moves to the next tier, up to 3 rungs. The keyless tier, when it is on, is tried last, after every keyed or local rung. A request too long for one model climbs too. A model that was told to call a tool and did not is asked once more, then the ladder climbs. Another ${c('4xx')} from the provider stops the climb and is returned as a ${c('400')} that names the field the provider refused, never its text.</p>
 ${h2('rule', 'Seeing the rule that picked the model')}

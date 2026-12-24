@@ -10,7 +10,7 @@ import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
 import { take } from './limits.js';
-import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf } from './orgs.js';
+import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
 import { resolveTags } from './tagging.js';
@@ -50,16 +50,16 @@ const page = (res, file) => {
 const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rate_limit_error', no_provider: 'overloaded_error',
   upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error', gate_failed: 'invalid_request_error',
   key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', too_many_concurrent: 'rate_limit_error', payload_too_large: 'request_too_large',
-  first_output_timeout: 'api_error', stall_timeout: 'api_error', model_not_found: 'api_error', permission_denied: 'permission_error' };
+  first_output_timeout: 'api_error', stall_timeout: 'api_error', model_not_found: 'api_error', min_tier_unavailable: 'overloaded_error', permission_denied: 'permission_error' };
 const aerr = (res, status, message, code, headers, param) =>
   send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code] ?? 'invalid_request_error', message, code, ...(param && { param }) } }, headers);
 
 export function auth(req, key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1]) {
   if (!key) return null;
   const hash = sha(key);
-  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.scopes, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
+  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.scopes, k.min_tier, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
     from keys k left join people p on p.id = k.person_id left join orgs o on o.team = k.team where k.hash=?`).get(hash);
-  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), expires: row.expires_at,
+  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), minTier: row.min_tier, expires: row.expires_at,
     personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
     // the organisation cap is on the sum of its members, so it applies to keys that belong to a person
     orgCap: row.person_id ? row.org_cap ?? null : null, teamCap: row.org_cap ?? null,
@@ -116,7 +116,7 @@ export const ctxFrom = async (req, a) => ({ ...a,
   tags: await resolveTags({ headers: req.headers, cwd: h(req, 'x-kif-cwd') }),
   dataVersion: h(req, 'x-kif-data-version'), task: h(req, 'x-kif-task'), modelHeader: h(req, 'x-kif-model'),
   compress: req.headers['x-kif-compress'] === '1', toolSearch: req.headers['x-kif-tool-search'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
-  baseline: h(req, 'x-kif-baseline'), correlationId: req.cid });
+  minTier: Math.max(a.minTier ?? 0, tier(h(req, 'x-kif-min-tier'), 'x-kif-min-tier') ?? 0), baseline: h(req, 'x-kif-baseline'), correlationId: req.cid });
 
 // The kif block, flattened into headers so a client that never parses the body still sees it.
 const hv = v => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, 4000);
@@ -357,7 +357,7 @@ export function settings() {
       min_similarity: Number(env.KIF_SEM_MIN ?? 0.82),
       embedder: env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
     compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },
-    routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
+    routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, per_request_header: 'x-kif-min-tier: 0, 1 or 2', task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
     rate_limit: { requests_per_minute_per_key: rpm().own, requests_per_minute_per_workspace: rpm().team, concurrent_calls_per_key: concurrency() },
     keyless: env.KIF_KEYLESS !== '0' && !offline(),
     offline: offline(),

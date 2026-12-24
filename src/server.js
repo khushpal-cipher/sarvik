@@ -4,7 +4,7 @@ import { db } from './db.js';
 import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS, images, imageTokens } from './pipeline.js';
 import { toOpenAI, toAnthropic, toSse, messagesSink, droppedTools } from './anthropic.js';
 import { checkParams } from './params.js';
-import { fromResponses, toResponse, toResponseSse, responsesSink } from './responses.js';
+import { fromResponses, hostedTools, toResponse, toResponseSse, responsesSink } from './responses.js';
 import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
 import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
@@ -99,7 +99,7 @@ const h = (req, k) => req.headers[k] || undefined;
 export const ctxFrom = async (req, a) => ({ ...a,
   tags: await resolveTags({ headers: req.headers, cwd: h(req, 'x-kif-cwd') }),
   dataVersion: h(req, 'x-kif-data-version'), task: h(req, 'x-kif-task'), modelHeader: h(req, 'x-kif-model'),
-  compress: req.headers['x-kif-compress'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
+  compress: req.headers['x-kif-compress'] === '1', toolSearch: req.headers['x-kif-tool-search'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
   baseline: h(req, 'x-kif-baseline'), correlationId: req.cid });
 
 // The kif block, flattened into headers so a client that never parses the body still sees it.
@@ -203,7 +203,7 @@ async function gateway(req, res, door, toChat, onErr) {
   const a = auth(req), no = admit(a);
   if (no) return onErr(...no);
   const sentBody = await readJson(req), { body, ignored } = checkParams(door, sentBody);
-  const dropped = door === 'anthropic' ? droppedTools(body) : [];
+  const dropped = door === 'anthropic' ? droppedTools(body) : door === 'responses' ? hostedTools(body) : [];
   if (door === 'anthropic' && body.output_config?.format) ignored.push('output_config.format');
   const notes = [...(ignored.length ? [`not used here: ${ignored.join(', ')}`] : []), ...(dropped.length ? [`left out, because they run on the vendor's servers: ${dropped.join(', ')}`] : [])];
   // x-kif-gate: off asks for the model's raw token stream: no quality gate, so nothing to wait for

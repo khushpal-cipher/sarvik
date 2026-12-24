@@ -20,9 +20,9 @@ const rpc = (...msgs) => execFileSync(process.execPath, ['--disable-warning=Expe
 for (const [tags, actual, extra] of [[{ pr: '431', task: 'code' }, 0.001, {}], [{ pr: '431' }, 0.002, { escalations: 1 }],
   [{ ticket: 'KIF-12' }, 0, { cache_hit: 1 }]])
   record({ team: 't', key_id: 'k', tags: JSON.stringify(tags), requested_model: 'kif/auto', baseline_model: 'claude-sonnet-5-5',
-    tier_path: '[]', served_model: 'qwen3-32b', gates: '{}', tokens_in: 100, tokens_out: 50, actual_usd: actual, baseline_usd: 0.01,
+    tier_path: '[]', served_model: 'qwen3.8-27b', gates: '{}', tokens_in: 100, tokens_out: 50, actual_usd: actual, baseline_usd: 0.01,
     saved_usd: 0.01 - actual, cache_hit: 0, verified: 1, escalations: 0, gate_failed: 0, latency_ms: 5, upstream_ms: 4,
-    features: '{}', route_reason: 'policy:code->qwen3-32b', ...extra });
+    features: '{}', route_reason: 'policy:code->qwen3.8-27b', ...extra });
 
 test('initialize, tools/list, tools/call status and cost_by_tag, and a JSON-RPC error for an unknown method', () => {
   const [init, list, status, tags, unknown] = rpc(

@@ -15,7 +15,7 @@ test('a 429 from the upstream yields code rate_limited plus Retry-After, never t
   const text = await r.text(), { error } = JSON.parse(text);
   assert.equal(error.code, 'rate_limited');
   assert.equal(error.type, 'rate_limit_error');
-  assert.deepEqual(error.failures.map(f => f.model), ['gpt-oss-20b', 'qwen3-32b', 'gpt-oss-120b']);
+  assert.deepEqual(error.failures.map(f => f.model), ['gpt-oss-20b', 'qwen3.8-27b', 'gpt-oss-120b']);
   assert.doesNotMatch(text, /SECRET_UPSTREAM_DETAIL/);
   assert.ok(r.headers.get('x-correlation-id'));
   assert.equal(r.headers.get('x-kif-cost-usd'), '0.00000000');
@@ -192,7 +192,7 @@ test('the default limits: 300 s to the first output, 60 s of silence after it', 
 });
 
 test("upstream 404 model_not_found -> 502 model_not_found, never 400 invalid_request", async () => {
-  const r = await chat({ model: 'kif/qwen3-32b', ...ask('NOT_FOUND_ALL here') });
+  const r = await chat({ model: 'kif/qwen3.8-27b', ...ask('NOT_FOUND_ALL here') });
   assert.equal(r.status, 502);
   const e = await errOf(r);
   assert.deepEqual([e.code, e.type], ['model_not_found', 'api_error']);
@@ -218,7 +218,7 @@ test('max_tokens over the model limit is lowered per rung, and the reply says so
   assert.deepEqual((await r.json()).kif.max_tokens_lowered, { from: 128000, to: 65536 });
   assert.equal(r.headers.get('x-kif-max-tokens-lowered'), '128000->65536');
   const q = await chat({ model: 'kif/gpt-oss-20b', max_completion_tokens: 128000, ...ask('ERROR_500_FIRST lower me'), });
-  assert.equal((await q.json()).kif.served_by.model, 'qwen3-32b');
+  assert.equal((await q.json()).kif.served_by.model, 'qwen3.8-27b');
   assert.equal(bodies.at(-1).max_completion_tokens, 16384);
   const ok = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 500, ...ask('leave me') });
   assert.equal(bodies.at(-1).max_tokens, 500);
@@ -264,7 +264,7 @@ test('90,000 tokens skip the rung that cannot take them and go to one that can',
   // 65,536 of output next to 90,000 of prompt does not fit in 131,072; the next rung gives 16,384 at most, so it does
   const before = bodies.length, r = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 65_536, ...ask(words(90_000)) }), b = await r.json();
   assert.equal(r.status, 200);
-  assert.deepEqual(bodies.slice(before).map(x => x.model), ['qwen3-32b']);
+  assert.deepEqual(bodies.slice(before).map(x => x.model), ['qwen3.8-27b']);
   assert.deepEqual([b.kif.fallback.used, b.kif.fallback.from, b.kif.fallback.reason], [true, 'gpt-oss-20b', 'too_long']);
   assert.match(b.kif.rule, /gpt-oss-20b cannot take about 90,\d{3} tokens/);
   assert.ok(lastRow().tokens_est > 89_000, 'the estimate is kept next to the real count');
@@ -285,14 +285,14 @@ test('a prompt over a free lane\'s tokens a minute is refused with that limit, n
 test('the free Groq lanes carry their tokens a minute, and a paid plan can raise it', async () => {
   const { available } = await import('../src/upstream.js');
   const tpm = env => available({ KIF_KEYLESS: '0', GROQ_API_KEY: 'x', ...env }, null).map(m => m.providers[0].tpm);
-  assert.deepEqual(tpm({}), [8000, 8000, 8000]);
+  assert.deepEqual(tpm({}), [8000, 7000, 8000]);
   assert.deepEqual(tpm({ KIF_GROQ_TPM: '250000' }), [250000, 250000, 250000]);
 });
 
 test('too long for one model climbs to the next; too long for all is 400 context_too_long', async () => {
   const long = groq(413, { message: 'Request too large for model `openai/gpt-oss-20b` in organization `org_SECRET` on tokens per minute (TPM): Limit 8000, Requested 11150, please reduce', type: 'tokens', code: 'rate_limit_exceeded' });
   script.push(long);
-  assert.equal((await (await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') })).json()).kif.served_by.model, 'qwen3-32b');
+  assert.equal((await (await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') })).json()).kif.served_by.model, 'qwen3.8-27b');
   script.push(long, long, groq(400, { message: 'Please reduce the length of the messages or completion.', code: 'context_length_exceeded' }));
   const r = await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') }), text = await r.text(), e = JSON.parse(text).error;
   assert.deepEqual([r.status, e.code], [400, 'context_too_long']);

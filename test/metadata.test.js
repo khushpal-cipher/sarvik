@@ -73,7 +73,7 @@ test('reasoning_effort: reported, mapped to the nearest level, sent only to mode
   const r = await (await chat({ model: 'kif/gpt-oss-120b', reasoning_effort: 'xhigh', ...ask('think hard') })).json();
   assert.equal(r.kif.reasoning_effort, 'high');
   assert.equal(bodies.at(-1).reasoning_effort, 'high');
-  await chat({ model: 'kif/qwen3-32b', reasoning_effort: 'low', ...ask('think a bit') });
+  await chat({ model: 'kif/qwen3.8-27b', reasoning_effort: 'low', ...ask('think a bit') });
   assert.equal(bodies.at(-1).reasoning_effort, undefined);
   const bad = await chat({ reasoning_effort: 'extreme', ...ask('x') });
   assert.equal(bad.status, 400);
@@ -100,11 +100,11 @@ test('model list and per-model detail come from models.json', async () => {
   const list = await (await fetch(base + '/v1/models', { headers: auth })).json();
   assert.ok(list.data.some(m => m.id === P + 'auto' && m.kif.router));
   assert.ok(list.data.every(m => m.id.startsWith(P)), 'the list shows only the canonical form');
-  const m = await (await fetch(base + '/v1/models/kif/qwen3-32b', { headers: auth })).json();
-  assert.equal(m.id, P + 'qwen3-32b', 'the old kif/ id still resolves');
-  assert.equal((await (await fetch(base + '/v1/models/' + P + 'qwen3-32b', { headers: auth })).json()).id, P + 'qwen3-32b');
+  const m = await (await fetch(base + '/v1/models/kif/qwen3.8-27b', { headers: auth })).json();
+  assert.equal(m.id, P + 'qwen3.8-27b', 'the old kif/ id still resolves');
+  assert.equal((await (await fetch(base + '/v1/models/' + P + 'qwen3.8-27b', { headers: auth })).json()).id, P + 'qwen3.8-27b');
   assert.deepEqual(m.kif.price_usd_per_mtok, { input: 0.8, output: 4 });
-  const ep = await (await fetch(base + '/v1/models/qwen3-32b/endpoints', { headers: auth })).json();
-  assert.deepEqual(ep.data, [{ lane: 'fake', upstream_model: 'qwen3-32b' }]);
+  const ep = await (await fetch(base + '/v1/models/qwen3.8-27b/endpoints', { headers: auth })).json();
+  assert.deepEqual(ep.data, [{ lane: 'fake', upstream_model: 'qwen3.8-27b' }]);
   assert.equal((await fetch(base + '/v1/models/kif/nope', { headers: auth })).status, 404);
 });

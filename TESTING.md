@@ -69,7 +69,7 @@ Not covered:
 | e2e.test.js | failed gate escalates one tier and is ledgered | PASS |
 | e2e.test.js | cache needs a data version; then hits (exact and near), cost 0 | PASS |
 | e2e.test.js | manual kif/<id> skips routing; stream returns SSE | PASS |
-| e2e.test.js | task policy pins code to qwen3-32b; reason names the rule | PASS |
+| e2e.test.js | task policy pins code to qwen3.8-27b; reason names the rule | PASS |
 | e2e.test.js | x-kif-model header overrides the task map | PASS |
 | e2e.test.js | a 429 falls up a tier and the reason records it | PASS |
 | e2e.test.js | a 402 is a client error: returned once, never retried | PASS |
@@ -133,7 +133,7 @@ Not covered:
 | tagging.test.js | branch feature/KIF-12-x yields ticket KIF-12; commit subject yields PR | PASS |
 | tagging.test.js | outside a repo returns {} and never throws | PASS |
 | tagging.test.js | reads a real temp git repo; explicit header wins | PASS |
-| taskpolicy.test.js | map pins code to qwen3-32b, inferred from features | PASS |
+| taskpolicy.test.js | map pins code to qwen3.8-27b, inferred from features | PASS |
 | taskpolicy.test.js | task from header or kif/task:<name> model | PASS |
 | taskpolicy.test.js | override wins: header over model over task map | PASS |
 | taskpolicy.test.js | unknown task and text fall to the default (auto) | PASS |

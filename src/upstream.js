@@ -97,14 +97,62 @@ export async function callModel(model, body, timer, limitMs = firstOutputMs()) {
 // onOpen runs once, before the first delta. There is no limit on the total: firstOutputMs until the first output,
 // then stallMs per silence, so a long answer is not cut off while it is still coming. Returns { usage, chars, id, created }.
 // onChunk returning false ends the call there: the connection is dropped, so there is no usage (cut: true).
-// default_output: a lane that cuts an answer short unless it is told how long it may be (Cloudflare: 256 tokens)
-const cap = (p, body) => p.default_output && body.max_tokens == null && body.max_completion_tokens == null ? { max_tokens: p.default_output } : {};
+// What a lane is told about the answer's length. default_output: it cuts an answer short unless it is told how long it
+// may be (Cloudflare: 256 tokens). out: what its minute limit leaves next to this prompt; Groq counts a share of
+// max_tokens against that limit before it starts, so asking for 32,000 gets a request refused that would have fitted.
+export function cap(p, body) {
+  const key = body.max_completion_tokens != null ? 'max_completion_tokens' : 'max_tokens', asked = body[key];
+  const most = Math.min(asked ?? p.default_output ?? Infinity, p.out ?? Infinity);
+  return most === Infinity || most === asked ? {} : { [key]: most };
+}
+
+// What each lane has left, from its last answer: Groq sends the tokens and requests that remain, and a 429 says when to
+// come back. A lane that is resting, or has less left than this request needs (p.need), goes to the back of the line.
+// shortcut: in memory, per process; two gateways on one key each learn it for themselves, share it through the ledger if that matters
+const lanes = new Map(), laneKey = p => `${p.base_url} ${p.model}`;
+export const laneReset = () => lanes.clear();
+const MOMENT_MS = 5000; // the longest wait for a lane when no other one is free
+const ms = s => { // "17h2m24s", "25.8s", "757ms", or plain seconds
+  if (Number(s) >= 0) return Number(s) * 1000;
+  let n = 0;
+  for (const [, v, u] of String(s ?? '').matchAll(/([\d.]+)(ms|h|m|s)/g)) n += v * { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[u];
+  return n;
+};
+function noteLane(p, res) {
+  const now = Date.now(), l = lanes.get(laneKey(p)) ?? {}, h = k => res.headers.get(k);
+  const tokens = h('x-ratelimit-remaining-tokens');
+  if (tokens != null) Object.assign(l, { tokens: Number(tokens), at: now });
+  if (res.status === 429) l.rest = now + Math.min(h('retry-after') ? ms(h('retry-after')) : 10_000, 3_600_000);
+  if (h('x-ratelimit-remaining-requests') === '0') l.rest = Math.max(l.rest ?? 0, now + ms(h('x-ratelimit-reset-requests')));
+  lanes.set(laneKey(p), l);
+}
+// ms until the lane can take this request, 0 = now. The minute's tokens come back evenly, not all at once.
+function laneWait(p, now = Date.now()) {
+  const l = lanes.get(laneKey(p));
+  if (!l) return 0;
+  const short = p.tpm && l.at ? Math.min(p.need ?? 1, p.tpm) - l.tokens : 0;
+  return Math.max(0, (l.rest ?? 0) - now, short > 0 ? l.at + short / p.tpm * 60_000 - now : 0);
+}
+async function inOrder(providers) {
+  const line = providers.map(p => ({ p, wait: laneWait(p) })).sort((a, b) => a.wait - b.wait); // stable: the usual order among free lanes
+  if (line[0]?.wait > 0 && line[0].wait <= MOMENT_MS) await sleep(line[0].wait);
+  return line.map(x => x.p);
+}
+const served = (p, res, tried) => ({ lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined, ...(tried.length && { tried }) });
+
+// The body as this lane takes it. text_content: it refuses content: null, which is how a tool call usually comes back
+// in a conversation, and takes an empty text (gpt-oss on Cloudflare).
+const wire = (model, p, body) => ({ ...body, ...cap(p, body), model: p.model,
+  // reasoning_effort goes only to models that take it; the rest would 400 on an unknown field
+  reasoning_effort: model.reasoning ? body.reasoning_effort : undefined,
+  ...(p.text_content && { messages: body.messages.map(m => m.content == null ? { ...m, content: '' } : m) }) });
 
 export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1) {
   const t0 = Date.now();
   let last = new Error('no provider');
+  const tried = [];
   try {
-    lanes: for (const p of model.providers) for (let i = 0; i < tries; i++) {
+    lanes: for (const p of await inOrder(model.providers)) for (let i = 0; i < tries; i++) {
       const ac = new AbortController();
       let quiet, opened = false, started = false, finished = false;
       const arm = (code, ms) => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(timedOut(code, ms)), ms); };
@@ -113,18 +161,19 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
         const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
           method: 'POST', signal: ac.signal,
           headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
-          body: JSON.stringify({ ...body, ...cap(p, body), model: p.model, stream: true, stream_options: { include_usage: true },
-            reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
+          body: JSON.stringify({ ...wire(model, p, body), stream: true, stream_options: { include_usage: true } }),
         });
+        noteLane(p, res);
         if (!res.ok) {
           last = await upstreamError(res, p, model);
+          tried.push(`${p.name} ${res.status}`);
           clearTimeout(quiet);
           if (res.status >= 500 && i < tries - 1) { await sleep(delay(res, i)); continue; }
           if (tries === 1 && res.status < 500 && res.status !== 429) break lanes;
           continue lanes;
         }
         opened = true;
-        onOpen({ lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined });
+        onOpen(served(p, res, tried));
         if (/^application\/json/.test(res.headers.get('content-type') ?? '')) { // a provider that does not stream sent the whole answer
           const c = await res.json(), ch = c.choices?.[0] ?? {};
           const cut = onChunk({ id: c.id, object: 'chat.completion.chunk', created: c.created, choices: [{ index: 0, delta: ch.message ?? {}, finish_reason: ch.finish_reason ?? 'stop' }] }) === false;
@@ -170,21 +219,22 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
 
 async function tryProviders(model, body, limitMs) {
   let last = new Error('no provider');
-  for (const p of model.providers) {
+  const tried = [];
+  for (const p of await inOrder(model.providers)) {
     for (let i = 0; i < 3; i++) {
       try {
         const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
-          // reasoning_effort goes only to models that take it; the rest would 400 on an unknown field
-          body: JSON.stringify({ ...body, ...cap(p, body), model: p.model, stream: false, stream_options: undefined,
-            reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
+          body: JSON.stringify({ ...wire(model, p, body), stream: false, stream_options: undefined }),
           signal: AbortSignal.timeout(limitMs),
         });
+        noteLane(p, res);
         // lane/region ride as a non-enumerable property, so spreading the answer never leaks them
         if (res.ok) return Object.defineProperty(await res.json(), 'lane',
-          { value: { lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined } });
+          { value: served(p, res, tried) });
         last = await upstreamError(res, p, model);
+        tried.push(`${p.name} ${res.status}`);
         if (res.status < 500) break;
         if (i < 2) await sleep(delay(res, i));
       } catch (e) {

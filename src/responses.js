@@ -8,6 +8,18 @@ const id = p => p + '_' + randomUUID().replaceAll('-', '');
 const bad = (message, param, code = 'invalid_request') => Object.assign(new Error(message), { status: 400, code, param });
 const HOSTED = 'the gateway runs function tools only; hosted tools (web search, file search, code interpreter, computer use) are not available';
 
+// Codex groups functions in a tool of type "namespace". A provider knows plain functions only, so each goes out as
+// namespace__name, and a call to it comes back split again, the way Codex reads it: name, and namespace beside it.
+const flat = (ns, name) => ns ? `${ns}__${name}`.slice(-64) : name; // providers take names of up to 64 characters
+const functions = b => (Array.isArray(b.tools) ? b.tools : []).flatMap(t => t.type === 'namespace' ? (t.tools ?? []).filter(f => f.type === 'function').map(f => ({ ...f, namespace: t.name })) : t.type === 'function' ? [t] : []);
+const splitter = b => {
+  const map = new Map(functions(b).filter(t => t.namespace).map(t => [flat(t.namespace, t.name), { name: t.name, namespace: t.namespace }]));
+  return name => map.get(name) ?? { name };
+};
+// Tools the vendor would run. Next to functions they are left out and named in the reply, like on the Messages door;
+// alone, or when one must be called, the request is refused (fromResponses).
+export const hostedTools = b => { const h = (Array.isArray(b.tools) ? b.tools : []).filter(t => !['function', 'namespace'].includes(t.type)).map(t => String(t.type)); return functions(b).length ? h : []; };
+
 function part(p) {
   if (p.type === 'input_text' || p.type === 'output_text' || p.type === 'text') return { type: 'text', text: p.text ?? '' };
   if (p.type === 'input_image') {
@@ -16,6 +28,10 @@ function part(p) {
   }
   throw bad(`input content type "${p.type}" is not supported`, 'input');
 }
+
+// A tool's result: a text, or a list of parts. A tool message holds text only, so a picture in it is named, not sent.
+const outputText = o => typeof o === 'string' ? o : Array.isArray(o) && o.every(p => /^(input|output)_(text|image)$/.test(p?.type))
+  ? o.map(p => p.text ?? '[an image, which a tool result cannot carry here]').join('\n') : JSON.stringify(o);
 
 // Responses body -> chat completions body.
 export function fromResponses(b) {
@@ -31,25 +47,26 @@ export function fromResponses(b) {
       messages.push({ role: it.role === 'developer' ? 'system' : it.role, content });
     } else if (type === 'function_call') {
       // consecutive calls are one assistant turn, as chat completions expects
-      const call = { id: it.call_id, type: 'function', function: { name: it.name, arguments: it.arguments ?? '{}' } };
+      const call = { id: it.call_id, type: 'function', function: { name: flat(it.namespace, it.name), arguments: it.arguments ?? '{}' } };
       const prev = messages.at(-1);
       if (prev?.role === 'assistant' && prev.tool_calls) prev.tool_calls.push(call);
       else messages.push({ role: 'assistant', content: null, tool_calls: [call] });
     } else if (type === 'function_call_output') {
-      messages.push({ role: 'tool', tool_call_id: it.call_id, content: typeof it.output === 'string' ? it.output : JSON.stringify(it.output) });
-    } else if (type !== 'reasoning') throw bad(`input item type "${type}" is not supported`, 'input');
+      messages.push({ role: 'tool', tool_call_id: it.call_id, content: outputText(it.output) });
+    } else if (!['reasoning', 'web_search_call', 'configuration_update'].includes(type)) throw bad(`input item type "${type}" is not supported`, 'input');
   }
   const out = { model: b.model, messages }; // no model: the pipeline's default, the same as chat completions
   if (b.tools?.length) {
     if (b.tools.some(t => t.type !== 'function' && /fetch/.test(t.type))) throw bad('web fetch is not available here: send the page text yourself or use a client tool', 'tools', 'web_fetch_unsupported');
-    if (b.tools.some(t => t.type !== 'function')) throw bad(HOSTED, 'tools');
-    out.tools = b.tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters,
+    const fns = functions(b);
+    if (!fns.length) throw bad(HOSTED, 'tools');
+    out.tools = fns.map(t => ({ type: 'function', function: { name: flat(t.namespace, t.name), description: t.description, parameters: t.parameters,
       ...(t.strict != null && { strict: t.strict }) } }));
   }
   // tool_choice: mapped or refused, never dropped
   const tc = b.tool_choice;
   if (typeof tc === 'string') out.tool_choice = tc;
-  else if (tc?.type === 'function') out.tool_choice = { type: 'function', function: { name: tc.name } };
+  else if (tc?.type === 'function') out.tool_choice = { type: 'function', function: { name: flat(tc.namespace, tc.name) } };
   else if (tc?.type === 'allowed_tools') throw bad('tool_choice "allowed_tools" is not supported: send only the allowed tools in tools, with tool_choice "auto" or "required"', 'tool_choice');
   else if (tc) throw bad(`tool_choice type "${tc.type}" is not supported: ${HOSTED}`, 'tool_choice');
   if (b.parallel_tool_calls != null) out.parallel_tool_calls = b.parallel_tool_calls;
@@ -67,10 +84,10 @@ export function fromResponses(b) {
 // kif: the pipeline's kif block. On a gateway cache hit no input was sent upstream, so all of it counts as cached;
 // otherwise cached_tokens is the provider's own figure when it reports one, else 0.
 export function toResponse(c, b, kif) {
-  const ch = c.choices?.[0] ?? {}, m = ch.message ?? {}, u = c.usage ?? {}, output = [];
+  const ch = c.choices?.[0] ?? {}, m = ch.message ?? {}, u = c.usage ?? {}, output = [], split = splitter(b);
   if (m.content) output.push({ type: 'message', id: id('msg'), status: 'completed', role: 'assistant',
     content: [{ type: 'output_text', text: m.content, annotations: [] }] });
-  for (const t of m.tool_calls ?? []) output.push({ type: 'function_call', id: id('fc'), call_id: t.id, name: t.function.name,
+  for (const t of m.tool_calls ?? []) output.push({ type: 'function_call', id: id('fc'), call_id: t.id, ...split(t.function.name),
     arguments: t.function.arguments ?? '{}', status: 'completed' });
   const cut = { length: 'max_output_tokens', content_filter: 'content_filter' }[ch.finish_reason];
   const cached = kif?.cache?.hit ? u.prompt_tokens ?? 0 : u.prompt_tokens_details?.cached_tokens ?? 0;
@@ -115,7 +132,7 @@ export function toResponseSse(r) {
 // same events as toResponseSse, only in pieces. A live answer's verdict comes last, in response.completed.
 export function responsesSink(res, b, head, mode) {
   let n = 0, start, text = '', msg = null, finish = null;
-  const calls = [], ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data }, withAliases)}\n\n`);
+  const split = splitter(b), calls = [], ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: n++, ...data }, withAliases)}\n\n`);
   const items = () => [...(msg ? [msg] : []), ...calls.filter(Boolean)];
   const doneAll = (status = 'completed') => {
     if (msg) {
@@ -125,8 +142,8 @@ export function responsesSink(res, b, head, mode) {
       ev('response.output_item.done', { output_index: msg.index, item: msg.item = { type: 'message', id: msg.id, status, role: 'assistant', content: [part] } });
     }
     for (const c of calls.filter(Boolean)) {
-      ev('response.function_call_arguments.done', { item_id: c.id, output_index: c.index, name: c.name, arguments: c.args });
-      ev('response.output_item.done', { output_index: c.index, item: c.item = { type: 'function_call', id: c.id, call_id: c.call_id, name: c.name, arguments: c.args, status } });
+      ev('response.function_call_arguments.done', { item_id: c.id, output_index: c.index, name: split(c.name).name, arguments: c.args });
+      ev('response.output_item.done', { output_index: c.index, item: c.item = { type: 'function_call', id: c.id, call_id: c.call_id, ...split(c.name), arguments: c.args, status } });
     }
   };
   let next = 0;
@@ -156,7 +173,7 @@ export function responsesSink(res, b, head, mode) {
         let call = calls[t.index ?? 0];
         if (!call) {
           call = calls[t.index ?? 0] = { id: start.id.replace('resp_', 'fc_') + (t.index ?? 0), index: next++, call_id: t.id, name: t.function?.name ?? '', args: '' };
-          ev('response.output_item.added', { output_index: call.index, item: { type: 'function_call', id: call.id, call_id: call.call_id, name: call.name, arguments: '', status: 'in_progress' } });
+          ev('response.output_item.added', { output_index: call.index, item: { type: 'function_call', id: call.id, call_id: call.call_id, ...split(call.name), arguments: '', status: 'in_progress' } });
         }
         const a = t.function?.arguments ?? '';
         if (a) { call.args += a; ev('response.function_call_arguments.delta', { item_id: call.id, output_index: call.index, delta: a }); }

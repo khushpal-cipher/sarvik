@@ -12,7 +12,7 @@ const jsonAsk = { messages: [{ role: 'user', content: 'Summarize into JSON' }], 
 test('actual_usd is tokens times published price over every attempt, to 8 decimals', async () => {
   const r = await (await chat(jsonAsk)).json();
   const row = lastRow();
-  assert.equal(JSON.parse(row.attempts).length, 2, 'failed gpt-oss-20b try plus qwen3-32b');
+  assert.equal(JSON.parse(row.attempts).length, 2, 'failed gpt-oss-20b try plus qwen3.8-27b');
   assert.equal(row.actual_usd, recompute(row));
   assert.equal(r.usage.cost, row.actual_usd);
   assert.equal(r.kif.cost_usd, row.actual_usd);
@@ -23,7 +23,7 @@ test('actual_usd is tokens times published price over every attempt, to 8 decima
 test('a row with a failed attempt costs more than the same row without one', async () => {
   await chat(jsonAsk);
   const escalated = lastRow();
-  await chat(jsonAsk, { 'x-kif-model': 'kif/qwen3-32b' });
+  await chat(jsonAsk, { 'x-kif-model': 'kif/qwen3.8-27b' });
   const direct = lastRow();
   assert.equal(direct.served_model, escalated.served_model);
   assert.equal(JSON.parse(direct.attempts).length, 1);

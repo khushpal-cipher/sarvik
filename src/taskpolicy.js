@@ -6,7 +6,9 @@ export const POLICY = JSON.parse(readFileSync(new URL('../task-policy.json', imp
 // An old-prefix id becomes the canonical one; anything else is returned as given.
 export const canonModel = m => { const old = typeof m === 'string' && OLD_MODEL_PREFIXES.find(p => m.startsWith(p)); return old ? P + m.slice(old.length) : m; };
 // The bare model id: either prefix, or none (task-policy.json uses bare ids).
-export const bareModel = m => { m = canonModel(m); return m.startsWith(P) ? m.slice(P.length) : m; };
+// A model that was renamed (was in models.json) still answers to its old id.
+const RENAMED = new Map(config().models.flatMap(m => (m.was ?? []).map(old => [old, m.id])));
+export const bareModel = m => { m = canonModel(m); m = m.startsWith(P) ? m.slice(P.length) : m; return RENAMED.get(m) ?? m; };
 const id = bareModel;
 
 // Which rule picks the first model. Precedence: x-kif-model header > model "<slug>/<id>" > task map > default.

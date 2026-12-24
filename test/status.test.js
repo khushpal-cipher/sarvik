@@ -20,10 +20,10 @@ test('missing or empty ledger prints a hint, not a crash', () => {
 
 test('seeded rows produce totals; --tag filters; --oneline is one line', () => {
   const row = (tags, actual, baseline, extra = {}) => record({ team: 't', key_id: 'k', tags: JSON.stringify(tags),
-    requested_model: 'kif/auto', baseline_model: 'claude-sonnet-5-5', tier_path: '[]', served_model: 'qwen3-32b', gates: '{}',
+    requested_model: 'kif/auto', baseline_model: 'claude-sonnet-5-5', tier_path: '[]', served_model: 'qwen3.8-27b', gates: '{}',
     tokens_in: 100, tokens_out: 50, actual_usd: actual, baseline_usd: baseline, saved_usd: baseline - actual, cache_hit: 0,
     verified: 1, escalations: 0, gate_failed: 0, latency_ms: 10, upstream_ms: 8, features: '{}',
-    route_reason: 'policy:code->qwen3-32b (task=code, inferred)', ...extra });
+    route_reason: 'policy:code->qwen3.8-27b (task=code, inferred)', ...extra });
   row({ pr: '431' }, 0.001, 0.01);
   row({ pr: '431', ticket: 'KIF-12' }, 0.002, 0.01, { escalations: 1 });
   row({ pr: '500' }, 0, 0.01, { cache_hit: 1, served_model: 'gpt-oss-20b' });
@@ -46,6 +46,6 @@ test('seeded rows produce totals; --tag filters; --oneline is one line', () => {
   const full = cli('--db', process.env.KIF_DB);
   assert.match(full, /Model mix/);
   assert.match(full, /pr=431/);
-  assert.match(full, /policy:code->qwen3-32b/);
+  assert.match(full, /policy:code->qwen3.8-27b/);
   assert.doesNotMatch(full, /\x1b\[/); // --no-color and not a TTY
 });

@@ -1,0 +1,80 @@
+{
+ "_note": "Shape and sizes of the first request of Claude Code 2.1.353 with its default tools, recorded 2026-12-24. The texts are cut; chars says how long each was.",
+ "system_chars": 7262,
+ "message_chars": 10454,
+ "max_tokens": 32000,
+ "tools": [
+  {
+   "name": "Agent",
+   "description": "Launch a new agent to handle complex, multi-step tasks. Each agent type has specific capabilities and tools available to it.\n\nAvailable agent types are listed i",
+   "chars": 3225,
+   "schema_chars": 2132
+  },
+  {
+   "name": "Bash",
+   "description": "Executes a bash command and returns its output.\n\n- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working d",
+   "chars": 2434,
+   "schema_chars": 1891
+  },
+  {
+   "name": "Edit",
+   "description": "Performs exact string replacement in a file.\n\n- You must Read the file in this conversation before editing, or the call will fail.\n- `old_string` must match the",
+   "chars": 360,
+   "schema_chars": 584
+  },
+  {
+   "name": "ListAgents",
+   "description": "Lists agents you can SendMessage to \u2014 in-process subagents you spawned, the teammates on your team, other local Claude sessions on this machine, your Claude ses",
+   "chars": 1433,
+   "schema_chars": 499
+  },
+  {
+   "name": "Read",
+   "description": "Reads a file from the local filesystem.\n\n- `file_path` must be an absolute path.\n- By default, returns up to 25,000 tokens a call, however many lines that is. A",
+   "chars": 905,
+   "schema_chars": 1112
+  },
+  {
+   "name": "ReportFindings",
+   "description": "Report code-review findings as a typed list so the host UI can render them. Use this only when the active code-review instructions tell you to report findings w",
+   "chars": 574,
+   "schema_chars": 1993
+  },
+  {
+   "name": "ScheduleWakeup",
+   "description": "Schedule when to resume work in /loop dynamic mode \u2014 the user invoked /loop without an interval, asking you to self-pace iterations of a specific task.\n\nDo NOT ",
+   "chars": 3396,
+   "schema_chars": 1205
+  },
+  {
+   "name": "Skill",
+   "description": "Invoke a skill.\n\nA skill is a packaged set of instructions the user or project has set up for a particular kind of task (deploy steps, a review checklist, a rep",
+   "chars": 1417,
+   "schema_chars": 345
+  },
+  {
+   "name": "ToolSearch",
+   "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the n",
+   "chars": 952,
+   "schema_chars": 412
+  },
+  {
+   "name": "Workflow",
+   "description": "Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background \u2014 this tool returns immediately with a task ID",
+   "chars": 3554,
+   "schema_chars": 2150
+  },
+  {
+   "name": "DeferredToolPlaceholder",
+   "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+   "chars": 83,
+   "schema_chars": 36
+  },
+  {
+   "name": "Write",
+   "description": "Writes a file to the local filesystem, overwriting if one exists.\n\nWhen to use: creating a new file, or fully replacing one you've already Read. Overwriting an ",
+   "chars": 240,
+   "schema_chars": 367
+  }
+ ]
+}

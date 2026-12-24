@@ -1,6 +1,6 @@
 {
  "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
- "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. tpm: the tokens a minute a free account gets, read from Groq's x-ratelimit-limit-tokens header on 2026-12-24 for all three models; the variable named in tpm_env overrides it for a paid plan. Cloudflare: the context window on its model pages; it publishes no output limit, 65,536 is our own ceiling, and default_output is sent because it cuts answers at 256 tokens otherwise. Gemini: its own model entry. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
+ "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. tpm: the tokens a minute a free account gets, read from Groq's x-ratelimit-limit-tokens header on 2026-12-24 (for qwen3.8-27b the header says 8,000 but its refusals say 7,000, which is what counts); the variable named in tpm_env overrides it for a paid plan. Cloudflare: the context window on its model pages; it publishes no output limit, 65,536 is our own ceiling, and default_output is sent because it cuts answers at 256 tokens otherwise. Gemini: its own model entry. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
  "providers": {
   "groq": {
    "base_url": "https://api.groq.com/openai/v1",
@@ -47,12 +47,13 @@
    },
    "lanes": {
     "groq": { "context": 131072, "max_output": 65536, "tpm": 8000 },
-    "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096 },
+    "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096, "text_content": true },
     "ollama": { "context": 131072, "max_output": 131072 }
    }
   },
   {
-   "id": "qwen3-32b",
+   "id": "qwen3.8-27b",
+   "was": ["qwen3-32b"],
    "tier": 1,
    "licence": "Apache-2.0",
    "price": {
@@ -64,9 +65,9 @@
     "groq": "qwen/qwen3.8-27b"
    },
    "lanes": {
-    "groq": { "context": 131072, "max_output": 16384, "tpm": 8000, "vision": true, "image_tokens_max": 2048 }
+    "groq": { "context": 131072, "max_output": 16384, "tpm": 7000, "vision": true, "image_tokens_max": 2048 }
    },
-   "_note": "tier-1 rung. Groq serves qwen/qwen3.8-27b on this account (qwen/qwen3-32b answers 404 model_not_found, checked 2026-12-15)"
+   "_note": "tier-1 rung. was: the id it had until 2026-12-24, still accepted"
   },
   {
    "id": "gpt-oss-120b",
@@ -84,26 +85,63 @@
    },
    "lanes": {
     "groq": { "context": 131072, "max_output": 65536, "tpm": 8000 },
-    "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096 }
+    "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096, "text_content": true }
    }
   },
   {
-   "id": "llama-3.3-70b",
-   "tier": 2,
-   "licence": "Llama Community (flagged)",
+   "id": "glm-4.7-flash",
+   "tier": 1,
+   "licence": "MIT",
    "price": {
-    "in": 0.59,
-    "out": 0.79
+    "in": 0.0605,
+    "out": 0.4
    },
-   "price_public": false,
-   "price_source": "no public price: Groq lists llama-3.3-70b-versatile as Contact Sales (checked 2026-12-15). 0.59 / 0.79 is its last published Groq price, kept only so the ledger can estimate; not a current list price",
+   "price_source": "Cloudflare list price for @cf/zai-org/glm-4.7-flash, its Workers AI model page, checked 2026-12-24",
+   "_note": "stands behind qwen3.8-27b in tier 1: Auto takes it when that one is not live or the prompt is too long for it",
    "upstream": {
-    "openrouter": "meta-llama/llama-3.3-70b-instruct:free"
+    "cloudflare": "@cf/zai-org/glm-4.7-flash"
    },
    "lanes": {
-    "openrouter": { "context": 131072, "max_output": 32768 }
+    "cloudflare": { "context": 131072, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "gemma-4-26b-a4b-it",
+   "tier": 1,
+   "licence": "Gemma terms (not reviewed)",
+   "price": {
+    "in": 0.1,
+    "out": 0.3
    },
-   "_note": "Groq stopped serving llama-3.3-70b-versatile (not in its model list, checked 2026-12-15)"
+   "price_source": "Cloudflare list price for @cf/google/gemma-4-26b-a4b-it, its Workers AI model page, checked 2026-12-24",
+   "named_only": true,
+   "_note": "answers only when a caller names it. It reads images at the provider; that is not offered here, because no page says how many tokens an image can cost",
+   "upstream": {
+    "cloudflare": "@cf/google/gemma-4-26b-a4b-it",
+    "openrouter": "google/gemma-4-26b-a4b-it:free"
+   },
+   "lanes": {
+    "cloudflare": { "context": 256000, "max_output": 65536, "default_output": 4096 },
+    "openrouter": { "context": 262144, "max_output": 32768 }
+   }
+  },
+  {
+   "id": "nemotron-3.5-lightning",
+   "tier": 1,
+   "licence": "NVIDIA open model terms (not reviewed)",
+   "price": {
+    "in": 0.025,
+    "out": 0.1
+   },
+   "price_source": "OpenRouter list price for nvidia/nemotron-3.5-lightning, openrouter.ai/api/v1/models, checked 2026-12-24",
+   "named_only": true,
+   "_note": "answers only when a caller names it: its free pool is shared and slow. It thinks first, so a small max_tokens leaves no answer",
+   "upstream": {
+    "openrouter": "nvidia/nemotron-3.5-lightning:free"
+   },
+   "lanes": {
+    "openrouter": { "context": 1000000, "max_output": 65536 }
+   }
   },
   {
    "id": "gemini-3.5-flash-lite",

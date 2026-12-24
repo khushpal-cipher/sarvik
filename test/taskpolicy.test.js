@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decide, ladder } from '../src/taskpolicy.js';
 
-test('map pins code to qwen3-32b, inferred from features', () => {
-  assert.deepEqual(decide({ model: 'kif/auto', type: 'code' }), { pick: 'qwen3-32b', rule: 'policy:code->qwen3-32b (task=code, inferred)' });
+test('map pins code to qwen3.8-27b, inferred from features', () => {
+  assert.deepEqual(decide({ model: 'kif/auto', type: 'code' }), { pick: 'qwen3.8-27b', rule: 'policy:code->qwen3.8-27b (task=code, inferred)' });
 });
 
 test('task from header or kif/task:<name> model', () => {
@@ -12,7 +12,7 @@ test('task from header or kif/task:<name> model', () => {
 });
 
 test('override wins: header over model over task map', () => {
-  assert.deepEqual(decide({ model: 'kif/qwen3-32b', header: 'kif/gpt-oss-120b', task: 'code' }),
+  assert.deepEqual(decide({ model: 'kif/qwen3.8-27b', header: 'kif/gpt-oss-120b', task: 'code' }),
     { pick: 'gpt-oss-120b', rule: 'override:header->gpt-oss-120b' });
   assert.equal(decide({ model: 'kif/gpt-oss-20b', task: 'code' }).rule, 'override:model->gpt-oss-20b');
 });

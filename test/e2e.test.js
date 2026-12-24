@@ -6,15 +6,15 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
 
-// Fake OpenAI-compatible upstream. gpt-oss-20b returns broken JSON when asked; qwen3-32b behaves.
+// Fake OpenAI-compatible upstream. gpt-oss-20b returns broken JSON when asked; qwen3.8-27b behaves.
 const seen = [];
 const upstream = http.createServer((req, res) => {
   let raw = ''; req.on('data', c => raw += c);
   req.on('end', () => {
     const b = JSON.parse(raw);
     seen.push(b.model);
-    // RATE_LIMIT_ME: qwen3-32b answers 429. PAY_ME: answers 402 like the keyless tier over its limit.
-    const limited = raw.includes('RATE_LIMIT_ME') && b.model === 'qwen3-32b';
+    // RATE_LIMIT_ME: qwen3.8-27b answers 429. PAY_ME: answers 402 like the keyless tier over its limit.
+    const limited = raw.includes('RATE_LIMIT_ME') && b.model === 'qwen3.8-27b';
     if (limited || raw.includes('PAY_ME')) { res.statusCode = limited ? 429 : 402; return res.end('{}'); }
     // JSON_400: like Groq's JSON mode, the provider rejects the model's invalid JSON itself (gpt-oss-20b only, or every
     // model with JSON_400_ALL); the body carries a provider message the gateway must not pass on
@@ -57,7 +57,7 @@ test('failed gate escalates one tier and is ledgered', async () => {
   const r = await chat({ messages: [{ role: 'user', content: 'Summarize into JSON' }], response_format: { type: 'json_object' } },
     { 'x-kif-tags': 'pr=431,feature=search' });
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get('x-kif-model'), 'qwen3-32b');
+  assert.equal(r.headers.get('x-kif-model'), 'qwen3.8-27b');
   assert.equal(r.headers.get('x-kif-cache'), 'miss');
   assert.ok(Number(r.headers.get('x-kif-saved-usd')) > 0);
   const row = db.prepare('select * from requests order by id desc limit 1').get();
@@ -94,11 +94,11 @@ test('manual kif/<id> skips routing; stream returns SSE', async () => {
   assert.ok(t.trimEnd().endsWith('data: [DONE]'));
 });
 
-test('task policy pins code to qwen3-32b; reason names the rule', async () => {
+test('task policy pins code to qwen3.8-27b; reason names the rule', async () => {
   const r = await chat({ messages: [{ role: 'user', content: 'hello' }] }, { 'x-kif-task': 'code' });
-  assert.equal(r.headers.get('x-kif-model'), 'qwen3-32b');
+  assert.equal(r.headers.get('x-kif-model'), 'qwen3.8-27b');
   const row = db.prepare('select route_reason from requests order by id desc limit 1').get();
-  assert.ok(row.route_reason.startsWith('policy:code->qwen3-32b'), row.route_reason);
+  assert.ok(row.route_reason.startsWith('policy:code->qwen3.8-27b'), row.route_reason);
 });
 
 test('x-kif-model header overrides the task map', async () => {
@@ -112,8 +112,8 @@ test('a 429 falls up a tier and the reason records it', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('x-kif-model'), 'gpt-oss-120b');
   const reason = db.prepare('select route_reason from requests order by id desc limit 1').get().route_reason;
-  assert.match(reason, /^policy:code->qwen3-32b/);
-  assert.match(reason, /fallback:rate_limited qwen3-32b->gpt-oss-120b/);
+  assert.match(reason, /^policy:code->qwen3.8-27b/);
+  assert.match(reason, /fallback:rate_limited qwen3.8-27b->gpt-oss-120b/);
 });
 
 test('a 402 is a client error: returned once, never retried', async () => {
@@ -177,10 +177,10 @@ test("a provider's own JSON check failing (json_validate_failed) climbs the ladd
   const before = seen.length;
   const r = await chat({ messages: [{ role: 'user', content: 'JSON_400 give json' }], response_format: { type: 'json_object' } }, { 'x-kif-model': 'kif/gpt-oss-20b' });
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get('x-kif-model'), 'qwen3-32b');
-  assert.deepEqual(seen.slice(before), ['gpt-oss-20b', 'qwen3-32b']);
+  assert.equal(r.headers.get('x-kif-model'), 'qwen3.8-27b');
+  assert.deepEqual(seen.slice(before), ['gpt-oss-20b', 'qwen3.8-27b']);
   const reason = db.prepare('select route_reason from requests order by id desc limit 1').get().route_reason;
-  assert.match(reason, /fallback:invalid_output gpt-oss-20b->qwen3-32b/);
+  assert.match(reason, /fallback:invalid_output gpt-oss-20b->qwen3.8-27b/);
 });
 
 test('when no rung produces valid JSON, the answer is 422 gate_failed, without the provider body', async () => {

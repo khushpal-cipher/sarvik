@@ -290,3 +290,37 @@ test('the OpenAI SDK\'s responses.stream finishes on a live answer, with a tool 
     assert.equal(kinds.filter(k => k === 'response.function_call_arguments.delta').length, 1, 'held until complete');
   } finally { delete process.env.KIF_KEEPALIVE_MS; }
 });
+
+// ---- Codex: the recorded first request of Codex 0.180.0 (texts cut) ----
+const { readFileSync } = await import('node:fs');
+const codex = JSON.parse(readFileSync(new URL('./fixtures/codex-request.json', import.meta.url)));
+const goal = { tool_calls: [{ index: 0, id: 'n1', type: 'function', function: { name: 'goals__create_goal', arguments: '{"objective":"fix add"}' } }] };
+
+test('Codex\'s request is taken: namespaced tools go out as plain functions, and its web search is named as left out', async () => {
+  plays.push(p => p.whole({ content: 'Done, the function adds now.' }));
+  const r = await post('/v1/responses', { ...codex, stream: false }), j = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(j.error));
+  const sent = seen.at(-1).tools.map(t => t.function.name);
+  assert.ok(['exec_command', 'goals__create_goal', 'multi_agent_v1__spawn_agent'].every(n => sent.includes(n)), sent.join());
+  assert.ok(seen.at(-1).tools.every(t => t.type === 'function' && t.function.parameters));
+  assert.deepEqual(j.kif.dropped_tools, ['web_search']);
+  assert.match(r.headers.get('x-kif-warning'), /web_search/);
+});
+
+test('a namespaced call comes back split, whole and streamed, and goes in again under its flat name', async () => {
+  const call = { type: 'function_call', name: 'create_goal', namespace: 'goals', call_id: 'n1', arguments: '{"objective":"fix add"}' };
+  const pick = ({ type, name, namespace, call_id, arguments: a }) => ({ type, name, namespace, call_id, arguments: a });
+  plays.push(p => p.whole({ content: null, ...goal }, 'tool_calls'));
+  const j = await (await post('/v1/responses', { ...codex, stream: false })).json();
+  assert.deepEqual(j.output.map(pick), [call]);
+  plays.push(p => { p.delta(goal); p.end('tool_calls'); });
+  const ev = await sseTypes(await post('/v1/responses', codex));
+  assert.deepEqual(pick(ev.find(e => e.type === 'response.output_item.done').item), call);
+  assert.deepEqual(ev.at(-1).response.output.map(pick), [call]);
+  plays.push(p => p.whole({ content: 'The goal is set, now I fix the file.' }));
+  const r = await post('/v1/responses', { ...codex, stream: false, input: [...codex.input, call, { type: 'function_call_output', call_id: 'n1', output: [{ type: 'input_text', text: 'goal saved' }, { type: 'input_image', image_url: 'data:x' }] }] });
+  assert.equal(r.status, 200);
+  const [asked, told] = seen.at(-1).messages.slice(-2);
+  assert.equal(asked.tool_calls[0].function.name, 'goals__create_goal');
+  assert.equal(told.content, 'goal saved\n[an image, which a tool result cannot carry here]');
+});

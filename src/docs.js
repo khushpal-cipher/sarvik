@@ -89,7 +89,7 @@ ${pre(`
   "object": "list",
   "data": [
     { "id": "${M}auto", "object": "model", "created": 0, "owned_by": "${SLUG}",
-      "${SLUG}": { "router": true, "task_policy": { ... }, "ladder": ["${M}gpt-oss-20b", "${M}qwen3-32b", "..."] } },
+      "${SLUG}": { "router": true, "task_policy": { ... }, "ladder": ["${M}gpt-oss-20b", "${M}qwen3.8-27b", "..."] } },
     { "id": "${M}gpt-oss-20b", "object": "model", "created": 0, "owned_by": "${SLUG}",
       "${SLUG}": { "tier": 0, "licence": "Apache-2.0",
         "price_usd_per_mtok": { "input": 0.17, "output": 0.36 },
@@ -111,13 +111,13 @@ ${table(['You send', 'What happens'], [
   [c(`${H}task: code`), 'Sets the task: code, json, agent_step or text.'],
   [c(`${H}baseline: <model>`), 'The baseline the saving is measured against, if it is one of the baselines in models.json.'],
 ])}
-<p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. A request with an image goes only to a provider lane marked ${c('"vision": true')} in models.json (Groq's lane of qwen3-32b, or gemma3:4b in a local Ollama); if none is live, it is a ${c('400')}. A pinned model that cannot read images is replaced by the cheapest one that can, with ${c('fallback.reason: needs_vision')}; under ${c(H + 'gate: strict')} it is a ${c('400')} instead.</p>
+<p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. A request with an image goes only to a provider lane marked ${c('"vision": true')} in models.json (Groq's lane of qwen3.8-27b, or gemma3:4b in a local Ollama); if none is live, it is a ${c('400')}. A pinned model that cannot read images is replaced by the cheapest one that can, with ${c('fallback.reason: needs_vision')}; under ${c(H + 'gate: strict')} it is a ${c('400')} instead.</p>
 ${h2('router', 'How auto picks a tier')}
 <p>The first model is chosen in this order: the ${c(H + 'model')} header, a pinned ${c(M + '<id>')}, the task map, then the router. The task map is ${c('task-policy.json')}:</p>
 ${pre(`
 {
   "default": "auto",
-  "tasks": { "code": "qwen3-32b", "json": "gpt-oss-20b", "agent_step": "gpt-oss-120b", "text": "auto" },
+  "tasks": { "code": "qwen3.8-27b", "json": "gpt-oss-20b", "agent_step": "gpt-oss-120b", "text": "auto" },
   "on_failure": "next_tier",
   "max_rungs": 3
 }`)}
@@ -131,7 +131,7 @@ ${pre(`
 ${h2('ladder', 'The ladder')}
 <p>A failed quality check, or a ${c('429')}, ${c('5xx')}, ${c('404')} or timeout from the provider, moves to the next tier, up to 3 rungs. The keyless tier, when it is on, is tried last, after every keyed or local rung. A request too long for one model climbs too. A model that was told to call a tool and did not is asked once more, then the ladder climbs. Another ${c('4xx')} from the provider stops the climb and is returned as a ${c('400')} that names the field the provider refused, never its text.</p>
 ${h2('rule', 'Seeing the rule that picked the model')}
-<p>Every answer says why: ${c('rule')} in the metadata block and the ${c(H + 'rule')} header, for example ${c('policy:code->qwen3-32b (task=code, header)')} or ${c('policy:default->auto (task=text, inferred); score 0.3 < 0.35')}, followed by any fallback or escalation. ${c('routing_mode')} is ${c('auto')} or ${c('pinned')}, and ${c('served_by.model')} is the model that answered. The same reason is kept in the ledger row.</p>` },
+<p>Every answer says why: ${c('rule')} in the metadata block and the ${c(H + 'rule')} header, for example ${c('policy:code->qwen3.8-27b (task=code, header)')} or ${c('policy:default->auto (task=text, inferred); score 0.3 < 0.35')}, followed by any fallback or escalation. ${c('routing_mode')} is ${c('auto')} or ${c('pinned')}, and ${c('served_by.model')} is the model that answered. The same reason is kept in the ledger row.</p>` },
 
   { slug: 'chat-completions', group: 'Chat API', title: 'Chat completions',
     desc: `POST /v1/chat/completions on ${NAME}: the body fields it reads, request headers, the answer with usage.cost and metadata, the quality gate and error codes.`,
@@ -471,7 +471,7 @@ ${h2('refusals', 'Refusals')}
 <ul>
   <li>${c('monthly budget of $25 reached for alice')} (the person's budget is spent);</li>
   <li>${c('monthly budget of $200 reached for the organisation acme')} (the members together have spent the cap);</li>
-  <li>${c('monthly budget of $25 for alice: the call to qwen3-32b could cost up to $..., and $... is left after requests still running')} (this call's worst case does not fit). If an escalation does not fit, it is not made, and the route reason says so.</li>
+  <li>${c('monthly budget of $25 for alice: the call to qwen3.8-27b could cost up to $..., and $... is left after requests still running')} (this call's worst case does not fit). If an escalation does not fit, it is not made, and the route reason says so.</li>
 </ul>
 <p>The budgets apply on every spending door: chat completions, Responses, Messages and the MCP ${c('ask')} tool.</p>` },
 

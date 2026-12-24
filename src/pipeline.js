@@ -6,6 +6,7 @@ import { liveAttempt, sendRest, sendTail, sendWhole, LIVE } from './live.js';
 import { matcher } from './stops.js';
 import { cacheable, cacheKey, lastUser, lookup, store } from './semcache.js';
 import { compressMessages } from './compress.js';
+import { toolSearch, wanted } from './toolsearch.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
 import { settle, record, cost, r8, teamId } from './ledger.js';
 import { costByTag } from './status.js';
@@ -60,7 +61,7 @@ function forSize(models, est, body) {
   const out = models.map(m => {
     const need = Math.round(est * factor(m.id)) + images(body) * imageTokens(m);
     const asked = Math.min(body.max_completion_tokens ?? body.max_tokens ?? 0, limitsOf(m).max_output);
-    return { ...m, providers: m.providers.filter(p => {
+    return { ...m, providers: m.providers.map(p => p.tpm ? { ...p, need, out: Math.max(500, p.tpm - need) } : p).filter(p => {
       const room = Math.min(p.tpm ?? Infinity, p.context - asked);
       if (need / SLACK <= room) return true;
       if (!miss || room > miss.room) miss = { room, need, asked, limit: room === p.tpm ? p.tpm : p.context, tpm: room === p.tpm };
@@ -133,10 +134,10 @@ async function chat(body, ctx, sf) {
   if (stops.some(s => typeof s !== 'string' || !s)) return fail(400, 'stop must be a non-empty string or a list of them', 'invalid_request', { param: 'stop' });
   for (const n of ctx.notes ?? []) warn(n);
   if (ctx.dropped?.length) kif.dropped_tools = ctx.dropped;
-  if (body.tools?.length > MAX_TOOLS) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
+  if (body.tools?.length > MAX_TOOLS && !(wanted(ctx) && !ctx.sink)) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
   const live = available().filter(m => !m.named_only || m.id === d.pick); // named_only: never Auto's choice, nor a fallback
   let models = images(body) ? forImages(live) : live;
-  if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3-32b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
+  if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3.8-27b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
   if (!models.length && offline()) return fail(503, 'offline mode (KIF_OFFLINE=1) allows only a local provider, and none is running: start Ollama with a model pulled, or set OLLAMA_URL', 'no_provider');
   if (!models.length) return fail(503, 'no upstream provider configured (set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL, or leave the keyless tier on)', 'no_provider');
   let est = null; // the prompt's tokens, counted once the cache has missed
@@ -238,6 +239,11 @@ async function chat(body, ctx, sf) {
       usage: { ...hit.response.usage, cost: 0 }, kif } };
   }
   kif.cache = { hit: false };
+
+  // tool search, only when asked for; a raw stream goes straight to the client, so it cannot be searched in between
+  const search = body.tools && !ctx.sink && wanted(ctx) ? toolSearch(body, ctx.team) : null;
+  if (search) mbody.tools = search.tools();
+  if (wanted(ctx) && ctx.sink) warn('tool search needs the quality gate on: all tools were sent');
 
   // 2. leave out the lanes this prompt cannot fit in; if none is left, say so without calling anyone
   est = countBody(mbody);
@@ -382,7 +388,12 @@ async function chat(body, ctx, sf) {
 
   // 4. try, gate, climb: a failed gate or a 429/5xx/timeout moves to the next rung. On a checked stream the climb ends at
   // the first released byte (live.js has the rule). JSON is held whole, so it is fetched whole.
-  const liveSink = f.type === 'json' ? null : ctx.live;
+  // shortcut: with tool search on the answer is held whole too, because text could come before a search; stream it when someone needs both
+  const liveSink = f.type === 'json' || search ? null : ctx.live;
+  if (search) {
+    reason += `; tool search: ${search.count} of ${search.of} tools sent`;
+    kif.tool_search = { sent: search.count, of: search.of, searched: search.searched };
+  }
   const path = [], failures = [];
   let released = false, broken = null; // released: a byte of the answer is out; broken: the model whose stream then died
   let final = null, stopErr = null, budgetStop = null;
@@ -391,9 +402,14 @@ async function chat(body, ctx, sf) {
     // each rung holds its own worst case before it runs: an escalation the budget cannot cover does not happen
     const sent = forModel(m), lowered = kif.max_tokens_lowered;
     budgetStop = hold(ctx, m, sent);
-    const call = async b => liveSink ? liveAttempt({ m, sent: b, timer, stops, check: text => opening(body, text, f), write: liveSink.write,
+    const once = async b => liveSink ? liveAttempt({ m, sent: b, timer, stops, check: text => opening(body, text, f), write: liveSink.write,
       onRelease: lane => { released = true; named(m.id); Object.assign(kif, { served_by: { model: m.id, ...lane }, fallback, rule: reason, stream: LIVE }); } })
       : { resp: await callModel(m, b, timer) };
+    const call = b => search ? search.run(once, b, (resp, next) => { // a round that only searched is paid for like any other
+      attempts.push(att(m, resp));
+      const no = hold(ctx, m, next);
+      if (no) throw Object.assign(new Error(no), { status: 429 });
+    }) : once(b);
     if (budgetStop) { if (i) reason += `; escalation to ${m.id} stopped: ${budgetStop}`; break; }
     let got;
     // a declined tool call costs an unknown amount (the provider sends no usage with it): kept in the trail at 0 tokens
@@ -432,7 +448,7 @@ async function chat(body, ctx, sf) {
     rungAtts.push(attempts.at(-1));
     if (!liveSink) cutAtStop(resp);
     const g = await runGate(body, resp, f);
-    path.push({ tier: m.tier, model: m.id, ok: g.ok, reason: g.reason });
+    path.push({ tier: m.tier, model: m.id, ok: g.ok, reason: g.reason, lane: resp.lane?.lane, tried: resp.lane?.tried });
     if (!g.ok) failures.push({ model: m.id, reason: 'gate_failed', detail: g.reason });
     final = { m, resp, g, lowered };
     if (released) sendRest(liveSink, { ...resp, model: m.id });

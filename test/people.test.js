@@ -160,9 +160,9 @@ test('keys.js creates a person key and sets a budget', () => {
 });
 
 test('the hold is priced at the model the request starts on, not the dearest model', async () => {
-  // room for one call at gpt-oss-20b, but far less than one call at qwen3-32b (the dearest), let alone three rungs
+  // room for one call at gpt-oss-20b, but far less than one call at qwen3.8-27b (the dearest), let alone three rungs
   const cap = most('Question 6') * 1.2;
-  assert.ok(cap < most('Question 6', 'qwen3-32b'));
+  assert.ok(cap < most('Question 6', 'qwen3.8-27b'));
   const fay = person('acme', 'fay', cap);
   key('kif_fay', 'acme', fay);
   assert.equal((await ask('kif_fay', 'Question 6')).status, 200);
@@ -170,15 +170,15 @@ test('the hold is priced at the model the request starts on, not the dearest mod
 });
 
 test('an escalation step holds its own cost before it runs; one the budget cannot cover never happens', async () => {
-  // enough for the first rung (gpt-oss-20b) but not the next (qwen3-32b)
+  // enough for the first rung (gpt-oss-20b) but not the next (qwen3.8-27b)
   const gus = person('acme', 'gus', most('BAD_JSON 1', 'gpt-oss-20b', true) * 1.5);
   key('kif_gus', 'acme', gus);
   calls.length = 0;
   const r = await ask('kif_gus', 'BAD_JSON 1', true), j = await r.json();
   assert.equal(r.status, 200, 'the answer it has is returned, marked as failing its gate');
-  assert.deepEqual(calls, ['gpt-oss-20b'], 'qwen3-32b was never called');
+  assert.deepEqual(calls, ['gpt-oss-20b'], 'qwen3.8-27b was never called');
   assert.equal(j.kif.gate.passed, false);
-  assert.match(j.kif.rule, /escalation to qwen3-32b stopped: monthly budget/);
+  assert.match(j.kif.rule, /escalation to qwen3.8-27b stopped: monthly budget/);
   assert.ok(spent(gus) <= most('BAD_JSON 1', 'gpt-oss-20b', true) * 1.5);
   assert.equal(holds(gus), 0);
 });
@@ -191,13 +191,13 @@ test('with room, escalation runs, each step holding while the request is in flig
   await new Promise(r => setTimeout(r, 450)); // first rung answered (300 ms), second in flight
   assert.equal(holds(hal), 2, 'one hold per step taken so far');
   const j = await (await running).json();
-  assert.ok(calls.length >= 2 && calls[1] === 'qwen3-32b', 'escalated to the next tier: ' + calls);
+  assert.ok(calls.length >= 2 && calls[1] === 'qwen3.8-27b', 'escalated to the next tier: ' + calls);
   assert.equal(holds(hal), 0, 'all released once the ledger row is written');
   assert.ok(j.kif.cost_usd > 0);
 });
 
 test('two escalating requests at the same moment never take the budget past its limit', async () => {
-  const cap = most('BAD_JSON SLOW 3', 'gpt-oss-20b', true) * 2 + most('BAD_JSON SLOW 3', 'qwen3-32b', true) * 1.5;
+  const cap = most('BAD_JSON SLOW 3', 'gpt-oss-20b', true) * 2 + most('BAD_JSON SLOW 3', 'qwen3.8-27b', true) * 1.5;
   const ivy = person('acme', 'ivy', cap);
   key('kif_ivy', 'acme', ivy);
   const rs = await Promise.all([1, 2, 3].map(n => ask('kif_ivy', 'BAD_JSON SLOW ' + n, true)));

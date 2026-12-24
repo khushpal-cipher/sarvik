@@ -226,7 +226,7 @@ test('a slow opening is released after 1.5 seconds, not kept until 200 character
 test('an empty first model, or one that breaks before its opening is out, climbs before any byte; the call it made is still charged', async () => {
   plays.push(p => p.end(), p => { p.text(OPEN); p.end(); });
   let d = await drain(await live());
-  assert.deepEqual([d.text, d.kif.served_by.model, d.kif.gate.escalations], [OPEN, 'qwen3-32b', 1]);
+  assert.deepEqual([d.text, d.kif.served_by.model, d.kif.gate.escalations], [OPEN, 'qwen3.8-27b', 1]);
   assert.equal(JSON.parse(lastRow().attempts).length, 2);
   plays.push(p => { p.text('Ports'); setTimeout(p.cut, 30); }, p => { p.text(OPEN); p.end(); });
   d = await drain(await live());

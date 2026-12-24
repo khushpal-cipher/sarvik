@@ -153,9 +153,11 @@ For a stream with no checks at all, turn the gate off on `/v1/chat/completions` 
 Model ids from `models.json`:
 
 - `gpt-oss-20b` (tier 0)
-- `qwen3-32b` (tier 1)
+- `qwen3.8-27b` (tier 1; its old id `qwen3-32b` still works)
 - `gpt-oss-120b` (tier 2)
-- `llama-3.3-70b` (tier 2, Llama Community licence; OpenRouter's free list no longer has it, checked 2026-12-24)
+- `glm-4.7-flash` (tier 1, on Cloudflare; stands behind `qwen3.8-27b`)
+- `gemma-4-26b-a4b-it` (tier 1, on Cloudflare, then OpenRouter; only by name)
+- `nemotron-3.5-lightning` (tier 1, on OpenRouter; only by name)
 - `gemini-3.5-flash-lite` (tier 1, closed model, only by name)
 - `lfm-3-1.7b` (tier 0, only by name)
 - `openai-fast` (tier 0, keyless, Pollinations terms; used only when no keyed tier-0 model is configured)
@@ -182,7 +184,7 @@ Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_U
 
 ## Per-task model policy
 
-`task-policy.json` maps a task (`code`, `json`, `agent_step`, `text`) to a model before the router runs, and climbs to the next tier (max 3 rungs) on a failed gate or a 429/5xx/timeout. Every `route_reason` starts with the rule, e.g. `policy:code->qwen3-32b`, `override:header->gpt-oss-120b`, plus `fallback:rate_limited qwen3-32b->gpt-oss-120b` when it moves. Set the task with `x-{{SLUG}}-task: code` or `model: "{{SLUG}}/task:code"`, and override with `x-{{SLUG}}-model: {{SLUG}}/<id>` or `model: "{{SLUG}}/<id>"`.
+`task-policy.json` maps a task (`code`, `json`, `agent_step`, `text`) to a model before the router runs, and climbs to the next tier (max 3 rungs) on a failed gate or a 429/5xx/timeout. Every `route_reason` starts with the rule, e.g. `policy:code->qwen3.8-27b`, `override:header->gpt-oss-120b`, plus `fallback:rate_limited qwen3.8-27b->gpt-oss-120b` when it moves. Set the task with `x-{{SLUG}}-task: code` or `model: "{{SLUG}}/task:code"`, and override with `x-{{SLUG}}-model: {{SLUG}}/<id>` or `model: "{{SLUG}}/<id>"`.
 
 ## MCP server
 

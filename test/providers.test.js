@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { available, probeOllama, callModel, streamModel } from '../src/upstream.js';
-import { ladder } from '../src/taskpolicy.js';
+import { available, probeOllama, callModel, streamModel, cap, config } from '../src/upstream.js';
+import { ladder, decide } from '../src/taskpolicy.js';
 
 const pulled = new Set(['gpt-oss:20b']);
 // what the router does with available(): a stable sort by tier, then the first model of the lowest tier
@@ -76,7 +76,7 @@ test.after(close);
 test('a named_only model answers when named, and is never Auto\'s choice', async () => {
   const ask = async model => (await (await fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
     body: JSON.stringify({ model, messages: [{ role: 'user', content: 'ERROR_500_ALL' }] }) })).json()).error.failures.map(f => f.model);
-  const named = ['gemini-3.5-flash-lite', 'lfm-3-1.7b'];
+  const named = ['gemini-3.5-flash-lite', 'lfm-3-1.7b', 'gemma-4-26b-a4b-it', 'nemotron-3.5-lightning'];
   assert.ok(!(await ask('kif/auto')).some(m => named.includes(m)));
   for (const m of named) assert.equal((await ask('kif/' + m))[0], m);
 });
@@ -99,4 +99,82 @@ test('temperature reaches the provider unchanged on all three doors; out of rang
     }
     assert.equal(bodies.length, 0);
   }
+});
+
+test('a lane with a minute limit is asked for no more output than the limit leaves', () => {
+  assert.deepEqual(cap({ out: 1700 }, { max_tokens: 32000 }), { max_tokens: 1700 });
+  assert.deepEqual(cap({ out: 1700 }, { max_completion_tokens: 32000 }), { max_completion_tokens: 1700 });
+  assert.deepEqual(cap({ out: 1700 }, { max_tokens: 200 }), {}, 'a smaller wish stays as it is');
+  assert.deepEqual(cap({ out: 1700 }, {}), { max_tokens: 1700 });
+  assert.deepEqual(cap({}, { max_tokens: 32000 }), {});
+});
+
+test('every listed model has a lane when its keys are set, and none when they are not', () => {
+  const keys = { GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf' };
+  const live = available(keys, new Set(['gpt-oss:20b', 'gemma3:4b'])).map(m => m.id);
+  assert.deepEqual(config().models.map(m => m.id).filter(id => !live.includes(id)), []);
+  assert.deepEqual(available({ KIF_KEYLESS: '0' }, null), [], 'no key: shown as not live');
+  for (const m of config().models) for (const p of Object.keys(m.upstream)) assert.ok(config().providers[p] && m.lanes[p], `${m.id} on ${p}`);
+});
+
+test('a renamed model still answers to its old id', () => {
+  assert.equal(decide({ model: 'kif/qwen3-32b' }).pick, 'qwen3.8-27b');
+  assert.equal(decide({ header: 'qwen3-32b' }).pick, 'qwen3.8-27b');
+});
+
+test('a lane that refuses content: null gets an empty text next to a tool call; the others get the conversation as it came', async () => {
+  const sent = [], srv = http.createServer((q, r) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { sent.push(JSON.parse(raw).messages[1].content);
+    r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage: {} })); }); }).listen(0);
+  await new Promise(r => srv.once('listening', r));
+  const url = `http://127.0.0.1:${srv.address().port}`, find = env => available({ KIF_KEYLESS: '0', ...env }, null).find(m => m.id === 'gpt-oss-20b');
+  const cf = find({ CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: url }), groq = { ...find({ GROQ_API_KEY: 'k' }) };
+  groq.providers = groq.providers.map(p => ({ ...p, base_url: url }));
+  const body = { messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: null, tool_calls: [] }, { role: 'tool', tool_call_id: 'a', content: 'x' }] };
+  try { await callModel(cf, body); await streamModel(cf, body, null, () => {}, () => {}); await callModel(groq, body); } finally { srv.close(); }
+  assert.deepEqual(sent, ['', '', null]);
+});
+
+// ---- items 49 and P5: lanes that are resting or have no room ----
+const { laneReset } = await import('../src/upstream.js');
+async function twoLanes(first, need) { // a model with two lanes; first(res, n) writes the first one's n-th answer
+  const hits = [], serve = (name, fn) => { let n = 0; const s = http.createServer((q, r) => { q.resume(); q.on('end', () => { hits.push(name); r.setHeader('content-type', 'application/json'); fn(r, ++n); }); }).listen(0);
+    return new Promise(ok => s.once('listening', () => ok(s))); };
+  const ok = r => r.end(JSON.stringify({ choices: [{ message: { content: 'fine' }, finish_reason: 'stop' }], usage: {} }));
+  const a = await serve('a', (r, n) => first(r, n, ok)), b = await serve('b', ok), url = s => `http://127.0.0.1:${s.address().port}`;
+  const lane = (name, s) => ({ name, base_url: url(s), model: 'same-model', tpm: name === 'a' ? 8000 : undefined, need });
+  return { hits, model: { id: 'same-model', providers: [lane('a', a), lane('b', b)] }, only: { id: 'same-model', providers: [lane('a', a)] }, end: () => { a.close(); b.close(); laneReset(); } };
+}
+const go = { whole: async m => (await callModel(m, { messages: [] })).lane, stream: async m => { let l; await streamModel(m, { messages: [] }, null, x => { l = x; }, () => {}, 3); return l; } };
+
+for (const [how, call] of Object.entries(go)) test(`a lane that answered 429 is passed over by the next call, and used again when its rest is over (${how})`, async () => {
+  const t = await twoLanes((r, n, ok) => n === 1 ? r.writeHead(429, { 'retry-after': '0.3' }).end('{}') : ok(r));
+  try {
+    assert.deepEqual(await call(t.model), { lane: 'b', region: undefined, tried: ['a 429'] }, 'the reply names the lane that answered');
+    assert.equal((await call(t.model)).lane, 'b');
+    assert.deepEqual(t.hits, ['a', 'b', 'b'], 'the resting lane was not asked again');
+    await new Promise(r => setTimeout(r, 320));
+    assert.equal((await call(t.model)).lane, 'a');
+  } finally { t.end(); }
+});
+
+test('a lane with 0 tokens left is passed over before the call; so is one with too few for this request', async () => {
+  for (const [left, need] of [['0', 100], ['2000', 6000]]) {
+    const t = await twoLanes((r, n, ok) => { r.setHeader('x-ratelimit-remaining-tokens', left); r.setHeader('x-ratelimit-remaining-requests', '50'); ok(r); }, need);
+    try { await go.whole(t.model); assert.equal((await go.whole(t.model)).lane, 'b'); assert.deepEqual(t.hits, ['a', 'b']); } finally { t.end(); }
+  }
+});
+
+test('no requests left for the day: passed over until the time the provider gave', async () => {
+  const t = await twoLanes((r, n, ok) => { r.setHeader('x-ratelimit-remaining-requests', '0'); r.setHeader('x-ratelimit-reset-requests', '17h2m24s'); ok(r); }, 10);
+  try { await go.whole(t.model); await go.whole(t.model); assert.deepEqual(t.hits, ['a', 'b']); } finally { t.end(); }
+});
+
+test('with no other lane it waits a moment when that is enough, and asks anyway when it is not', async () => {
+  const t = await twoLanes((r, n, ok) => { if (n === 1) r.writeHead(429, { 'retry-after': '0.2' }).end('{}'); else if (n === 3) r.writeHead(429, { 'retry-after': '40' }).end('{}'); else ok(r); });
+  try {
+    await assert.rejects(go.whole(t.only), { status: 429 });
+    let t0 = Date.now(); await go.whole(t.only); assert.ok(Date.now() - t0 >= 150, 'waited');
+    await assert.rejects(go.whole(t.only), { status: 429 });
+    t0 = Date.now(); await go.whole(t.only); assert.ok(Date.now() - t0 < 2000, 'did not wait 40 seconds');
+  } finally { t.end(); }
 });

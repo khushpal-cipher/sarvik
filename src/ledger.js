@@ -33,6 +33,14 @@ export const monthStart = (now = new Date()) => Date.UTC(now.getUTCFullYear(), n
 export const personSpent = (id, since = monthStart()) =>
   db.prepare('select coalesce(sum(actual_usd),0) s, count(*) n from requests where person_id=? and ts>=?').get(id, since);
 
+// What a key, a person or an organisation has spent this month, and what its running calls still hold. An
+// organisation's id is teamId(team). A hold older than ttl belongs to a request that died: it no longer counts.
+const COL = { key: 'key_id', person: 'person_id', org: 'team' };
+export const used = (kind, id, ttl, now = Date.now()) => db.prepare(`select
+  (select coalesce(sum(actual_usd),0) from requests where ${COL[kind]}=:id and ts>=:start) spent,
+  (select coalesce(sum(amount_usd),0) from reservations where ${COL[kind]}=:id and created>=:alive) held`)
+  .get({ id, start: monthStart(new Date(now)), alive: now - ttl });
+
 // An organisation's spend: the sum of its members (the people of its team) this month, plus their holds.
 const orgUsed = `(select coalesce(sum(actual_usd),0) from requests where person_id in (select id from people where team=:team) and ts>=:start)
       + (select coalesce(sum(amount_usd),0) from reservations where person_id in (select id from people where team=:team))`;

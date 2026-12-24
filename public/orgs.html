@@ -43,6 +43,15 @@
         <div><label for="mcap">Monthly budget, USD (empty for none)</label><input id="mcap" type="number" min="0" step="any"></div>
         <button type="submit">Add member or change budget</button>
       </form>
+      <form id="teamkey">
+        <div><label for="kscopes">Team key, for a service</label><select id="kscopes">
+          <option value="chat,usage:own">Send requests, see its own usage</option>
+          <option value="usage:team">See this organisation's usage</option>
+          <option value="admin">Admin: every organisation and setting</option>
+        </select></div>
+        <div><label for="kcap">Monthly cap, USD (empty for none)</label><input id="kcap" type="number" min="0" step="any"></div>
+        <button type="submit">Create key</button>
+      </form>
       <p id="newkey" hidden></p>
       <div class="wrap"><table id="members"></table></div>
     </section>
@@ -108,13 +117,21 @@ function keysOf(m) {
   const list = document.createElement('div');
   for (const k of m.keys) {
     const name = k.prefix ? k.prefix + '…' : k.key_id, row = document.createElement('div');
-    row.append(Object.assign(document.createElement('code'), { textContent: name }), ' ', k.revoked ? 'revoked' : act(`Revoke ${name}`,
+    row.append(Object.assign(document.createElement('code'), { textContent: name }), ` ${k.scopes.join(', ')} `, k.revoked ? 'revoked' : act(`Revoke ${name}`,
       `Revoke the key ${name} of ${m.person}? It stops working at once and cannot be turned back on.`, () => api(`/api/keys/${encodeURIComponent(k.key_id)}/revoke`, {}), `Revoked ${name}.`));
     list.append(row);
   }
   return m.keys.length ? list : 'none';
 }
 const cap = v => v === '' ? null : Number(v);
+const showOnce = (label, secret) => { $('newkey').hidden = false; $('newkey').replaceChildren(label, Object.assign(document.createElement('code'), { textContent: secret })); };
+$('teamkey').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    const k = await api('/api/keys', { team: current, scopes: $('kscopes').value, monthly_cap_usd: cap($('kcap').value) });
+    showOnce(`Key for ${current}, shown this once: `, k.key); $('teamkey').reset(); status('Created a key for ' + current + '.');
+  } catch (err) { status(err.message, true); }
+});
 $('login').addEventListener('submit', e => { e.preventDefault(); sessionStorage.setItem('kif_admin', $('key').value); load(); });
 $('create').addEventListener('submit', async e => {
   e.preventDefault();
@@ -126,7 +143,7 @@ $('member').addEventListener('submit', async e => {
   try {
     const m = await api('/api/orgs/' + encodeURIComponent(current) + '/members', { person: $('mname').value, monthly_cap_usd: cap($('mcap').value) });
     $('newkey').hidden = !m.key;
-    if (m.key) { $('newkey').replaceChildren(`Key for ${m.person}, shown this once: `, Object.assign(document.createElement('code'), { textContent: m.key })); }
+    if (m.key) showOnce(`Key for ${m.person}, shown this once: `, m.key);
     $('member').reset(); await load(); status(`Saved ${m.person}: ${usd(m.monthly_cap_usd)} a month.`);
   } catch (err) { status(err.message, true); }
 });

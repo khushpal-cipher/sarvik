@@ -249,3 +249,32 @@ test('keys.js lists and revokes, by prefix or, for a key made before prefixes we
   assert.match(run('list', 'acme'), /revoked/);
   assert.throws(() => run('revoke', 'nope'));
 });
+
+// ---- item 199: a key reads its own limits ----
+const meOf = async k => (await fetch(base + '/v1/me', { headers: { authorization: 'Bearer ' + k } })).json();
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is ${b}`);
+
+test('GET /v1/me: left is the cap minus what is spent and what is held, and no other key shows in it', async () => {
+  const mia = person('acme', 'mia', 0.5), noa = person('acme', 'noa', 0.123);
+  key('kif_mia', 'acme', mia); key('kif_noa', 'acme', noa);
+  db.prepare('update keys set monthly_cap_usd=0.01 where hash=?').run(sha('kif_mia'));
+  db.prepare('update keys set monthly_cap_usd=0.077 where hash=?').run(sha('kif_noa'));
+  const r = await ask('kif_mia', 'Question 1');
+  near(Number(r.headers.get('x-kif-cap-left-usd')), 0.01 - ONE);
+  const running = ask('kif_mia', 'SLOW 1');
+  await new Promise(r => setTimeout(r, 150));
+  const m = await meOf('kif_mia'), p = m.person_budget;
+  assert.ok(p.held_usd > 0, 'the running call is held');
+  near(p.held_usd, most('SLOW 1'));
+  near(p.left_usd, 0.5 - ONE - p.held_usd);
+  near(m.key.left_usd, 0.01 - m.key.spent_usd - m.key.held_usd);
+  near(m.key.spent_usd, ONE);
+  assert.match(m.resets_at, /-01T00:00:00\.000Z$/);
+  assert.doesNotMatch(JSON.stringify(m), /0\.123|0\.077|noa/, "another person's and another key's limits are not in it");
+  assert.equal(m.organisation, undefined, 'the organisation needs usage:team');
+  assert.equal((await running).status, 200);
+  assert.equal((await meOf('kif_mia')).person_budget.held_usd, 0);
+  const free = await meOf('kif_shared');
+  assert.deepEqual([free.key.monthly_cap_usd, free.key.left_usd, free.person_budget], [null, null, undefined], 'no cap: nothing is left to count');
+  assert.equal((await ask('kif_shared', 'Question 1')).headers.get('x-kif-cap-left-usd'), null);
+});

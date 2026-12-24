@@ -16,16 +16,35 @@ const cap = v => {
   if (!Number.isFinite(n) || n < 0) throw bad(400, '"monthly_cap_usd" must be a number of dollars, 0 or more, or null for no cap');
   return n;
 };
+// What a key may do. A key made before rights existed, or without naming any, gets the first two.
+export const SCOPES = ['chat', 'usage:own', 'usage:team', 'admin'];
+export const scopesOf = s => s ? s.split(',') : SCOPES.slice(0, 2);
+const INCLUDES = { admin: ['usage:team', 'usage:own'], 'usage:team': ['usage:own'] }; // admin does not include chat: it spends money
+export const allow = (a, scope) => a.scopes.some(s => s === scope || INCLUDES[s]?.includes(scope));
+const scopeList = v => {
+  const s = [].concat(v ?? []).flatMap(x => String(x).split(',')).map(x => x.trim()).filter(Boolean);
+  const bad1 = s.find(x => !SCOPES.includes(x));
+  if (bad1) throw bad(400, `unknown right "${bad1}": the rights are ${SCOPES.join(', ')}`);
+  return s.length ? SCOPES.filter(x => s.includes(x)).join(',') : null;
+};
 // A new key: returned whole this once, stored as its hash and its first characters, so it can be told apart and revoked.
-export function issueKey({ team, personId = null, cap = null, expires = null }) {
+export function issueKey({ team, personId = null, cap = null, expires = null, scopes = null }) {
+  scopes = scopeList(scopes);
   const key = KEY_PREFIX + crypto.randomBytes(32).toString('base64url'), prefix = key.slice(0, KEY_PREFIX.length + 6);
-  db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix) values (?,?,?,?,?,?,?)')
-    .run(crypto.createHash('sha256').update(key).digest('hex'), team, Date.now(), cap, expires, personId, prefix);
-  return { key, prefix };
+  db.prepare('insert into keys (hash, team, created, monthly_cap_usd, expires_at, person_id, prefix, scopes) values (?,?,?,?,?,?,?,?)')
+    .run(crypto.createHash('sha256').update(key).digest('hex'), team, Date.now(), cap, expires, personId, prefix, scopes);
+  return { key, prefix, scopes: scopesOf(scopes) };
 }
 // key_id is the start of the hash, the same id the ledger keeps; keys made before prefixes were kept have only that
-const KEYS = `select k.prefix, substr(k.hash,1,8) key_id, k.team, p.person, k.created, k.expires_at, k.revoked from keys k left join people p on p.id = k.person_id`;
+const KEYS = `select k.prefix, substr(k.hash,1,8) key_id, k.team, p.person, k.created, k.expires_at, k.revoked, k.scopes from keys k left join people p on p.id = k.person_id`;
 export const listKeys = team => team == null ? db.prepare(KEYS + ' order by k.created, k.rowid').all() : db.prepare(KEYS + ' where k.team=? order by k.created, k.rowid').all(team);
+
+// POST /api/keys { team, scopes, monthly_cap_usd }: a key that belongs to a team and to no person. This is how the
+// first admin key is made, with KIF_ADMIN_KEY.
+export function createKey(body = {}) {
+  const team = name(body.team, 'the team name');
+  return { team, ...issueKey({ team, cap: cap(body.monthly_cap_usd), scopes: body.scopes }) };
+}
 
 // Revokes the one key with this prefix or key_id. Its row and its ledger rows stay; a call already running finishes.
 export function revokeKey(id) {
@@ -64,10 +83,10 @@ export function getOrg(t) {
   const start = monthStart();
   const people = db.prepare('select id, person, monthly_cap_usd, removed from people where team=? order by person').all(t).map(p => ({ ...p, ...spend.get(p.id, start) }));
   const sum = list => +list.reduce((s, m) => s + m.spent_usd, 0).toFixed(8);
-  const keysOf = db.prepare('select prefix, substr(hash,1,8) key_id, created, revoked from keys where person_id=? order by created, rowid');
+  const keysOf = db.prepare('select prefix, substr(hash,1,8) key_id, created, revoked, scopes from keys where person_id=? order by created, rowid');
   // people who left are not listed, but what they spent this month still counts against the cap
   return { name: o.team, monthly_cap_usd: o.monthly_cap_usd, spent_usd: sum(people), removed_spent_usd: sum(people.filter(p => p.removed)),
-    members: people.filter(p => !p.removed).map(({ id, removed, ...m }) => ({ ...m, keys: keysOf.all(id) })) };
+    members: people.filter(p => !p.removed).map(({ id, removed, ...m }) => ({ ...m, keys: keysOf.all(id).map(k => ({ ...k, scopes: scopesOf(k.scopes) })) })) };
 }
 
 export const listOrgs = () => db.prepare('select team from orgs order by team').all().map(o => {

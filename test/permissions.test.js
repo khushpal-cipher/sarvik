@@ -118,3 +118,73 @@ test('no access list: a synced source is closed to everyone until a list is set'
   await syncSource({ name: 'unlisted-docs', type: 'gdocs', documents: ['doc-returns'], access: { teams: ['acme'] } }, { env: ENV });
   assert.deepEqual((await ask(ACME, 'unlisted-docs', RETURNS)).used, ['unlisted-docs']);
 });
+
+// ---- item 198: what a key may do ----
+const { routes } = await import('../src/server.js');
+const { issueKey } = await import('../src/orgs.js');
+const { base, KEY } = await import('./helpers.js');
+const call = (method, path, headers, body) => fetch(base + path, { method, headers: { 'content-type': 'application/json', ...headers }, ...(method !== 'GET' && method !== 'DELETE' && { body: JSON.stringify(body ?? {}) }) });
+const Q = { model: 'kif/gpt-oss-20b', max_tokens: 20, messages: [{ role: 'user', content: 'hello' }] };
+db.prepare('insert into orgs (team, monthly_cap_usd, created) values (?,?,?)').run('rights', 5, Date.now());
+const WHO = Object.fromEntries(['chat', 'usage:own', 'usage:team', 'admin'].map(s => [s, issueKey({ team: 'rights', scopes: s }).key]));
+WHO.old = KEY; // made before rights existed: chat and usage:own
+WHO.revoked = issueKey({ team: 'rights', scopes: 'chat,usage:own,usage:team,admin' }).key;
+db.prepare('update keys set revoked=1 where hash=?').run(crypto.createHash('sha256').update(WHO.revoked).digest('hex'));
+const open = Array(8).fill(200), chatOnly = ok => [401, ok, 403, 403, 403, ok, 401, 401], anyKey = ok => [401, ok, ok, ok, ok, ok, 401, 401], adminOnly = ok => [401, 403, 403, 403, ok, 403, 401, ok];
+//                                          who asks: [nobody, chat, usage:own, usage:team, admin, old key, revoked key, KIF_ADMIN_KEY]
+const TABLE = {
+  ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/dashboard', '/chat', '/orgs', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
+  'GET /docs/*': { path: '/docs/models', expect: open }, 'GET /assets/*': { path: '/assets/site.css', expect: open },
+  'POST /v1/chat/completions': { body: Q, expect: chatOnly(200) }, 'POST /v1/messages': { body: Q, expect: chatOnly(200) },
+  'POST /v1/responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) }, 'POST /responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) },
+  'POST /v1/messages/count_tokens': { body: Q, expect: anyKey(200) },
+  'GET /v1/models': { expect: anyKey(200) }, 'GET /v1/models/*': { path: '/v1/models/kif%2Fauto', expect: anyKey(200) },
+  'GET /v1/me': { expect: [401, 403, 200, 200, 200, 200, 401, 401] },
+  'POST /api/chat/files': { body: {}, expect: chatOnly(400) },
+  'GET /api/chats': { expect: chatOnly(200) }, 'GET /api/chats/*': { path: '/api/chats/no-such-chat', expect: chatOnly(404) }, 'PUT /api/chats/*': { path: '/api/chats/x', body: {}, expect: chatOnly(400) },
+  'GET /api/stats': { expect: adminOnly(200) }, 'GET /api/orgs': { expect: adminOnly(200) }, 'POST /api/orgs': { body: { name: '../x' }, expect: adminOnly(400) },
+  'GET /api/orgs/*': { path: '/api/orgs/rights', expect: [401, 403, 403, 200, 200, 403, 401, 200] },
+  'POST /api/orgs/*': { path: '/api/orgs/nobody/members', body: { person: 'x' }, expect: adminOnly(404) },
+  'DELETE /api/orgs/*': { path: '/api/orgs/nobody/members/x', expect: adminOnly(404) },
+  'POST /api/keys': { body: {}, expect: adminOnly(400) }, 'POST /api/keys/*': { path: '/api/keys/none/revoke', expect: adminOnly(404) },
+  'POST /mcp': { body: { jsonrpc: '2.0', id: 1, method: 'ping' }, expect: anyKey(200) }, 'GET /mcp': { expect: Array(8).fill(405) },
+};
+const ASKERS = [{}, ...['chat', 'usage:own', 'usage:team', 'admin', 'old', 'revoked'].map(n => ({ authorization: 'Bearer ' + WHO[n] })), { 'x-admin-key': 'admin-secret' }];
+
+test('every route by every right: the table covers all routes, and each answers with the expected status', async () => {
+  assert.deepEqual(Object.keys(TABLE).sort(), Object.keys(routes).sort(), 'a new route needs a line here');
+  for (const [route, { path, body, expect }] of Object.entries(TABLE)) {
+    const [method, p] = route.split(' '), got = [];
+    for (const h of ASKERS) { const r = await call(method, path ?? p, h, body); await r.text(); got.push(r.status); }
+    assert.deepEqual(got, expect, route);
+  }
+});
+
+test('usage:team opens its own organisation only; an admin key works in x-admin-key too; a refusal names the right', async () => {
+  db.prepare('insert into orgs (team, monthly_cap_usd, created) values (?,?,?)').run('rights-b', 5, Date.now());
+  const other = await call('GET', '/api/orgs/rights-b', { authorization: 'Bearer ' + WHO['usage:team'] });
+  assert.deepEqual([other.status, (await other.json()).error.code], [403, 'permission_denied']);
+  assert.equal((await call('GET', '/api/stats', { 'x-admin-key': WHO.admin })).status, 200);
+  assert.equal((await call('GET', '/api/stats', { 'x-admin-key': WHO.chat })).status, 403);
+  assert.equal((await call('GET', '/api/stats', { 'x-admin-key': 'wrong' })).status, 401);
+  const no = await call('POST', '/v1/messages', { authorization: 'Bearer ' + WHO.admin }, Q);
+  assert.deepEqual(await no.json(), { type: 'error', error: { type: 'permission_error', message: 'this key does not have the right "chat"', code: 'permission_denied' } });
+});
+
+test('KIF_ADMIN_KEY makes the first admin key; only an admin can make a key; an unknown right is refused', async () => {
+  const first = await (await call('POST', '/api/keys', { 'x-admin-key': 'admin-secret' }, { team: 'rights', scopes: ['admin'] })).json();
+  assert.deepEqual(first.scopes, ['admin']);
+  const second = await call('POST', '/api/keys', { authorization: 'Bearer ' + first.key }, { team: 'rights', scopes: ['chat'], monthly_cap_usd: 1 });
+  assert.equal(second.status, 200);
+  const k = await second.json();
+  assert.equal((await call('POST', '/api/keys', { authorization: 'Bearer ' + k.key }, { team: 'rights', scopes: ['admin'] })).status, 403);
+  assert.equal((await call('POST', '/api/keys', { 'x-admin-key': 'admin-secret' }, { team: 'rights', scopes: ['root'] })).status, 400);
+});
+
+test('MCP over HTTP offers each key the tools its rights allow, and refuses the others when called', async () => {
+  const rpc = async (k, method, params) => (await call('POST', '/mcp', { authorization: 'Bearer ' + k }, { jsonrpc: '2.0', id: 1, method, params })).json();
+  const tools = async k => (await rpc(k, 'tools/list')).result.tools.map(t => t.name);
+  assert.deepEqual(await Promise.all(['chat', 'usage:own', 'usage:team', 'admin', 'old'].map(n => tools(WHO[n]))), [['ask'], [], [], ['status', 'cost_by_tag'], ['ask']]);
+  assert.match((await rpc(WHO.admin, 'tools/call', { name: 'ask', arguments: { prompt: 'hi' } })).error.message, /right "chat"/);
+  assert.match((await rpc(WHO.chat, 'tools/call', { name: 'status', arguments: {} })).error.message, /needs the admin key/);
+});

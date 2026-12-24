@@ -30,6 +30,8 @@ ${table(['Route', 'What it does', 'Key'], [
   [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
+  [c('GET /v1/me'), `What this key may do and what it has left this month. See <a href="/docs/keys#me">What a key has left</a>.`, 'gateway key'],
+  [`${c('POST /api/keys')}, ${c('POST /api/keys/{prefix}/revoke')}`, `Make or revoke a key. See <a href="/docs/keys#rights">What a key may do</a>.`, 'admin key'],
   [c('GET /api/stats'), 'The ledger totals behind the dashboard.', 'admin key'],
   [`${c('GET /api/config')}, ${c('GET /api/settings')}`, 'Models, prices, providers and the settings in use. No secret values, only the names of the variables.', 'none'],
   [c('POST /mcp'), 'The MCP tools over HTTP, from a local origin only.', 'gateway key'],
@@ -67,13 +69,27 @@ ${table(['Status', 'Code', 'When'], [
   ['401', c('authentication_error'), 'No key, or a key the ledger does not know.'],
   ['401', c('key_expired'), 'The key passed its expiry.'],
   ['401', c('key_revoked'), `The key was revoked: ${c('node scripts/keys.js list')} shows every key's id, ${c('node scripts/keys.js revoke <prefix or key id>')} revokes one, as does ${c('POST /api/keys/{prefix}/revoke')} with the admin key. A call already running finishes; the ledger rows stay.`],
+  ['403', c('permission_denied'), `The key does not have the right this route needs. See <a href="#rights">What a key may do</a>.`],
   ['429', c('quota_exceeded'), `The key's monthly cap is reached. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
   ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests in one minute for this key (default 600, 0 turns it off). ${c('retry-after')} says when the window ends.`],
 ])}
 <p>At most ${c('KIF_CONCURRENCY')} calls of one key run at the same moment (default 64, 0 turns it off). One more gets a 429 ${c('too_many_concurrent')} with ${c('retry-after: 1')}. The place is free again when the answer is out or the client has hung up. Each gateway process keeps this count for itself.</p>
 <p>The rate limit counts in the gateway process: it resets on restart and is not shared between several gateway processes.</p>
+${h2('rights', 'What a key may do')}
+${table(['Right', 'Opens'], [
+  [c('chat'), `Every door that sends a request to a model, saved chats, attached files, and the ${c('ask')} tool.`],
+  [c('usage:own'), c('GET /v1/me') + ', this key only.'],
+  [c('usage:team'), `${c('GET /api/orgs/{name}')} of its own organisation, and the organisation's figures in ${c('/v1/me')}.`],
+  [c('admin'), `Everything the admin key opens, for every organisation. It includes both usage rights, not ${c('chat')}.`],
+])}
+<p>A key made without naming any right gets ${c('chat')} and ${c('usage:own')}, and so does every key made before rights existed. Name others with ${c('node scripts/keys.js create acme --scopes admin')} or over HTTP:</p>
+${pre(`
+curl -X POST ${BASE}/api/keys -H "x-admin-key: $KIF_ADMIN_KEY" \\
+  -H "content-type: application/json" -d '{"team": "acme", "scopes": ["admin"]}'`)}
+${h2('me', 'What a key has left')}
+<p>${c('GET /v1/me')} returns the key's team, person, rights and ${c('expires_at')}, when the month ends (${c('resets_at')}), and for the key and its person: ${c('monthly_cap_usd')}, ${c('spent_usd')}, ${c('held_usd')} (what running calls could still cost) and ${c('left_usd')}. Left is the cap minus the other two; without a cap it is ${c('null')}. An answer of a key with a cap also carries ${c(H + 'cap-left-usd')}: the smaller of what the key and its person have left. On a live stream it is what was left when the stream began.</p>
 ${h2('admin', 'The admin key')}
-<p>Set ${c('KIF_ADMIN_KEY')} before starting the gateway and send it as ${c('x-admin-key')}. It is needed for ${c('/api/stats')}, every ${c('/api/orgs')} route, and the ${c('status')} and ${c('cost_by_tag')} MCP tools over HTTP. Without the variable those routes answer ${c('403')}; with a wrong key, ${c('401')}. The dashboard and the organisations page ask for it and keep it in the browser tab's session storage only.</p>
+<p>Set ${c('KIF_ADMIN_KEY')} before starting the gateway and send it as ${c('x-admin-key')}. A gateway key with the right ${c('admin')} works in the same place, so the shared one is only needed to make the first of those. It is needed for ${c('/api/stats')}, every ${c('/api/orgs')} route, and the ${c('status')} and ${c('cost_by_tag')} MCP tools over HTTP. Without the variable those routes answer ${c('403')}; with a wrong key, ${c('401')}. The dashboard and the organisations page ask for it and keep it in the browser tab's session storage only.</p>
 ${h2('correlation', 'Correlation ids')}
 <p>Every response, refusals included, carries ${c('x-correlation-id')}, ${c('x-request-id')} and ${c('request-id')} with one value. Send your own ${c('x-correlation-id')} (1 to 128 letters, digits, ${c('_ . : -')}) to have it used; otherwise the gateway makes one. It is also written to the ledger row and to ${c('correlation_id')} in the metadata block.</p>
 ${h2('idempotency', 'Idempotency-Key')}
@@ -503,6 +519,7 @@ ${h2('stream', 'On a stream')}
 ${table(['Header', 'Value'], [
   [c(H + 'stream'), `${c('live')} (checked, sent as it arrives), ${c('buffered')} (held whole) or ${c('raw')} (gate off).`],
   [c(H + 'gate'), `${c('off')} on a raw stream.`],
+  [c(H + 'cap-left-usd'), 'What the key, or its person if that is less, has left this month. Only when one of them has a cap.'],
 ])}
 ${h2('every', 'On every response')}
 ${table(['Header', 'Value'], [

@@ -8,8 +8,8 @@ import { fromResponses, hostedTools, toResponse, toResponseSse, responsesSink } 
 import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
 import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
-import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
-import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey } from './orgs.js';
+import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
+import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, allow, scopesOf } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { lastUser } from './cache.js';
 import { resolveTags } from './tagging.js';
@@ -49,20 +49,19 @@ const page = (res, file) => {
 const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rate_limit_error', no_provider: 'overloaded_error',
   upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error', gate_failed: 'invalid_request_error',
   key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', too_many_concurrent: 'rate_limit_error', payload_too_large: 'request_too_large',
-  first_output_timeout: 'api_error', stall_timeout: 'api_error', model_not_found: 'api_error' };
+  first_output_timeout: 'api_error', stall_timeout: 'api_error', model_not_found: 'api_error', permission_denied: 'permission_error' };
 const aerr = (res, status, message, code, headers, param) =>
   send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code] ?? 'invalid_request_error', message, code, ...(param && { param }) } }, headers);
 
-export function auth(req) {
-  const key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1];
+export function auth(req, key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1]) {
   if (!key) return null;
   const hash = sha(key);
-  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
+  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.scopes, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
     from keys k left join people p on p.id = k.person_id left join orgs o on o.team = k.team where k.hash=?`).get(hash);
-  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd,
+  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), expires: row.expires_at,
     personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
     // the organisation cap is on the sum of its members, so it applies to keys that belong to a person
-    orgCap: row.person_id ? row.org_cap ?? null : null,
+    orgCap: row.person_id ? row.org_cap ?? null : null, teamCap: row.org_cap ?? null,
     revoked: row.revoked != null, expired: row.expires_at != null && row.expires_at <= Date.now() };
 }
 
@@ -72,6 +71,22 @@ function overCap(a, now = new Date()) {
   const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
   const spent = db.prepare('select coalesce(sum(actual_usd),0) s from requests where key_id=? and ts>=?').get(a.keyId, start).s;
   return spent >= a.monthlyCap ? Math.ceil((next - now) / 1000) : 0;
+}
+// GET /v1/me: this key's own limits, and its person's. The organisation's figures are for keys that may read team usage.
+function me(a) {
+  const now = new Date();
+  const limit = (kind, id, cap) => { const u = used(kind, id, holdTtlMs());
+    return { monthly_cap_usd: cap, spent_usd: r8(u.spent), held_usd: r8(u.held), left_usd: cap == null ? null : Math.max(0, r8(cap - u.spent - u.held)) }; };
+  return { key_id: a.keyId, team: a.team, person: a.person, scopes: a.scopes, expires_at: a.expires && new Date(a.expires).toISOString(),
+    resets_at: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(), key: limit('key', a.keyId, a.monthlyCap),
+    ...(a.personId && { person_budget: limit('person', a.personId, a.personCap) }),
+    ...(allow(a, 'usage:team') && { organisation: limit('org', teamId(a.team), a.teamCap) }) };
+}
+// What x-kif-cap-left-usd says: the smaller of what the key and its person have left, or nothing without either cap.
+function capLeft(a) {
+  if (a.monthlyCap == null && a.personCap == null) return null;
+  const m = me(a);
+  return Math.min(m.key.left_usd ?? Infinity, m.person_budget?.left_usd ?? Infinity).toFixed(8);
 }
 // The person's limit covers every key they hold, from the same ledger rows.
 const toNextMonth = (now = new Date()) => Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now) / 1000);
@@ -133,10 +148,10 @@ function limited(a) {
 // shortcut: in memory, per process, so a crash cannot leave a slot taken; several processes each allow this many
 const running = new Map();
 const concurrency = () => Number(process.env.KIF_CONCURRENCY ?? 64);
-function enter(a, res) {
+function enter(a, res, scope) {
   const max = concurrency(), n = running.get(a?.keyId) ?? 0;
   const no = badKey(a) ?? (max && n >= max // before the rate limit, so a call refused here does not use up the minute
-    ? [429, `this key already has ${n} calls running, and ${max} is the most: wait for one to end`, 'too_many_concurrent', { 'retry-after': '1' }] : admit(a));
+    ? [429, `this key already has ${n} calls running, and ${max} is the most: wait for one to end`, 'too_many_concurrent', { 'retry-after': '1' }] : admit(a, scope));
   if (no) return no;
   running.set(a.keyId, n + 1);
   let held = true;
@@ -171,13 +186,19 @@ async function idempotent(req, a, door, body, run) {
 
 // Key checks every spending door shares: a valid unexpired key, the key's monthly cap, the rate limit.
 // Returns null, or [status, message, code, headers] for the door to send in its own error shape.
-// null, or the [status, message, code] that refuses a request without the admin key
-function notAdmin(req) {
-  const want = process.env.KIF_ADMIN_KEY, got = req.headers['x-admin-key'];
-  if (!want) return [403, 'KIF_ADMIN_KEY is not set', 'authentication_error'];
-  if (typeof got !== 'string' || !eq(got, want)) return [401, 'bad admin key', 'authentication_error'];
-  return null;
+// Who asks: KIF_ADMIN_KEY in x-admin-key has the admin right; anything else there, or a key sent the usual way, is a gateway key.
+function who(req) {
+  const root = process.env.KIF_ADMIN_KEY, got = req.headers['x-admin-key'];
+  return typeof got !== 'string' ? auth(req) : root && eq(got, root) ? { scopes: ['admin'] } : auth(req, got);
 }
+// null, or the [status, message, code] that refuses a request whose key lacks a right. team: usage:team opens this team only.
+const lacks = (a, scope) => allow(a, scope) ? null : [403, `this key does not have the right "${scope}"`, 'permission_denied'];
+function refused(req, scope, team) {
+  const a = who(req), admin = scope === 'admin';
+  if (!a && admin) return process.env.KIF_ADMIN_KEY ? [401, 'bad admin key', 'authentication_error'] : [403, 'KIF_ADMIN_KEY is not set', 'authentication_error'];
+  return badKey(a) ?? lacks(a, scope) ?? (scope === 'usage:team' && a.team !== team ? lacks(a, 'admin') : null);
+}
+const notAdmin = req => refused(req, 'admin');
 // what is wrong with the key itself, or null
 function badKey(a) {
   if (!a) return [401, 'invalid API key', 'authentication_error'];
@@ -185,8 +206,8 @@ function badKey(a) {
   if (a.expired) return [401, 'this gateway key has expired', 'key_expired'];
   return null;
 }
-function admit(a) {
-  const no = badKey(a);
+function admit(a, scope = 'chat') {
+  const no = badKey(a) ?? (scope && lacks(a, scope));
   if (no) return no;
   const capWait = overCap(a);
   if (capWait) return [429, `monthly cap of $${a.monthlyCap} reached for this key`, 'quota_exceeded', { 'retry-after': String(capWait) }];
@@ -219,6 +240,7 @@ function personBudget(a, chat) {
 async function gateway(req, res, door, toChat, onErr) {
   const a = auth(req), no = enter(a, res);
   if (no) return onErr(...no);
+  res.capLeft = () => capLeft(a);
   const sentBody = await readJson(req), { body, ignored } = checkParams(door, sentBody);
   const dropped = door === 'anthropic' ? droppedTools(body) : door === 'responses' ? hostedTools(body) : [];
   if (door === 'anthropic' && body.output_config?.format) ignored.push('output_config.format');
@@ -249,22 +271,21 @@ async function gateway(req, res, door, toChat, onErr) {
 
 // MCP over streamable HTTP (spec 2025-06-18), on this local server only: one JSON-RPC message per POST, answered
 // as application/json; a notification gets 202. Same tools as stdio. A gateway key is required, and `ask` runs under
-// that key's monthly cap, rate limit and person budget, exactly like /v1/chat/completions. `status` and `cost_by_tag`
-// read the whole ledger, so over HTTP they also need the admin key. Browser origins other than localhost are refused
+// that key's monthly cap, rate limit and person budget, exactly like /v1/chat/completions, and needs the right chat.
+// `status` and `cost_by_tag` read the whole ledger, so over HTTP they need the admin right, in this key or in x-admin-key. Browser origins other than localhost are refused
 // (DNS rebinding). shortcut: no Mcp-Session-Id and no server-sent stream, since every tool answers in one reply.
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const rpcErr = (code, message) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
 async function mcpHttp(req, res) {
   if (req.headers.origin && !LOCAL_ORIGIN.test(req.headers.origin)) return send(res, 403, rpcErr(-32000, 'origin not allowed'));
-  const a = auth(req), no = enter(a, res);
+  const a = auth(req), no = enter(a, res, null); // the right is checked per tool
   if (no) return send(res, no[0], rpcErr(-32001, no[1]), no[3]);
   let msg;
   try { msg = await readJson(req); } catch (e) { return send(res, e.status ?? 400, rpcErr(-32700, e.message)); }
   if (Array.isArray(msg)) return send(res, 400, rpcErr(-32600, 'JSON-RPC batches are not supported: send one message per POST'));
-  const want = process.env.KIF_ADMIN_KEY, got = req.headers['x-admin-key'];
-  const admin = !!want && typeof got === 'string' && eq(got, want);
+  const tools = [...(allow(a, 'chat') ? ['ask'] : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
   const ctx = await ctxFrom(req, a);
-  const r = await mcpHandle(msg, { allow: admin ? undefined : ['ask'], chat: async (body, x) => {
+  const r = await mcpHandle(msg, { allow: tools, chat: async (body, x) => {
     const { budget, holds, refuse } = personBudget(a, body);
     if (refuse) return { status: refuse[0], body: { error: { code: refuse[2], message: refuse[1] } } };
     try { return await handleChat(body, { ...ctx, task: x.task ?? ctx.task, dataVersion: x.dataVersion ?? ctx.dataVersion, hold: budget, door: 'mcp' }); }
@@ -402,8 +423,9 @@ export const routes = {
   // Organisations (src/orgs.js), admin key only: create or re-cap one, add a member with a budget, see spend
   'GET /api/orgs': (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, { data: listOrgs() }); },
   'POST /api/orgs': async (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, saveOrg(await readJson(req))); },
-  'GET /api/orgs/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
-    send(res, 200, getOrg(decodeURIComponent(url.pathname.slice('/api/orgs/'.length)))); },
+  'GET /api/orgs/*': (req, res, url) => { const team = decodeURIComponent(url.pathname.slice('/api/orgs/'.length)), no = refused(req, 'usage:team', team);
+    if (no) return fail(res, ...no);
+    send(res, 200, getOrg(team)); },
   'POST /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
     const m = /^\/api\/orgs\/([^/]+)\/members$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
@@ -413,11 +435,13 @@ export const routes = {
     const m = /^\/api\/orgs\/([^/]+)\/members\/([^/]+)$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, removeMember(decodeURIComponent(m[1]), decodeURIComponent(m[2]))); },
+  'POST /api/keys': async (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, createKey(await readJson(req))); },
   'POST /api/keys/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
     const m = /^\/api\/keys\/([^/]+)\/revoke$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, revokeKey(decodeURIComponent(m[1]))); },
 
+  'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], no = badKey(auth(req));
     if (no) return (ant ? aerr : fail)(res, ...no);
@@ -487,7 +511,11 @@ function aliasHeaders(req, res) {
     return hs;
   };
   const writeHead = res.writeHead.bind(res);
-  res.writeHead = (status, ...rest) => writeHead(status, ...rest.map(both));
+  res.writeHead = (status, ...rest) => {
+    const left = res.capLeft?.(); // read when the answer goes out, so a finished call is already in it
+    if (left != null) for (const [k, v] of Object.entries(both({ 'x-kif-cap-left-usd': left }))) res.setHeader(k, v);
+    return writeHead(status, ...rest.map(both));
+  };
 }
 export function createApp() {
   return http.createServer(async (req, res) => {

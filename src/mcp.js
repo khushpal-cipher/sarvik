@@ -34,7 +34,8 @@ async function localChat(body, x) {
 }
 
 async function call(name, a = {}, ctx = {}) {
-  if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(`tool "${name}" reads the whole ledger: over HTTP it needs the admin key (x-admin-key)`), { rpc: -32602 });
+  if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(name === 'ask' ? 'this key does not have the right "chat"'
+    : `tool "${name}" reads the whole ledger: over HTTP it needs the admin key (x-admin-key)`), { rpc: -32602 });
   if (name === 'ask') {
     if (typeof a.prompt !== 'string' || !a.prompt) throw Object.assign(new Error('prompt is required'), { rpc: -32602 });
     const r = await (ctx.chat ?? localChat)({ model: MODEL_PREFIX + 'auto', messages: [{ role: 'user', content: a.prompt }] },

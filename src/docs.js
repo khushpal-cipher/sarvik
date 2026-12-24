@@ -109,7 +109,7 @@ ${table(['You send', 'What happens'], [
   [c(`${H}task: code`), 'Sets the task: code, json, agent_step or text.'],
   [c(`${H}baseline: <model>`), 'The baseline the saving is measured against, if it is one of the baselines in models.json.'],
 ])}
-<p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. A request with an image goes only to a model marked ${c('"vision": true')}; if none is live, it is a ${c('400')}.</p>
+<p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. A request with an image goes only to a provider lane marked ${c('"vision": true')} in models.json (Groq's lane of qwen3-32b, or gemma3:4b in a local Ollama); if none is live, it is a ${c('400')}. A pinned model that cannot read images is replaced by the cheapest one that can, with ${c('fallback.reason: needs_vision')}; under ${c(H + 'gate: strict')} it is a ${c('400')} instead.</p>
 ${h2('router', 'How auto picks a tier')}
 <p>The first model is chosen in this order: the ${c(H + 'model')} header, a pinned ${c(M + '<id>')}, the task map, then the router. The task map is ${c('task-policy.json')}:</p>
 ${pre(`
@@ -127,7 +127,7 @@ ${pre(`
 </ul>
 <p>Two floors raise the result: ${c('KIF_MIN_TIER')}, and ${c('reasoning_effort: "high"')} (or xhigh, max), which starts at tier 1 or above.</p>
 ${h2('ladder', 'The ladder')}
-<p>A failed quality check, or a ${c('429')}, ${c('5xx')}, ${c('404')} or timeout from the provider, moves to the next tier, up to 3 rungs. The keyless tier, when it is on, is tried last, after every keyed or local rung. Another ${c('4xx')} from the provider stops the climb and is returned as a ${c('400')}.</p>
+<p>A failed quality check, or a ${c('429')}, ${c('5xx')}, ${c('404')} or timeout from the provider, moves to the next tier, up to 3 rungs. The keyless tier, when it is on, is tried last, after every keyed or local rung. A request too long for one model climbs too. A model that was told to call a tool and did not is asked once more, then the ladder climbs. Another ${c('4xx')} from the provider stops the climb and is returned as a ${c('400')} that names the field the provider refused, never its text.</p>
 ${h2('rule', 'Seeing the rule that picked the model')}
 <p>Every answer says why: ${c('rule')} in the metadata block and the ${c(H + 'rule')} header, for example ${c('policy:code->qwen3-32b (task=code, header)')} or ${c('policy:default->auto (task=text, inferred); score 0.3 < 0.35')}, followed by any fallback or escalation. ${c('routing_mode')} is ${c('auto')} or ${c('pinned')}, and ${c('served_by.model')} is the model that answered. The same reason is kept in the ledger row.</p>` },
 
@@ -149,9 +149,9 @@ ${table(['Body field', 'What the gateway does with it'], [
   [c('reasoning_effort'), `One of ${c('minimal low medium high xhigh max')}, mapped to low, medium or high for the providers. Anything else is a ${c('400')}.`],
   [`${c('max_tokens')}, ${c('max_completion_tokens')}`, `Sent to the model, lowered to the most that model can give when you ask for more: ${c(H + 'max-tokens-lowered')} then says from what to what. With a person or organisation budget and neither set, max_tokens becomes 4096, so the most a call can cost is known before it runs.`],
   [c('response_format'), 'JSON formats make the task json: the answer must parse, and a json_schema\'s required top-level keys and their types are checked.'],
-  [`${c('tools')}, ${c('tool_choice')}`, `Function tools, sent to the model. See <a href="/docs/tools">Function tools and the tool trail</a>.`],
+  [`${c('tools')}, ${c('tool_choice')}`, `Function tools, at most 128, sent to the model. See <a href="/docs/tools">Function tools and the tool trail</a>.`],
   [c('stream'), `See <a href="/docs/streaming">Streaming and the raw stream</a>.`],
-  [`${c('image_url')} parts`, 'Sent only to a vision model.'],
+  [`${c('image_url')} parts`, 'Sent only to a model that reads images.'],
 ])}
 <p>The request body is limited to 10 MB (${c('413 payload_too_large')}).</p>
 ${h2('headers', 'Request headers')}
@@ -193,11 +193,14 @@ ${h2('errors', 'Errors')}
 <p>Every error has the shape ${c('{"error": {"message", "type", "code"}}')}; an upstream failure adds ${c('failures')}, and ${c(H + 'cost-usd')} says what the failed attempts cost.</p>
 ${table(['Status', 'Code', 'Meaning'], [
   ['400', c('invalid_request'), 'A bad body, header or model, or a client error the provider returned.'],
+  ['400', c('too_many_tools'), 'More than 128 tools.'],
+  ['400', c('context_too_long'), 'The request is longer than every model that could answer it accepts.'],
   ['401', `${c('authentication_error')}, ${c('key_expired')}`, 'The key.'],
   ['402', c('rate_limited'), 'The keyless tier is over its limit.'],
   ['404', c('model_not_found'), 'No model here has that name. GET /v1/models lists the ids.'],
   ['413', c('payload_too_large'), 'The body is over 10 MB.'],
   ['422', c('gate_failed'), `No rung produced valid JSON, or no rung passed under ${c('strict')}.`],
+  ['422', c('tool_not_called'), 'No model made the tool call the request asked for.'],
   ['429', `${c('rate_limited')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],
   ['502', `${c('upstream_unavailable')}, ${c('model_not_found')}`, 'Every provider failed, or a model id in models.json is wrong for that provider.'],
   ['503', c('no_provider'), 'No provider is configured or running.'],

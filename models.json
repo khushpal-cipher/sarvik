@@ -1,6 +1,6 @@
 {
  "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
- "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption.",
+ "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
  "providers": {
   "groq": {
    "base_url": "https://api.groq.com/openai/v1",
@@ -55,7 +55,7 @@
     "openrouter": "qwen/qwen3-32b:free"
    },
    "lanes": {
-    "groq": { "context": 131072, "max_output": 16384 },
+    "groq": { "context": 131072, "max_output": 16384, "vision": true, "image_tokens_max": 2048 },
     "openrouter": { "context": 40960, "max_output": 16384 }
    },
    "_note": "tier-1 rung. Groq serves qwen/qwen3.8-27b on this account (qwen/qwen3-32b answers 404 model_not_found, checked 2026-12-15)"
@@ -119,19 +119,17 @@
    "id": "gemma3-4b",
    "tier": 0,
    "licence": "Gemma Terms of Use",
-   "vision": true,
-   "image_tokens_max": 256,
    "price": {
     "in": 0,
     "out": 0
    },
    "price_source": "runs on your own machine in Ollama: no per-token charge",
-   "_note": "the only image-capable entry: live only when a local Ollama has gemma3:4b pulled; Gemma 3 encodes each image as 256 tokens; listed last so it never displaces the text models",
+   "_note": "reads images: live only when a local Ollama has gemma3:4b pulled; Gemma 3 encodes each image as 256 tokens; listed last so it never displaces the text models",
    "upstream": {
     "ollama": "gemma3:4b"
    },
    "lanes": {
-    "ollama": { "context": 131072, "max_output": 131072 }
+    "ollama": { "context": 131072, "max_output": 131072, "vision": true, "image_tokens_max": 256 }
    }
   }
  ],

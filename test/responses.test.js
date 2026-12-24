@@ -169,8 +169,8 @@ test('an image on chat completions goes only to a vision model, with the image p
   assert.equal(lastRow().served_model, 'gemma3-4b');
 });
 
-test('an image sent to a text-only model is refused by name, not silently dropped', async () => {
-  const r = await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: [{ role: 'user', content: [{ type: 'input_image', image_url: RED }] }] });
+test('an image sent to a text-only model under strict is refused by name, not silently dropped', async () => {
+  const r = await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: [{ role: 'user', content: [{ type: 'input_image', image_url: RED }] }] }, { 'x-kif-gate': 'strict' });
   assert.equal(r.status, 400);
   assert.match((await r.json()).error.message, new RegExp(P + 'gpt-oss-20b cannot take images'));
 });

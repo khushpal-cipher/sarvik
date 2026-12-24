@@ -12,12 +12,19 @@ import crypto from 'node:crypto';
 // ERROR_500_ALL -> every model 500; ERROR_500_FIRST -> gpt-oss-20b 500, the rest answer; NOT_FOUND_ALL -> 404 model_not_found;
 // SLEEP_<ms> -> answer after that delay; REPLY_<word> -> the answer is that word.
 // Default: gpt-oss-20b returns broken JSON when JSON is asked for, the others behave.
+// script: replies to give next, in order, before any marker applies: { status, body, headers }, or a function of the request.
 export const bodies = [];
+export const script = [];
 const upstream = http.createServer((req, res) => {
   let raw = ''; req.on('data', c => raw += c);
   req.on('end', async () => {
     const b = JSON.parse(raw);
     bodies.push(b);
+    if (script.length) {
+      const next = script.shift(), s = typeof next === 'function' ? next(b) : next;
+      res.writeHead(s.status ?? 200, { 'content-type': 'application/json', ...s.headers });
+      return res.end(JSON.stringify(s.body));
+    }
     const ms = /SLEEP_(\d+)/.exec(raw)?.[1];
     if (ms) await new Promise(r => setTimeout(r, +ms));
     if (res.destroyed) return;

@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 
 const cfg = JSON.parse(readFileSync(new URL('../models.json', import.meta.url)));
 export const config = () => cfg;
-// a model that takes images must say how many tokens an image can cost, or a budget hold could not bound it
-for (const m of cfg.models) if (m.vision && !(m.image_tokens_max > 0)) throw new Error(`models.json: ${m.id} has vision but no image_tokens_max`);
+// a lane that takes images must say how many tokens an image can cost, or a budget hold could not bound it
+for (const m of cfg.models) for (const [name, l] of Object.entries(m.lanes)) if (l.vision && !(l.image_tokens_max > 0)) throw new Error(`models.json: ${m.id} on ${name} has vision but no image_tokens_max`);
 
 // Provider order, fixed: a configured key first, then a local Ollama that is actually running, then the keyless
 // tier (a free third-party endpoint that can be down or rate limited: the zero-setup fallback, never the foundation).
@@ -55,6 +55,27 @@ const delay = (res, i) => {
   return ra > 0 ? Math.min(ra, 10) * 1000 : Number(process.env.KIF_BACKOFF_MS ?? 500) * 2 ** i;
 };
 
+// A provider's refusal as our own error. Its text can quote the prompt or the model's answer (Groq sends
+// failed_generation), so nothing of it is copied: only short machine words (code, param, type) and, for the cases
+// recorded from real providers, the numbers in it put into a fixed sentence.
+const word = v => typeof v === 'string' && /^[\w.[\]-]{1,64}$/.test(v) ? v : undefined;
+const count = n => Number(n).toLocaleString('en-US');
+export async function upstreamError(res, p, model) {
+  const e = (await res.json().catch(() => null))?.error ?? {}, text = typeof e.message === 'string' ? e.message : '';
+  let code = word(e.code), param = word(e.param), say = '', m;
+  if (code === 'tool_use_failed') say = 'the model did not make a valid tool call';
+  else if ((m = /\b(max_(?:completion_)?tokens)\b`? must be less than or equal to `?(\d+)/.exec(text))) { param = m[1]; say = `${param} can be at most ${count(m[2])} for this model`; }
+  else if ((m = /'n' ?: number must be at most (\d+)/.exec(text))) { param = 'n'; say = `n can be at most ${m[1]}`; }
+  else if (code === 'context_length_exceeded' || /reduce the length of the messages|maximum context length/i.test(text)) { code = 'context_length_exceeded'; param = 'messages'; say = 'the request is longer than this model can read'; }
+  else if (res.status === 413) {
+    code = 'request_too_large'; param = 'messages';
+    m = /Limit (\d+), Requested (\d+)/.exec(text);
+    say = m ? `this lane accepts ${count(m[1])} tokens a minute and this request needs ${count(m[2])}` : 'the request is too large for this lane';
+  }
+  return Object.assign(new Error(`${p.name} returned ${res.status}${code ? ' ' + code : ''}${say && ': ' + say}`), { status: res.status, code, param,
+    type: /^\w+_error$/.test(e.type) ? e.type : undefined, retryAfter: res.headers.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
+}
+
 // Non-streaming chat completion. 3 tries per provider on 5xx/network, then next provider.
 // 429 moves on at once (the next rung is faster than waiting out a free-tier limit); other 4xx, incl. the
 // keyless tier's 402, are client errors and never retried. Errors carry .status for the caller's ladder.
@@ -84,9 +105,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk) {
             reasoning_effort: model.reasoning ? body.reasoning_effort : undefined }),
         });
         if (!res.ok) {
-          const code = await res.json().then(j => j?.error?.code, () => undefined); // the code only; the body never goes further
-          last = Object.assign(new Error(`${p.name} returned ${res.status}${code ? ' ' + code : ''}`),
-            { status: res.status, code, retryAfter: res.headers.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
+          last = await upstreamError(res, p, model);
           if (res.status < 500 && res.status !== 429) break;
           continue;
         }
@@ -137,9 +156,7 @@ async function tryProviders(model, body) {
         // lane/region ride as a non-enumerable property, so spreading the answer never leaks them
         if (res.ok) return Object.defineProperty(await res.json(), 'lane',
           { value: { lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined } });
-        const code = await res.json().then(j => j?.error?.code, () => undefined); // the code only; the body never goes further
-        last = Object.assign(new Error(`${p.name} returned ${res.status}${code ? ' ' + code : ''}`),
-          { status: res.status, code, retryAfter: res.headers.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
+        last = await upstreamError(res, p, model);
         if (res.status < 500) break;
         if (i < 2) await sleep(delay(res, i));
       } catch (e) {

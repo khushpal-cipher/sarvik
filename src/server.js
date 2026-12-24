@@ -47,7 +47,7 @@ const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rat
   key_expired: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'request_too_large',
   upstream_timeout: 'api_error', model_not_found: 'api_error' };
 const aerr = (res, status, message, code, headers, param) =>
-  send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code], message, code, ...(param && { param }) } }, headers);
+  send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code] ?? 'invalid_request_error', message, code, ...(param && { param }) } }, headers);
 
 export function auth(req) {
   const key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1];

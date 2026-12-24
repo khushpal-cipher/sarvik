@@ -14,7 +14,7 @@ import { NAME, MODEL_PREFIX } from './brand.js';
 const TYPE = { rate_limited: 'rate_limit_error', upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error',
   no_provider: 'api_error', model_not_found: 'api_error', gate_failed: 'invalid_request_error', authentication_error: 'authentication_error',
   key_expired: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'invalid_request_error', upstream_timeout: 'api_error' };
-export const errBody = (message, code, extra = {}) => ({ error: { message, type: TYPE[code], code, ...extra } });
+export const errBody = (message, code, extra = {}) => ({ error: { message, type: TYPE[code] ?? 'invalid_request_error', code, ...extra } });
 const err = (status, message, code, { headers = {}, kif, ...extra } = {}) =>
   ({ status, body: errBody(message, code, extra), headers, kif });
 
@@ -25,7 +25,9 @@ const KEYLESS_402 = ' (keyless tier: one reply per 45 s per IP; wait and retry, 
 // 404 = this provider no longer serves the model: a provider failure, not the client's, so it falls through too.
 // json_validate_failed: the provider checked JSON mode itself and the model's output was not valid JSON. That is
 // the model failing the JSON gate at the provider, so it climbs like a failed gate, not a client error.
-const fallbackWhy = e => e.code === 'json_validate_failed' ? 'invalid_output' : e.status === 429 ? 'rate_limited' : e.status === 404 ? 'model_unavailable' : e.status >= 500 ? 'upstream_5xx'
+// tool_use_failed: the model did not call the tool it was told to call; too long: another model may read more.
+const fallbackWhy = e => e.code === 'json_validate_failed' ? 'invalid_output' : e.code === 'tool_use_failed' ? 'tool_not_called'
+  : ['context_length_exceeded', 'request_too_large'].includes(e.code) ? 'too_long' : e.status === 429 ? 'rate_limited' : e.status === 404 ? 'model_unavailable' : e.status >= 500 ? 'upstream_5xx'
   : e.name === 'TimeoutError' ? 'timeout' : e.status ? null : 'network';
 // Thinking levels: OpenAI and Anthropic names, mapped to the nearest level the upstreams take.
 // The most one upstream call can cost at a model's price, for budget holds: tokens in are at most the UTF-8 bytes
@@ -38,8 +40,12 @@ export function callMax(price, body, extraIn = 0, out = body.max_completion_toke
 // Before each billed call, hold its worst case against the person's budget (ctx.hold, set only when they have one).
 // Returns null when held, or the reason it does not fit. The call is never made without a hold.
 const images = body => body.messages.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter(p => p.type === 'image_url').length : 0), 0);
-// images are priced at the model's declared most tokens per image, on top of the bytes sent
-const hold = (ctx, m, body, extraIn = 0, out) => ctx.hold?.(callMax(m.price, body, extraIn + images(body) * (m.image_tokens_max ?? 0), out), m) ?? null;
+// images are priced at the most tokens an image costs on any of the model's lanes, on top of the bytes sent
+export const imageTokens = m => Math.max(0, ...m.providers.map(p => p.image_tokens_max ?? 0));
+const hold = (ctx, m, body, extraIn = 0, out) => ctx.hold?.(callMax(m.price, body, extraIn + images(body) * imageTokens(m), out), m) ?? null;
+// an image goes only to a lane whose model can see it (vision in models.json): never silently sent to a text-only model
+export const forImages = models => models.map(m => ({ ...m, providers: m.providers.filter(p => p.vision) })).filter(m => m.providers.length);
+export const MAX_TOOLS = 128; // Groq and OpenAI both refuse more
 // A hold outlives the slowest possible request: every call, 3 tries each, at the upstream timeout.
 export const holdTtlMs = () => (POLICY.max_rungs + 2) * 3 * upstreamTimeoutMs() + 60_000;
 export const BUDGET_MAX_TOKENS = 4096;
@@ -86,9 +92,9 @@ async function chat(body, ctx, sf) {
   const f = features(body);
   const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type });
   if (d.unknown) return fail(404, `unknown model "${d.unknown}": GET /v1/models lists the ids this gateway serves`, 'model_not_found', { param: 'model', type: 'invalid_request_error' });
-  // an image goes only to a model that can see it (vision in models.json): never silently sent to a text-only model
-  const live = available(), models = images(body) ? live.filter(m => m.vision) : live;
-  if (live.length && !models.length) return fail(400, 'this request has an image and no vision-capable model is live: mark one "vision": true in models.json and make it reachable (for example gemma3:4b pulled in a local Ollama)', 'invalid_request');
+  if (body.tools?.length > MAX_TOOLS) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
+  const live = available(), models = images(body) ? forImages(live) : live;
+  if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3-32b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
   if (!models.length && offline()) return fail(503, 'offline mode (KIF_OFFLINE=1) allows only a local provider, and none is running: start Ollama with a model pulled, or set OLLAMA_URL', 'no_provider');
   if (!models.length) return fail(503, 'no upstream provider configured (set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL, or leave the keyless tier on)', 'no_provider');
   const byTier = [...models].sort((a, b) => a.tier - b.tier); // stable: models.json order wins within a tier
@@ -114,7 +120,7 @@ async function chat(body, ctx, sf) {
 
   const attempts = [];
   const finish = (r, resp) => {
-    const atts = attempts.map(a => ({ model: a.model, tokens_in: a.tin, tokens_out: a.tout, usd: r8(cost(a.price, a.tin, a.tout)) }));
+    const atts = attempts.map(a => ({ model: a.model, tokens_in: a.tin, tokens_out: a.tout, usd: r8(cost(a.price, a.tin, a.tout)), ...(a.error && { error: a.error }) }));
     record({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
       baseline_model: baseId, features: JSON.stringify(f), latency_ms: Date.now() - t0, upstream_ms: timer.ms,
       correlation_id: cid, attempts: JSON.stringify(atts), sources: ctx.sources?.length ? JSON.stringify(ctx.sources) : null,
@@ -129,6 +135,11 @@ async function chat(body, ctx, sf) {
     e.headers['x-kif-cost-usd'] = (kif.cost_usd ?? 0).toFixed(8);
     return e;
   };
+
+  // the provider's own param and type, when it named them (short words only, see upstreamError)
+  const about = e => ({ ...(e.param && { param: e.param }), ...(e.type && e.status === 400 && { type: e.type }) });
+  const refused = (e, msg, extra) => e.code === 'tool_use_failed' ? priced(422, [`no model made the tool call that was asked for: ${msg}`, 'tool_not_called', { param: 'tool_choice', ...extra }])
+    : fallbackWhy(e) === 'too_long' ? priced(400, [`this request is too long for every model that could answer it: ${msg}`, 'context_too_long', { param: 'messages', ...extra }]) : null;
 
   // 0. compress by selection (passages kept byte-identical or dropped, never rewritten), only when asked for, never on
   // agent or tool calls, and never when freshness is unproven. The cache below still fingerprints the original messages.
@@ -180,7 +191,12 @@ async function chat(body, ctx, sf) {
   let reason = d.rule, first;
   if (d.pick !== 'auto') {
     first = models.find(m => m.id === d.pick);
-    if (!first && images(body) && live.some(m => m.id === d.pick)) return fail(400, `${MODEL_PREFIX}${d.pick} cannot take images; pick a vision model or ${MODEL_PREFIX}auto`, 'invalid_request', { param: 'model' });
+    if (!first && images(body) && live.some(m => m.id === d.pick)) {
+      if (ctx.gateStrict) return fail(400, `${MODEL_PREFIX}${d.pick} cannot take images; pick a vision model or ${MODEL_PREFIX}auto`, 'invalid_request', { param: 'model' });
+      first = byTier[0];
+      reason += `; ${d.pick} cannot read images, starting at ${first.id}`;
+      Object.assign(fallback, { used: true, from: d.pick, reason: 'needs_vision' });
+    }
     if (!first) {
       const known = cfg.models.find(m => m.id === d.pick);
       first = byTier.find(m => m.tier >= (known?.tier ?? 0)) ?? byTier.at(-1);
@@ -243,7 +259,7 @@ async function chat(body, ctx, sf) {
     let usd = 0, note = '';
     if (u) usd = r8(cost(m.price, tin, tout));
     else if (opened) { // the provider may have billed what it sent; charge the most it could have been
-      try { usd = callMax(m.price, sent, images(sent) * (m.image_tokens_max ?? 0)); note = '; provider sent no usage: charged the held maximum'; }
+      try { usd = callMax(m.price, sent, images(sent) * imageTokens(m)); note = '; provider sent no usage: charged the held maximum'; }
       catch { usd = r8(cost(m.price, Math.ceil(JSON.stringify(mbody.messages).length / 4), Math.ceil((got?.chars ?? 0) / 4))); note = '; provider sent no usage: charged a chars/4 estimate'; }
     }
     const total = r8(prior + usd), base = r8(cost(baseline, tin, tout));
@@ -256,9 +272,11 @@ async function chat(body, ctx, sf) {
       route_reason: rule + note + (e ? `; stopped: ${e.message}` : '') }, { choices: [{ message: { tool_calls: called } }] });
     if (e && !opened) {
       const msg = 'upstream: ' + e.message, extra = e.retryAfter ? { headers: { 'retry-after': e.retryAfter } } : {};
+      const known = refused(e, msg, extra);
+      if (known) return known;
       if (e.status === 429) return priced(429, [msg, 'rate_limited', extra]);
       if (e.name === 'TimeoutError') return priced(504, [`upstream sent nothing within ${upstreamTimeoutMs() / 1000} s`, 'upstream_timeout']);
-      if (e.status >= 400 && e.status < 500) return priced(400, [msg, 'invalid_request']);
+      if (e.status >= 400 && e.status < 500) return priced(400, [msg, 'invalid_request', about(e)]);
       return priced(502, ['upstream failed before streaming: ' + msg, 'upstream_unavailable']);
     }
     if (e) ctx.sink.fail(`upstream stopped mid-stream: ${e.message}`, kif);
@@ -277,10 +295,23 @@ async function chat(body, ctx, sf) {
     budgetStop = hold(ctx, m, sent);
     if (budgetStop) { if (i) reason += `; escalation to ${m.id} stopped: ${budgetStop}`; break; }
     let resp;
-    try { resp = await callModel(m, sent, timer); }
+    // a declined tool call costs an unknown amount (the provider sends no usage with it): kept in the trail at 0 tokens
+    const declined = e => {
+      if (e.code === 'tool_use_failed') attempts.push({ model: m.id, price: m.price, tin: 0, tout: 0, error: e.code });
+      path.push({ tier: m.tier, model: m.id, ok: false, reason: 'upstream: ' + e.message });
+    };
+    try {
+      resp = await callModel(m, sent, timer).catch(e => {
+        const nudged = { ...sent, messages: [...sent.messages, { role: 'user', content: 'Call one of the tools you were given now, with arguments that match its parameters.' }] };
+        if (e.code !== 'tool_use_failed' || hold(ctx, m, nudged)) throw e;
+        declined(e);
+        reason += `; ${m.id} did not call a tool, asked once more`;
+        return callModel(m, nudged, timer);
+      });
+    }
     catch (e) {
       const why = fallbackWhy(e) ?? 'client_error';
-      path.push({ tier: m.tier, model: m.id, ok: false, reason: 'upstream: ' + e.message });
+      declined(e);
       failures.push({ model: m.id, reason: why, ...(e.status && { status: e.status }) });
       stopErr = e;
       if (why === 'client_error') break;
@@ -297,7 +328,7 @@ async function chat(body, ctx, sf) {
     final = { m, resp, g, lowered };
     if (g.ok) break;
   }
-  const escalations = Math.max(0, path.length - 1);
+  const escalations = Math.max(0, new Set(path.map(p => p.model)).size - 1);
   if (escalations) reason += `; escalated ${path.map(p => `${p.model} (${p.ok ? 'pass' : p.reason})`).join(' -> ')}`;
   Object.assign(kif, { fallback, rule: reason });
 
@@ -314,13 +345,15 @@ async function chat(body, ctx, sf) {
       actual_usd: kif.cost_usd, baseline_usd: 0, saved_usd: 0, cache_hit: 0, verified: 0, escalations, gate_failed: 0, route_reason: reason });
     const st = stopErr?.status, ra = stopErr?.retryAfter, msg = path.at(-1).reason;
     const extra = { failures, ...(ra && { headers: { 'retry-after': ra } }) };
+    const known = stopErr && refused(stopErr, msg, extra);
+    if (known) return known;
     if (stopErr?.code === 'json_validate_failed') return priced(422, [`no rung produced valid JSON: ${msg}`, 'gate_failed', extra]);
     if (st === 429) return priced(429, [msg, 'rate_limited', extra]);
     if (st === 402) return priced(402, [msg + KEYLESS_402, 'rate_limited', extra]);
     // upstream 404 = the model id in models.json is wrong for this provider account: the gateway's config, never the client's request
     if (stopErr?.name === 'TimeoutError') return priced(504, [`upstream did not answer within ${upstreamTimeoutMs() / 1000} s: ${msg}`, 'upstream_timeout', extra]);
     if (st === 404) return priced(502, [`upstream has no model "${stopErr.upstreamModel ?? stopErr.model}" for this account (fix its id in models.json): ${msg}`, 'model_not_found', extra]);
-    if (st >= 400 && st < 500) return priced(400, [msg, 'invalid_request', extra]);
+    if (st >= 400 && st < 500) return priced(400, [msg, 'invalid_request', { ...about(stopErr), ...extra }]);
     return priced(502, ['all upstream providers failed: ' + msg, 'upstream_unavailable', extra]);
   }
 

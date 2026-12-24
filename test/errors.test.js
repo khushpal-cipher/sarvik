@@ -1,4 +1,4 @@
-import { base, chat, close, addKey, bodies, db } from './helpers.js';
+import { base, chat, close, addKey, bodies, script, db, KEY, lastRow } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -176,4 +176,83 @@ test('max_tokens over the model limit is lowered per rung, and the reply says so
   const ok = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 500, ...ask('leave me') });
   assert.equal(bodies.at(-1).max_tokens, 500);
   assert.equal(ok.headers.get('x-kif-max-tokens-lowered'), null);
+});
+
+// ---- item 20: Groq's recorded refusals (2026-12-24), said in our own words ----
+const groq = (status, error) => ({ status, body: { error } });
+const answer = (message, finish_reason = 'stop') => ({ body: { id: 'x', object: 'chat.completion', created: 1, model: 'm',
+  choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason }], usage: { prompt_tokens: 100, completion_tokens: 50 } } });
+const door = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+test('a provider refusal names the field and the limit, and never copies the provider text', async () => {
+  script.push(groq(400, { message: '`max_tokens` must be less than or equal to `65536`, the maximum value for `max_tokens` is less than the `context_window` for this model SECRET_PROMPT', type: 'invalid_request_error', param: 'max_tokens' }));
+  let r = await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') }), text = await r.text(), e = JSON.parse(text).error;
+  assert.deepEqual([r.status, e.code, e.param, e.type], [400, 'invalid_request', 'max_tokens', 'invalid_request_error']);
+  assert.match(e.message, /max_tokens can be at most 65,536/);
+  assert.doesNotMatch(text, /SECRET_PROMPT/);
+  script.push(groq(400, { message: "'n' : number must be at most 1 SECRET_PROMPT", type: 'invalid_request_error' }));
+  r = await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') }); text = await r.text(); e = JSON.parse(text).error;
+  assert.deepEqual([r.status, e.param], [400, 'n']);
+  assert.doesNotMatch(text, /SECRET_PROMPT/);
+  script.push(groq(400, { message: 'something new SECRET_PROMPT', type: 'invalid_request_error', code: 'odd code with SECRET_PROMPT', param: 'messages[0].content' }));
+  r = await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') }); text = await r.text(); e = JSON.parse(text).error;
+  assert.deepEqual([r.status, e.param], [400, 'messages[0].content'], 'an unknown refusal still passes its param on');
+  assert.doesNotMatch(text, /SECRET_PROMPT/);
+});
+
+test('too long for one model climbs to the next; too long for all is 400 context_too_long', async () => {
+  const long = groq(413, { message: 'Request too large for model `openai/gpt-oss-20b` in organization `org_SECRET` on tokens per minute (TPM): Limit 8000, Requested 11150, please reduce', type: 'tokens', code: 'rate_limit_exceeded' });
+  script.push(long);
+  assert.equal((await (await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') })).json()).kif.served_by.model, 'qwen3-32b');
+  script.push(long, long, groq(400, { message: 'Please reduce the length of the messages or completion.', code: 'context_length_exceeded' }));
+  const r = await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') }), text = await r.text(), e = JSON.parse(text).error;
+  assert.deepEqual([r.status, e.code], [400, 'context_too_long']);
+  script.push(long, long, long);
+  const again = await (await chat({ model: 'kif/gpt-oss-20b', ...ask('hi') })).text();
+  assert.match(again, /accepts 8,000 tokens a minute and this request needs 11,150/);
+  assert.doesNotMatch(text + again, /org_SECRET/);
+});
+
+// ---- item 24: tool count ----
+test('129 tools are refused on all three doors before any call; 128 pass', async () => {
+  const p = { type: 'object', properties: {} }, name = i => 'tool_' + i, n = bodies.length, many = k => Array.from({ length: k }, (_, i) => name(i));
+  const sends = k => [
+    ['/v1/chat/completions', { ...ask('hi'), tools: many(k).map(name => ({ type: 'function', function: { name, parameters: p } })) }],
+    ['/v1/messages', { max_tokens: 50, ...ask('hi'), tools: many(k).map(name => ({ name, input_schema: p })) }],
+    ['/v1/responses', { input: 'hi', tools: many(k).map(name => ({ type: 'function', name, parameters: p })) }]];
+  for (const [path, body] of sends(129)) {
+    const r = await door(path, { model: 'kif/gpt-oss-20b', ...body }), e = (await r.json()).error;
+    assert.deepEqual([r.status, e.code, e.param], [400, 'too_many_tools', 'tools'], path);
+    assert.match(e.message, /129 tools.*128/);
+  }
+  assert.equal(bodies.length, n, 'no upstream call');
+  for (const [path, body] of sends(128)) assert.equal((await door(path, { model: 'kif/gpt-oss-20b', ...body })).status, 200, path);
+});
+
+// ---- item 25: a model that does not call the tool it was told to call ----
+const TOOLS = [{ type: 'function', function: { name: 'get_weather', parameters: { type: 'object', properties: { city: { type: 'string' } } } } }];
+const declined = groq(400, { message: "Tool choice is required, but model did not call a tool SECRET_PROMPT", type: 'invalid_request_error', code: 'tool_use_failed', failed_generation: 'SECRET_PROMPT Hello!' });
+const called = answer({ content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Pune"}' } }] }, 'tool_calls');
+
+test('tool_use_failed: asked once more on the same model, then the answer, with both attempts in the ledger', async () => {
+  const n = bodies.length;
+  script.push(declined, called);
+  const r = await chat({ model: 'kif/gpt-oss-20b', ...ask('Say hello.'), tools: TOOLS, tool_choice: 'required' }), text = await r.text(), j = JSON.parse(text);
+  assert.equal(r.status, 200);
+  assert.equal(j.choices[0].message.tool_calls[0].id, 'c1');
+  assert.deepEqual(bodies.slice(n).map(b => b.model), ['gpt-oss-20b', 'gpt-oss-20b']);
+  assert.match(bodies.at(-1).messages.at(-1).content, /call one of the tools/i);
+  const row = lastRow();
+  assert.deepEqual(JSON.parse(row.attempts).map(a => [a.model, a.error]), [['gpt-oss-20b', 'tool_use_failed'], ['gpt-oss-20b', undefined]]);
+  assert.equal(row.escalations, 0, 'asking the same model again is not an escalation');
+  assert.doesNotMatch(text, /SECRET_PROMPT/);
+});
+
+test('tool_use_failed everywhere: two tries a model, then 422 tool_not_called, and no provider text', async () => {
+  const n = bodies.length;
+  script.push(...Array(6).fill(declined));
+  const r = await chat({ model: 'kif/gpt-oss-20b', ...ask('Say hello.'), tools: TOOLS, tool_choice: 'required' }), text = await r.text();
+  assert.deepEqual([r.status, JSON.parse(text).error.code], [422, 'tool_not_called']);
+  assert.equal(bodies.length - n, 6);
+  assert.doesNotMatch(text, /SECRET_PROMPT/);
 });

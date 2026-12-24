@@ -89,3 +89,50 @@ test('an upload belongs to its team: another team cannot name it, and "*" never 
   const all = JSON.parse((await fetch(base + '/v1/chat/completions', q.init)).headers.get('x-kif-sources-used') || '[]');
   assert.ok(all.every(u => !['returns.md', 'delivery.txt'].includes(u.title)), '"*" is every ingested source except uploads');
 });
+
+// ---- items 27 and 28: which lane may see an image ----
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+const look = (model, headers = {}, key = KEY) => fetch(base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', ...headers },
+  body: JSON.stringify({ model, max_tokens: 50, messages: [{ role: 'user', content: [{ type: 'text', text: 'What colour?' }, { type: 'image_url', image_url: { url: PNG } }] }] }) });
+
+test('vision belongs to a lane: the Groq lane of qwen3-32b sees images, its OpenRouter lane does not', async () => {
+  const { available } = await import('../src/upstream.js');
+  const { forImages } = await import('../src/pipeline.js');
+  const { FAKE_UPSTREAM_URL: _, ...none } = { KIF_KEYLESS: '0' };
+  const lanes = env => forImages(available({ ...none, ...env }, null)).flatMap(m => m.providers.map(p => `${m.id}@${p.name}`));
+  assert.deepEqual(lanes({ GROQ_API_KEY: 'k' }), ['qwen3-32b@groq']);
+  assert.deepEqual(lanes({ GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k' }), ['qwen3-32b@groq'], 'the OpenRouter lane is left out');
+  assert.deepEqual(lanes({ OPENROUTER_API_KEY: 'k' }), []);
+});
+
+test('an image counts 2,048 tokens in the hold on that lane', async () => {
+  const { callMax, imageTokens } = await import('../src/pipeline.js');
+  const { config, available } = await import('../src/upstream.js');
+  const m = available().find(x => x.id === 'qwen3-32b');
+  assert.equal(imageTokens(m), 2048);
+  // a budget that covers the bytes but not the image: refused; one that covers both: answered
+  const body = { model: 'x', max_tokens: 50, messages: [{ role: 'user', content: [{ type: 'text', text: 'What colour?' }, { type: 'image_url', image_url: { url: PNG } }] }] };
+  const price = config().models.find(x => x.id === 'qwen3-32b').price, bytes = callMax(price, body), withImage = callMax(price, body, 2048);
+  assert.ok(withImage - bytes >= 2048 * price.in / 1e6 - 1e-7);
+  const { personId } = await import('../src/ledger.js');
+  const n = bodies.length;
+  for (const [who, cap, status] of [['img-low', (bytes + withImage) / 2, 429], ['img-ok', withImage * 1.1, 200]]) {
+    const pid = personId('web', who), k = addKey('kif_' + who);
+    db.prepare('insert into people (id, team, person, monthly_cap_usd, created) values (?,?,?,?,?)').run(pid, 'web', who, cap, Date.now());
+    db.prepare("update keys set person_id=? where hash=?").run(pid, (await import('node:crypto')).createHash('sha256').update(k).digest('hex'));
+    assert.equal((await look('kif/qwen3-32b', {}, k)).status, status, who);
+  }
+  assert.equal(bodies.length, n + 1);
+});
+
+test('a text-only model asked to read an image: a vision model answers and says so; strict refuses', async () => {
+  const r = await look('kif/gpt-oss-20b'), j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(bodies.at(-1).model, j.kif.served_by.model);
+  assert.ok(['gemma3-4b', 'qwen3-32b'].includes(j.kif.served_by.model));
+  assert.deepEqual(j.kif.fallback, { used: true, from: 'gpt-oss-20b', reason: 'needs_vision' });
+  const n = bodies.length, s = await look('kif/gpt-oss-20b', { 'x-kif-gate': 'strict' });
+  assert.equal(s.status, 400);
+  assert.match((await s.json()).error.message, /gpt-oss-20b cannot take images/);
+  assert.equal(bodies.length, n);
+});

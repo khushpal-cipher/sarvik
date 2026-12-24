@@ -86,7 +86,7 @@ Add this to `~/.claude/settings.json` (every project) or a project's `.claude/se
 }
 ```
 
-It shows one line such as `{{SLUG}}: 33 req · paid $0.013545 · the same answers at claude-sonnet-5-5 list price $0.086706 · failed or unchecked 12 of 33, 85.8% of spend · quality not compared · cache 6.1% · escalation 32.3%`, or `{{SLUG}}: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
+It shows one line such as `{{SLUG}}: 33 req · paid $0.013545 · the same answers at claude-sonnet-5-5 list price $0.086706 · failed or unchecked 12 of 33, 85.8% of spend · not checked for correctness 33 of 33, 100% · quality not compared · cache 6.1% · escalation 32.3%`, or `{{SLUG}}: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
 
 ## Use from Codex
 
@@ -167,13 +167,13 @@ With the quality gate on (the default), `"stream": true` is live on all three do
 | Anything, with gate: strict | held | next model | next model |
 | Anything, with gate: off | live | not checked | not checked |
 
-Once a byte is out, no other model can take over. The whole answer is still checked at the end: a failure is reported in the last event (`gate.passed: false`, `gate.late: true`) and recorded with `verified = 0` and a saving of 0. Send `x-{{SLUG}}-gate: strict` if you would rather wait than show an answer that fails. The header `x-{{SLUG}}-stream` says `live`, or `buffered` when the answer was held whole.
+Once a byte is out, no other model can take over. The whole answer is still checked at the end: a failure is reported in the last event (`gate.passed: false`, `gate.late: true`) and recorded with `form_ok = 0` and a saving of 0. Send `x-{{SLUG}}-gate: strict` if you would rather wait than show an answer that fails. The header `x-{{SLUG}}-stream` says `live`, or `buffered` when the answer was held whole.
 
 While a stream is quiet the gateway sends a keep-alive every 15 seconds (`KIF_KEEPALIVE_MS`). A stream that breaks ends in an error event, never in `[DONE]`.
 
 For a stream with no checks at all, turn the gate off on `/v1/chat/completions` with `x-{{SLUG}}-gate: off` and `"stream": true`. The routed model's own deltas then pass straight through as they arrive (header `x-{{SLUG}}-stream: raw`), followed by a last chunk with `usage`, `cost` and `{{SLUG}}`. The price of that: no quality gate, so no escalation on a bad answer, no cache, and no saving claimed for the request (the ledger row is marked unverified with a saving of 0). The budget still holds: the model's worst case is reserved before the call, and if the provider sends no usage the row is charged that worst case. `/v1/responses` (and `/responses`) takes the same header and streams the same deltas as Responses events (`response.output_text.delta`, `response.function_call_arguments.delta`, then `response.completed` with `usage` and `cost`). `x-{{SLUG}}-gate: off` without `"stream": true`, with an `Idempotency-Key`, or on `/v1/messages` is refused with a 400; that door always runs the gate.
 
-**Auto with the gate off is allowed, and marked.** With `{{SLUG}}/auto` and `x-{{SLUG}}-gate: off`, the router still picks the model, but nothing checks the answer and nothing can escalate: you get the routed model's first answer, unverified. Every such response carries `x-{{SLUG}}-warning` and a `warning` field in its last chunk saying so, and the ledger row keeps `verified = 0` and the route reason. Pin a model or leave the gate on if you need the answer checked.
+**Auto with the gate off is allowed, and marked.** With `{{SLUG}}/auto` and `x-{{SLUG}}-gate: off`, the router still picks the model, but nothing checks the answer and nothing can escalate: you get the routed model's first answer, unverified. Every such response carries `x-{{SLUG}}-warning` and a `warning` field in its last chunk saying so, and the ledger row keeps `form_ok = 0` and the route reason. Pin a model or leave the gate on if you need the answer checked.
 
 ## Models
 
@@ -307,5 +307,5 @@ The `KIF_` environment variables, the `scripts/kif-*.mjs` file names and the def
 - No page shows a saving percentage. The figures are what was paid, the list price of the same answers on the model you name, and how much of the spend failed its check or was never checked. The quality of the answers has not been compared with that model's.
 - Costs are priced from the paid-tier list prices in `models.json`. These are approximate; verify them before billing anyone.
 - Free-tier cash cost is $0.
-- Quality gates catch broken answers (bad JSON, bad code, empty or truncated text), not subtly wrong ones.
+- The quality gate has two levels. `gate.passed` says the form is right: complete, not a refusal, JSON that fits its whole schema, code that compiles, no wrong sum in the text, and no number or code in an extraction that is not in the source. `gate.correct_checked` says the answer itself was checked: only a sum that was worked out again, or your own tests, can say so. A confident wrong answer in any other request passes, and is marked "not checked for correctness". No saving is counted on it.
 - No fine-tuning yet. Compression only selects passages; it never rewrites them.

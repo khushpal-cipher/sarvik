@@ -146,6 +146,7 @@ ${pre(`
   <li>above 0.65: tier 2;</li>
   <li>in between: the tier-0 model is asked for one word, EASY, MEDIUM or HARD (tier 0, 1 or 2). If that call fails, tier 1.</li>
 </ul>
+<p>Questions with maths, legal, medical or money words never start at tier 0, because a small model is often confidently wrong there. When a budget leaves no room to ask for the one word, the request starts at tier 1, not at the cheapest.</p>
 <p>${c('reasoning_effort: "high"')} (or xhigh, max) raises the result to tier 1 or above.</p>
 ${h2('exact-cache', 'Keys with an exact cache')}
 <p>A key made with ${c('--cache exact')} (or ${c('"cache": "exact"')} on ${c('POST /api/keys')}) reuses answers without a ${c(H + 'data-version')}: when a call is the same as an earlier one of its team in every field, has no tools, and its temperature is 0 or not set, it gets the stored answer for up to 7 days. The answer says ${c('cache.hit: true')} and ${c(H + 'cache: hit')} and costs 0.</p>
@@ -217,7 +218,9 @@ ${pre(`
 }`)}
 <p>The numbers above show the shape only (example). The block is sent again under ${c('kif')}. It can also hold ${c('reasoning_effort')}, ${c('failures')} (each rung that failed, with why), ${c('compression')} (the measured effect when it ran), ${c('sources')} and ${c('withdrawn')} (see <a href="/docs/files">Attached files</a>), and ${c('warning')} (see <a href="/docs/streaming">Streaming</a>).</p>
 ${h2('gate', 'The quality gate')}
-<p>Each answer is checked before it is returned: not empty and not truncated; JSON that parses (and matches a json_schema's required top-level keys and types) when JSON was asked for; code blocks syntax-checked where a checker is available; tool calls that name a declared tool, with arguments that parse as JSON and carry the required parameters. A failed check climbs the ladder. If no rung passes, the last answer is returned with ${c('gate.passed: false')} and the reason, unless ${c(H + 'gate: strict')} asked for a ${c('422')}. The gate catches broken answers, not subtly wrong ones.</p>
+<p>There are two levels. ${c('gate.passed')} says the form of the answer is right: complete, not a refusal; JSON that fits its whole json_schema, nested parts too; code blocks that compile where a checker is available; tool calls that name a declared tool with the parameters it needs; no wrong sum in the text; and, when you asked to extract, no number or code that is not in the source. A failed check climbs the ladder. If no rung passes, the last answer is returned with ${c('gate.passed: false')} and the reason, unless ${c(H + 'gate: strict')} asked for a ${c('422')}.</p>
+<p>${c('gate.correct_checked')} says the answer itself was checked. Two things can say so: the question was one sum and it was worked out again, or your own tests passed. Every other answer is checked for form only, so a confident wrong answer can pass. A saving is counted only on answers checked correct.</p>
+<p>To send tests with a code request on ${c('/v1/chat/completions')}, add ${c('"tests": ["add(1, 2) === 3"]')}: 1 to 20 JavaScript expressions that must be true. The code of the answer is run with them in a sandbox on the gateway's machine, so this is off until ${c('KIF_RUN_TESTS=1')} is set. An answer that fails them goes to the next model.</p>
 ${h2('cache', 'Cache')}
 <p>An answer is cached only when the request sends no tools and sends ${c(H + 'data-version')}. The question must be in the same words, within the same team and data version. Matching by meaning is off, because it gave wrong answers in our test: ${c('KIF_SEM_MIN')} turns it on, and then only questions with the same numbers in them can match. A hit costs 0 and says ${c('cache.hit: true')} and ${c(H + 'cache: hit')}.</p>
 ${h2('errors', 'Errors')}
@@ -250,7 +253,7 @@ ${table(['Status', 'Code', 'Meaning'], [
 ${h2('rule', 'What is held and what is live')}
 <p>With ${c('"stream": true')} and the gate on, the opening of the text is held: the first ${OPENING_CHARS} characters or ${OPENING_MS / 1000} seconds, whichever comes first. It is checked for a refusal, repetition and the wrong script. If it is good, the text is released and passes through as it arrives. If it is bad, the answer stays held and the next model is tried. A model change is possible until the first released byte, and never after it.</p>
 ${table(['Answer', 'Sent', 'A bad opening', 'A bad ending'], RULE.map(r => [r.answer, r.sent, r.opening, r.ending]))}
-<p>The whole answer is checked after its last byte. When that fails and the text is already out, the last event says so: ${c('gate')} in the metadata block has ${c('"passed": false')}, the reason and ${c('"late": true')}, and the ledger row has ${c('verified = 0')} and ${c('saved_usd = 0')}. If you must not show an answer that fails, send ${c(H + 'gate: strict')} and wait for it.</p>
+<p>The whole answer is checked after its last byte. When that fails and the text is already out, the last event says so: ${c('gate')} in the metadata block has ${c('"passed": false')}, the reason and ${c('"late": true')}, and the ledger row has ${c('form_ok = 0')} and ${c('saved_usd = 0')}. If you must not show an answer that fails, send ${c(H + 'gate: strict')} and wait for it.</p>
 <p>If no other model can answer, or the person's budget cannot cover one, you get the bad answer all the same, held whole, with the verdict in the last event.</p>
 ${h2('live', 'Live text')}
 <p>The header is ${c(H + 'stream: live')}. The first chunk holds the opening, later ones each piece as it comes, and the last one ${c('usage')} and the metadata block, then ${c('data: [DONE]')}. Headers go out with the first byte, so the final cost, saving and verdict are in the last chunk, not in the headers. If a model was ended at a stop sequence, or broke off, the provider sends no token count for it: its cost is an estimate, and the block has ${c('cost_estimated')}.</p>
@@ -276,7 +279,7 @@ ${h2('cost', 'What the raw stream gives up')}
 <ul>
   <li>No quality gate, so no escalation on a bad answer.</li>
   <li>No cache read or write.</li>
-  <li>No saving claimed: the ledger row has ${c('verified = 0')}, ${c('saved_usd = 0')}, gates ${c('{"gate":"off"}')}, and a route reason that ends in "gate off: raw token stream, no gate, no escalation, no cache".</li>
+  <li>No saving claimed: the ledger row has ${c('form_ok = 0')}, ${c('saved_usd = 0')}, gates ${c('{"gate":"off"}')}, and a route reason that ends in "gate off: raw token stream, no gate, no escalation, no cache".</li>
 </ul>
 <p>Budgets still hold: the model's worst case is reserved before the call. If the provider sends no usage, the row is charged that worst case, so a person's cap stays a hard limit.</p>
 ${h2('failures', 'Failures')}
@@ -288,7 +291,7 @@ ${table(['Request', 'Answer'], [
   [`${c(H + 'gate: off')} with ${c('Idempotency-Key')}`, c('400') + ': a raw stream cannot be replayed.'],
 ])}
 ${h2('auto', 'Auto with the gate off')}
-<p>Allowed, and marked. With ${c(M + 'auto')} the router still picks the model, but nothing checks the answer and nothing can escalate. Every such response carries ${c(H + 'warning')} and a ${c('warning')} field in the last chunk's metadata, saying which model the router picked and that no gate checked it. The ledger row keeps ${c('verified = 0')} and the route reason. Pin a model, or leave the gate on, if the answer must be checked.</p>
+<p>Allowed, and marked. With ${c(M + 'auto')} the router still picks the model, but nothing checks the answer and nothing can escalate. Every such response carries ${c(H + 'warning')} and a ${c('warning')} field in the last chunk's metadata, saying which model the router picked and that no gate checked it. The ledger row keeps ${c('form_ok = 0')} and the route reason. Pin a model, or leave the gate on, if the answer must be checked.</p>
 <p>The <a href="/chat">chat page</a> streams only with a pinned model; it asks for an Auto answer whole.</p>` },
 
   { slug: 'tools', group: 'Chat API', title: 'Function tools and the tool trail',
@@ -524,7 +527,7 @@ ${table(['Header', 'Value'], [
   [c(H + 'reasoning-effort'), 'low, medium or high, when the request set reasoning_effort.'],
   [`${c(H + 'cache')}, ${c(H + 'cache-kind')}`, `${c('hit')} or ${c('miss')}, and the kind of match on a hit.`],
   [c(H + 'cost-usd'), 'What this request cost at list price, every attempt included, to 8 decimals. Also on errors that cost something.'],
-  [c(H + 'saved-usd'), 'The saving against the baseline, to 8 decimals. 0 when the answer was not verified.'],
+  [c(H + 'saved-usd'), 'The saving against the baseline, to 8 decimals. 0 unless a real check called the answer correct: see the quality gate.'],
   [c(H + 'baseline-model'), 'The model the saving is measured against.'],
   [c(H + 'fallback'), `${c('none')}, or ${c('<from model>:<reason>')} when the first choice failed.`],
   [c(H + 'cost-by-tag'), `JSON: spend and savings so far for this request's ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} tags.`],

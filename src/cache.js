@@ -11,7 +11,7 @@ export function lastUser(body) {
 // A key made with cache "exact" vouches for all its calls instead, but only where the same call would be asked for the same
 // answer again: temperature 0 or not set.
 const exactOnly = (body, ctx) => !ctx.dataVersion && ctx.cache === 'exact' && !(body.temperature > 0);
-export const cacheable = (body, ctx) => !ctx.noStore && !body.tools?.length && (!!ctx.dataVersion || exactOnly(body, ctx)) && lastUser(body) !== null;
+export const cacheable = (body, ctx) => !ctx.noStore && !body.tests && !body.tools?.length && (!!ctx.dataVersion || exactOnly(body, ctx)) && lastUser(body) !== null;
 
 // What the answer is filed under. By data version: the conversation, so a reworded or differently routed question can
 // share it. For an exact-cache key: everything that was sent, model and limits included.

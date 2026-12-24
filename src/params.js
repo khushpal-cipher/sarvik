@@ -5,19 +5,20 @@ const only = (...ok) => Object.assign(v => ok.some(x => JSON.stringify(x) === JS
 const DROP = Object.assign(() => true, { drop: true }); // about the caller's own account, no effect on the answer: accepted, not sent on
 const all = (rule, ...names) => Object.fromEntries(names.map(n => [n, rule]));
 
+const TESTS = v => Array.isArray(v) && v.length > 0 && v.length <= 20 && v.every(t => typeof t === 'string' && t.trim() && t.length <= 2000);
 const TIER = only('auto', 'default');
 export const FIELDS = {
   openai: { ...all(PASS, 'model', 'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens',
       'temperature', 'top_p', 'stop', 'seed', 'user', 'response_format', 'reasoning_effort', 'frequency_penalty', 'presence_penalty'),
     ...all(DROP, 'metadata', 'store', 'safety_identifier', 'prompt_cache_key', 'prompt_cache_retention'),
-    n: only(1), logprobs: only(false), top_logprobs: only(0), logit_bias: only({}), modalities: only(['text']), service_tier: TIER },
+    tests: TESTS, n: only(1), logprobs: only(false), top_logprobs: only(0), logit_bias: only({}), modalities: only(['text']), service_tier: TIER },
   // fromResponses reads what it uses, so nothing here needs removing
   responses: { ...all(PASS, 'model', 'input', 'instructions', 'previous_response_id', 'tools', 'tool_choice', 'parallel_tool_calls', 'stream', 'stream_options',
       'max_output_tokens', 'temperature', 'top_p', 'text', 'reasoning', 'store', 'metadata', 'client_metadata', 'user', 'safety_identifier', 'prompt_cache_key', 'prompt_cache_retention'),
     background: only(false), truncation: only('disabled'), top_logprobs: only(0), service_tier: TIER, include: only([], ['reasoning.encrypted_content']) },
   anthropic: all(PASS, 'model', 'messages', 'system', 'max_tokens', 'metadata', 'stop_sequences', 'stream', 'temperature', 'top_p', 'tools', 'tool_choice', 'thinking', 'output_config'),
 };
-const HINT = { functions: ': send tools instead', function_call: ': send tool_choice instead', n: ': one answer a request, send it again for another' };
+const HINT = { functions: ': send tools instead', function_call: ': send tool_choice instead', tests: ': it is a list of 1 to 20 JavaScript expressions', n: ': one answer a request, send it again for another' };
 
 // -> { body } to go on with, plus `ignored` names on Messages: Claude Code sends new fields often, so there they are said, not refused.
 export function checkParams(door, body) {

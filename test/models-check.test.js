@@ -18,7 +18,7 @@ test('models:check names a missing id, another price and a limit above the provi
 });
 
 test('Haiku 5.5 as the baseline costs its second price for a prompt over 100,000 tokens', () => {
-  const b = tin => settle({ attempts: [], final: { tin, tout: 1000 }, baseline: cfg.baselines['claude-haiku-5-5'], verified: true }).baseline;
+  const b = tin => settle({ attempts: [], final: { tin, tout: 1000 }, baseline: cfg.baselines['claude-haiku-5-5'] }).baseline;
   assert.equal(b(100_000), 0.0105);
   assert.equal(b(100_001), 0.0525005);
 });

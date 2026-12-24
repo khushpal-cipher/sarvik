@@ -5,11 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { callModel, stallMs } from './upstream.js';
 import { textOf } from './router.js';
+import { grounded, misfit, sums, wordsOf } from './checks.js';
+import { codeIn, runTests } from './sandbox.js';
 
 const run = promisify(execFile);
 const fail = reason => ({ ok: false, reason });
 const PASS = { ok: true, reason: 'ok' };
+const prose = body => body.messages.filter(m => m.role !== 'assistant' && m.role !== 'tool').map(m => textOf(m.content).slice(0, 2000)).join('\n');
 
+// Two levels. ok: the form is right (complete, not a refusal, valid JSON, code that compiles). correct: a real check says the
+// answer itself is right; only the caller's tests and a sum that was asked for can say so. Everything else is form only.
 export async function runGate(body, resp, f) {
   const ch = resp?.choices?.[0] ?? {};
   const msg = ch.message ?? {};
@@ -18,6 +23,7 @@ export async function runGate(body, resp, f) {
   if (f.type === 'agent_step' && msg.tool_calls?.length) return toolGate(body, msg.tool_calls);
   if (!text.trim()) return ch.stop_reason ? PASS : fail('empty answer'); // cut at the client's own stop sequence: empty is what it asked for
   if (f.type === 'json') return jsonGate(body, text);
+  if (body.tests) return testGate(body.tests, text);
   if (f.type === 'code') {
     const blocks = [...text.matchAll(/```([\w+-]*)\n([\s\S]*?)```/g)];
     // cap subprocesses per answer; blocks past 10 go unchecked
@@ -26,22 +32,20 @@ export async function runGate(body, resp, f) {
   return textGate(body, text);
 }
 
-const typeOf = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
-const typeOk = (v, t) => t === 'integer' ? Number.isInteger(v) : [].concat(t).includes(typeOf(v));
-
-function checkSchema(obj, schema) {
-  if (!schema || typeOf(obj) !== 'object') return null;
-  for (const k of schema.required ?? []) if (!(k in obj)) return `missing required key "${k}"`;
-  for (const [k, p] of Object.entries(schema.properties ?? {}))
-    if (k in obj && p.type && !typeOk(obj[k], p.type)) return `key "${k}" is not ${p.type}`;
-  return null; // shortcut: top level only, no nested/enum/format checks; upgrade with a real validator if clients rely on them
-}
-
 function jsonGate(body, text) {
   let obj;
   try { obj = JSON.parse(text); } catch { return fail('invalid JSON'); }
-  const bad = checkSchema(obj, body.response_format?.json_schema?.schema);
-  return bad ? fail(`schema: ${bad}`) : PASS;
+  const schema = body.response_format?.json_schema?.schema, bad = misfit(obj, schema);
+  if (bad) return fail(`schema: ${bad}`);
+  if (!/\bextract/i.test(prose(body))) return PASS;
+  const source = body.messages.filter(m => m.role !== 'assistant').map(m => textOf(m.content)).join('\n');
+  return grounded(obj, source, wordsOf(schema)) ? { ...PASS, check: 'values are in the source' } : fail('a number or code in the answer is not in the source text');
+}
+
+// The caller's own tests, run on the code of the answer in a sandbox. All of them passing is what "correct" means here.
+async function testGate(tests, text) {
+  const r = await runTests(codeIn(text), tests);
+  return r.ok ? { ...PASS, check: 'tests', correct: true } : fail(`${r.passed} of ${r.of} of your tests pass`);
 }
 
 function toolGate(body, calls) {
@@ -124,12 +128,14 @@ function textGate(body, text) {
   const bad = flaw(body, text);
   if (bad) return fail(bad);
   const prompt = textOf(body.messages.findLast(m => m.role === 'user')?.content);
+  const sum = sums(prompt, text);
+  if (sum && !sum.ok) return fail('a sum in the answer is wrong');
   const n = /\b(?:list|give|name|suggest|provide|write|top)\b[^.\n]{0,20}?\b(\d{1,2})\b/i.exec(prompt)?.[1];
   if (n) {
     const items = (text.match(/^\s*(?:[-*•]|\d+[.)])\s+/gm) ?? []).length;
     if (items < +n) return fail(`asked for ${n} items, found ${items}`);
   }
-  return PASS;
+  return sum?.correct ? { ...PASS, check: 'arithmetic', correct: true } : PASS;
 }
 
 // Sampled, log-only: never blocks an answer in v1. The caller decides sampling.

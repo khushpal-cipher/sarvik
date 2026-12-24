@@ -60,10 +60,10 @@ test('failed gate escalates one tier and is ledgered', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('x-kif-model'), 'qwen3.8-27b');
   assert.equal(r.headers.get('x-kif-cache'), 'miss');
-  assert.ok(Number(r.headers.get('x-kif-saved-usd')) > 0);
+  assert.equal(Number(r.headers.get('x-kif-saved-usd')), 0, 'the form is fine, nothing says the answer is right');
   const row = db.prepare('select * from requests order by id desc limit 1').get();
   assert.equal(row.escalations, 1);
-  assert.equal(row.verified, 1);
+  assert.deepEqual([row.form_ok, row.correct_checked], [1, 0]);
   assert.equal(JSON.parse(row.tier_path).length, 2);
   assert.equal(JSON.parse(row.tags).pr, '431');
   // both attempts billed: 100/50 tokens on tier 0 and on tier 1
@@ -149,7 +149,7 @@ test('an identical request with the same x-kif-data-version makes zero upstream 
 test('stats needs admin key and reports totals, tags, models', async () => {
   assert.equal((await fetch(base + '/api/stats', { headers: { 'x-admin-key': 'wrong' } })).status, 401);
   const s = await (await fetch(base + '/api/stats', { headers: { 'x-admin-key': 'admin-secret' } })).json();
-  assert.ok(s.totals.requests >= 5 && s.totals.saved_usd > 0 && s.totals.cache_hit_pct > 0 && s.totals.escalation_pct > 0);
+  assert.ok(s.totals.requests >= 5 && s.totals.saved_usd === 0 && s.totals.cache_hit_pct > 0 && s.totals.escalation_pct > 0);
   assert.ok(s.by_tag.some(t => t.tag === 'pr=431'));
   assert.ok(s.by_model.length && s.recent[0].route_reason);
   const d = await fetch(base + '/dashboard');

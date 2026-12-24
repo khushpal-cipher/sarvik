@@ -110,7 +110,7 @@ test('gate off: the model\'s own deltas reach the client as they arrive, then us
   assert.deepEqual(tail.kif.gate, { passed: null, off: true });
   assert.equal(ev.at(-1).data, '[DONE]');
   const row = lastRow();
-  assert.deepEqual([row.served_model, row.tokens_in, row.tokens_out, row.actual_usd, row.verified, row.saved_usd, row.cache_hit, row.gates],
+  assert.deepEqual([row.served_model, row.tokens_in, row.tokens_out, row.actual_usd, row.form_ok, row.saved_usd, row.cache_hit, row.gates],
     ['gpt-oss-20b', 12, 5, tail.usage.cost, 0, 0, 0, '{"gate":"off"}']);
   assert.match(row.route_reason, /gate off: raw token stream, no gate, no escalation, no cache/);
 });
@@ -216,7 +216,7 @@ test('/v1/responses with the gate off: the model\'s own deltas as Responses even
   const row = lastRow();
   assert.equal(done.usage.cost, row.actual_usd);
   assert.equal(done[SLUG].cost_usd, row.actual_usd, 'the brand key carries the same block');
-  assert.deepEqual([row.endpoint, row.verified, row.saved_usd, row.gates], ['responses', 0, 0, '{"gate":"off"}']);
+  assert.deepEqual([row.endpoint, row.form_ok, row.saved_usd, row.gates], ['responses', 0, 0, '{"gate":"off"}']);
   assert.match(row.route_reason, /gate off: raw token stream/);
 });
 
@@ -247,7 +247,7 @@ test('Auto with the gate off is allowed, and says so unmissably: a warning heade
   const tail = (await events(r)).at(-2).data;
   assert.equal(tail[SLUG].warning, r.headers.get(HP + 'warning'));
   const row = lastRow();
-  assert.deepEqual([row.verified, row.saved_usd], [0, 0]);
+  assert.deepEqual([row.form_ok, row.saved_usd], [0, 0]);
   assert.match(row.route_reason, /gate off: raw token stream/);
   const rr = await post('/v1/responses', { model: 'kif/auto', stream: true, input: 'Say hello' }, { [HP + 'gate']: 'off' });
   assert.match(rr.headers.get(HP + 'warning'), /^Auto routing with the gate off/);

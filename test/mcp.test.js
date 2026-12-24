@@ -21,7 +21,7 @@ for (const [tags, actual, extra] of [[{ pr: '431', task: 'code' }, 0.001, {}], [
   [{ ticket: 'KIF-12' }, 0, { cache_hit: 1 }]])
   record({ team: 't', key_id: 'k', tags: JSON.stringify(tags), requested_model: 'kif/auto', baseline_model: 'claude-sonnet-5-5',
     tier_path: '[]', served_model: 'qwen3.8-27b', gates: '{}', tokens_in: 100, tokens_out: 50, actual_usd: actual, baseline_usd: 0.01,
-    saved_usd: 0.01 - actual, cache_hit: 0, verified: 1, escalations: 0, gate_failed: 0, latency_ms: 5, upstream_ms: 4,
+    saved_usd: 0.01 - actual, cache_hit: 0, form_ok: 1, correct_checked: 1, escalations: 0, gate_failed: 0, latency_ms: 5, upstream_ms: 4,
     features: '{}', route_reason: 'policy:code->qwen3.8-27b', ...extra });
 
 test('initialize, tools/list, tools/call status and cost_by_tag, and a JSON-RPC error for an unknown method', () => {
@@ -37,8 +37,8 @@ test('initialize, tools/list, tools/call status and cost_by_tag, and a JSON-RPC 
   assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'status', 'cost_by_tag']);
   const s = status.result.content[0];
   assert.equal(s.type, 'text');
-  assert.match(s.text, /3 req · paid \$0\.003000 · the same answers at \S+ list price \$0\.030000 · failed or unchecked 0 of 3, 0% of spend · quality not compared · cache 33\.3% · escalation 50%/);
-  assert.match(tags.result.content[0].text, /^pr=431  2 req  cost \$0\.003000  unchecked \$0\.000000  saved on checked answers \$0\.017000/);
+  assert.match(s.text, /3 req · paid \$0\.003000 · the same answers at \S+ list price \$0\.030000 · failed or unchecked 0 of 3, 0% of spend · not checked for correctness 0 of 3, 0% · quality not compared · cache 33\.3% · escalation 50%/);
+  assert.match(tags.result.content[0].text, /^pr=431  2 req  cost \$0\.003000  unchecked \$0\.000000  saved on answers checked correct \$0\.017000/);
   assert.deepEqual(unknown.error, { code: -32601, message: 'method not found: no/such/method' });
   assert.equal(unknown.id, 5);
 });

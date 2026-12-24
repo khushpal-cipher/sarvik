@@ -133,6 +133,8 @@ async function chat(body, ctx, sf) {
   if (d.unknown) return fail(404, `unknown model "${d.unknown}": GET /v1/models lists the ids this gateway serves`, 'model_not_found', { param: 'model', type: 'invalid_request_error' });
   const stops = [].concat(body.stop ?? []);
   if (stops.some(s => typeof s !== 'string' || !s)) return fail(400, 'stop must be a non-empty string or a list of them', 'invalid_request', { param: 'stop' });
+  if (body.tests && process.env.KIF_RUN_TESTS !== '1') return fail(400, '"tests" runs code on this server, so it is off until KIF_RUN_TESTS=1 is set', 'unsupported_parameter', { param: 'tests' });
+  if (body.tests && ctx.sink) return fail(400, '"tests" needs the quality gate on', 'invalid_request', { param: 'tests' });
   for (const n of ctx.notes ?? []) warn(n);
   if (ctx.dropped?.length) kif.dropped_tools = ctx.dropped;
   if (body.tools?.length > MAX_TOOLS && !(wanted(ctx) && !ctx.sink)) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
@@ -153,7 +155,7 @@ async function chat(body, ctx, sf) {
   const baseline = cfg.baselines[baseId];
   const task = ctx.task ?? (requested.startsWith(MODEL_PREFIX + 'task:') ? requested.slice(MODEL_PREFIX.length + 5) : f.type);
   const tags = { task, ...ctx.tags };
-  const mbody = { ...body, reasoning_effort: effort, stop: undefined }; // stops are matched here, see stops.js
+  const mbody = { ...body, reasoning_effort: effort, stop: undefined, tests: undefined }; // stops are matched here, see stops.js
   // The answer ends before the first stop sequence in its text, and choices[0].stop_reason names it.
   // shortcut: a checked answer is fetched whole, so the tokens after the stop are paid for; stream it from the provider and drop the connection when that cost matters
   const cutAtStop = resp => {
@@ -235,14 +237,14 @@ async function chat(body, ctx, sf) {
     hit = await lookup(ck, lastUser(body)); // the leader's answer, if it passed its gate; else try to lead
   }
   if (hit) {
-    const s = settle({ attempts: [], final: usage(hit.response), baseline, verified: true, cacheHit: true });
+    const s = settle({ attempts: [], final: usage(hit.response), baseline, correct: hit.correct, cacheHit: true });
     named(hit.response.model);
     Object.assign(kif, { served_by: { model: hit.response.model, lane: 'cache' }, fallback: { used: false },
       rule: `cache hit (${hit.kind}${hit.kind === 'semantic' ? ' ' + hit.score : ''})`,
-      cache: { hit: true, kind: hit.kind, score: hit.score ?? 1 }, gate: { passed: true, escalations: 0 },
+      cache: { hit: true, kind: hit.kind, score: hit.score ?? 1 }, gate: { passed: true, correct_checked: !!hit.correct, escalations: 0 },
       cost_usd: 0, baseline_usd: s.baseline, saved_usd: s.saved });
     finish({ tier_path: '[]', served_model: hit.response.model, gates: '{}', tokens_in: 0, tokens_out: 0,
-      actual_usd: 0, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 1, verified: 1, escalations: 0, gate_failed: 0,
+      actual_usd: 0, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 1, form_ok: 1, correct_checked: +!!hit.correct, escalations: 0, gate_failed: 0,
       route_reason: kif.rule });
     return { status: 200, kif, headers: {}, body: { ...hit.response, id: 'chatcmpl-kif-' + Date.now(),
       usage: { ...hit.response.usage, cost: 0 }, kif } };
@@ -299,13 +301,14 @@ async function chat(body, ctx, sf) {
     else if (tiers.length === 1) { want = tiers[0]; reason += `; score ${sc} ambiguous, one tier available, classifier skipped`; }
     else {
       const m0 = byTier[0], no = hold(ctx, m0, body, 128, 3);
-      if (no) { want = tiers[0]; reason += `; score ${sc} ambiguous, classifier skipped (budget), cheapest tier`; }
+      if (no) { want = 1; reason += `; score ${sc} ambiguous, classifier skipped (budget), tier 1 because it is unclear`; }
       else try {
         const a = await askTier(body, m0, timer);
         attempts.push(att(m0, a.resp));
         want = a.tier; reason += `; score ${sc} ambiguous, classifier said ${a.word}`;
       } catch (e) { want = 1; reason += `; score ${sc} ambiguous, classifier failed (${e.message}), default tier 1`; }
     }
+    if (f.care.length && want < 1) { want = 1; reason += `; ${f.care.join(', ')} starts at tier 1`; }
     if (effort === 'high' && want < 1) { want = 1; reason += '; reasoning effort high starts at tier 1'; }
     first = byTier.find(m => m.tier >= want) ?? byTier.at(-1); // snap to a tier we actually have
   }
@@ -313,7 +316,7 @@ async function chat(body, ctx, sf) {
   if (ctx.sink) return rawStream(first);
 
   // Gate off (x-kif-gate: off with stream: true): the routed model's own deltas go to the client as they arrive.
-  // No gate, so no escalation, no cache read or write, and no saving claimed (verified 0, saved 0). The model's worst
+  // No gate, so no escalation, no cache read or write, and no saving claimed (form_ok 0, saved 0). The model's worst
   // case is held first, like any call; if the provider sends no usage, the row is charged that worst case (or a
   // chars/4 estimate when no max_tokens bounds it), so a person's cap stays a hard limit.
   async function rawStream(m) {
@@ -324,12 +327,12 @@ async function chat(body, ctx, sf) {
     if (kif.routing_mode === 'auto') warn(`Auto routing with the gate off: ${m.id} was picked by the router, but no quality gate checked its answer and nothing could escalate`);
     named(m.id);
     const sent = forModel(m);
-    const prior = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual; // classifier, if it ran
+    const prior = settle({ attempts, final: { tin: 0, tout: 0 }, baseline }).actual; // classifier, if it ran
     const stop = hold(ctx, m, sent);
     if (stop) {
       kif.cost_usd = prior;
       if (attempts.length) finish({ tier_path: '[]', served_model: null, gates: '{}', tokens_in: 0, tokens_out: 0, actual_usd: prior,
-        baseline_usd: 0, saved_usd: 0, cache_hit: 0, verified: 0, escalations: 0, gate_failed: 0, route_reason: rule + '; budget' });
+        baseline_usd: 0, saved_usd: 0, cache_hit: 0, form_ok: 0, escalations: 0, gate_failed: 0, route_reason: rule + '; budget' });
       return priced(429, [stop, 'quota_exceeded']);
     }
     let opened = false, got = null, e = null;
@@ -367,7 +370,7 @@ async function chat(body, ctx, sf) {
     finish({ tier_path: JSON.stringify([{ tier: m.tier, model: m.id, ok: !e, reason: e ? 'upstream: ' + e.message : 'gate off' }]),
       served_model: opened ? m.id : null, gates: JSON.stringify({ gate: 'off' }),
       tokens_in: attempts.reduce((n, a) => n + a.tin, 0), tokens_out: attempts.reduce((n, a) => n + a.tout, 0),
-      actual_usd: total, baseline_usd: base, saved_usd: 0, cache_hit: 0, verified: 0, escalations: 0, gate_failed: 0,
+      actual_usd: total, baseline_usd: base, saved_usd: 0, cache_hit: 0, form_ok: 0, escalations: 0, gate_failed: 0,
       route_reason: rule + note + (e ? `; stopped: ${e.message}` : '') }, { choices: [{ message: { tool_calls: called } }] });
     if (e && !opened) {
       const msg = 'upstream: ' + e.message, extra = e.retryAfter ? { headers: { 'retry-after': e.retryAfter } } : {};
@@ -398,7 +401,7 @@ async function chat(body, ctx, sf) {
   // 4. try, gate, climb: a failed gate or a 429/5xx/timeout moves to the next rung. On a checked stream the climb ends at
   // the first released byte (live.js has the rule). JSON is held whole, so it is fetched whole.
   // shortcut: with tool search on the answer is held whole too, because text could come before a search; stream it when someone needs both
-  const liveSink = f.type === 'json' || search ? null : ctx.live;
+  const liveSink = f.type === 'json' || search || body.tests ? null : ctx.live;
   if (search) {
     reason += `; tool search: ${search.count} of ${search.of} tools sent`;
     kif.tool_search = { sent: search.count, of: search.of, searched: search.searched };
@@ -468,17 +471,17 @@ async function chat(body, ctx, sf) {
   Object.assign(kif, { fallback, rule: reason });
 
   if (!final && budgetStop && !path.length) {
-    kif.cost_usd = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual;
+    kif.cost_usd = settle({ attempts, final: { tin: 0, tout: 0 }, baseline }).actual;
     if (attempts.length) finish({ tier_path: '[]', served_model: null, gates: '{}', tokens_in: 0, tokens_out: 0, actual_usd: kif.cost_usd,
-      baseline_usd: 0, saved_usd: 0, cache_hit: 0, verified: 0, escalations: 0, gate_failed: 0, route_reason: reason + '; budget' });
+      baseline_usd: 0, saved_usd: 0, cache_hit: 0, form_ok: 0, escalations: 0, gate_failed: 0, route_reason: reason + '; budget' });
     return priced(429, [budgetStop, 'quota_exceeded']);
   }
   if (!final) {
     reason = kif.rule = reason + (broken ? `; stopped mid-stream: ${stopErr.message}` : '; all upstream calls failed');
-    kif.cost_usd = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual;
+    kif.cost_usd = settle({ attempts, final: { tin: 0, tout: 0 }, baseline }).actual;
     finish({ tier_path: JSON.stringify(path), served_model: broken?.id ?? null, gates: '{}',
       tokens_in: broken ? attempts.reduce((n, a) => n + a.tin, 0) : 0, tokens_out: broken ? attempts.reduce((n, a) => n + a.tout, 0) : 0,
-      actual_usd: kif.cost_usd, baseline_usd: 0, saved_usd: 0, cache_hit: 0, verified: 0, escalations, gate_failed: 0, route_reason: reason });
+      actual_usd: kif.cost_usd, baseline_usd: 0, saved_usd: 0, cache_hit: 0, form_ok: 0, escalations, gate_failed: 0, route_reason: reason });
     if (broken) {
       Object.assign(kif, { gate: { passed: false, reason: 'the stream broke' }, saved_usd: 0, failures });
       const message = `upstream stopped mid-stream: ${stopErr.message}`, code = stopErr.name === 'TimeoutError' ? stopErr.code : 'upstream_unavailable';
@@ -500,7 +503,7 @@ async function chat(body, ctx, sf) {
   }
 
   // 5. sampled (KIF_JUDGE_RATE, default 10%) log-only judge for hard text (cost is counted, verdict never blocks; no self-grading)
-  const gates = { gate: final.g.ok ? 'pass' : final.g.reason };
+  const gates = { gate: final.g.ok ? 'pass' : final.g.reason, ...(final.g.check && { check: final.g.check }) };
   const top = byTier.findLast(m => !m.min_output); // the judge gets 3 tokens: never a model that thinks first
   if (top && final.g.ok && f.type === 'text' && final.m.tier === top.tier && models.length > 1 && rand() < Number(process.env.KIF_JUDGE_RATE ?? 0.1)) {
     if (hold(ctx, top, body, 16_256, 3)) gates.judge = 'skipped: budget';
@@ -512,7 +515,7 @@ async function chat(body, ctx, sf) {
   }
 
   // 6. ledger: actual = every attempt at list price; baseline = the served answer's tokens at the baseline's price
-  const s = settle({ attempts, final: usage(final.resp), baseline, verified: final.g.ok });
+  const s = settle({ attempts, final: usage(final.resp), baseline, correct: final.g.correct });
   const out = { ...final.resp, model: final.m.id };
   // Compression, measured per request. After: the provider's own prompt token count. Dropped: our count of the
   // passages left out, priced at every rung that ran. Net: that saving less any rung whose gate failed; a final gate
@@ -529,13 +532,13 @@ async function chat(body, ctx, sf) {
   }
   if (!released) named(final.m.id);
   if (final.lowered) kif.max_tokens_lowered = final.lowered; else delete kif.max_tokens_lowered;
-  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion ?? null, Date.now(), teamId(ctx.team));
-  Object.assign(kif, { served_by: { model: final.m.id, ...final.resp.lane }, gate: { passed: final.g.ok, escalations,
+  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion ?? null, Date.now(), teamId(ctx.team), final.g.correct);
+  Object.assign(kif, { served_by: { model: final.m.id, ...final.resp.lane }, gate: { passed: final.g.ok, correct_checked: !!final.g.correct, ...(final.g.check && { check: final.g.check }), escalations,
     ...(!final.g.ok && { reason: final.g.reason, ...(released && { late: true }) }) }, cost_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved,
     ...(failures.length && { failures }) });
   finish({ tier_path: JSON.stringify(path), served_model: final.m.id, gates: JSON.stringify(gates),
     tokens_in: attempts.reduce((n, a) => n + a.tin, 0), tokens_out: attempts.reduce((n, a) => n + a.tout, 0),
-    actual_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 0, verified: +s.verified,
+    actual_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 0, form_ok: +final.g.ok, correct_checked: +!!final.g.correct,
     escalations, gate_failed: +!final.g.ok, route_reason: reason, compression }, final.resp);
   if (!final.g.ok && ctx.gateStrict) return priced(422, [`no rung passed the quality gate: ${final.g.reason}`, 'gate_failed', { failures }]);
   const answer = { ...out, usage: { ...out.usage, total_tokens: out.usage.total_tokens ?? out.usage.prompt_tokens + out.usage.completion_tokens, cost: s.actual }, kif };

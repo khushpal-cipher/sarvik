@@ -268,7 +268,7 @@ test('a late bad ending is in response.completed; a cut one ends in response.inc
   plays.push(p => { p.text(OPEN); p.text('```js\nconst = ;\n```'); p.end(); });
   let { type, response } = (await drain(await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: 'Write code to open a port', stream: true }))).at(-1);
   assert.deepEqual([type, response.kif.gate.passed, response.kif.gate.late, response.kif.saved_usd], ['response.completed', false, true, 0]);
-  assert.equal(lastRow().verified, 0);
+  assert.equal(lastRow().form_ok, 0);
   plays.push(p => { p.text(OPEN); p.end('length'); });
   ({ type, response } = (await drain(await post('/v1/responses', { model: 'kif/gpt-oss-20b', input: 'Ports?', stream: true }))).at(-1));
   assert.deepEqual([type, response.incomplete_details.reason, response.kif.gate.passed], ['response.incomplete', 'max_output_tokens', false]);

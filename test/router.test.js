@@ -27,6 +27,20 @@ test('output type detection', () => {
   assert.equal(features(req('hello')).type, 'text');
 });
 
+// ---- item P3: maths, legal, medical and money questions, and unclear ones ----
+const CARE = ['A shirt costs 40 euros after a 20% discount. What did it cost before?', 'What is the probability of two sixes in three throws of a die?', 'How many ways can 5 people sit in a row?', 'If 3 machines make 3 parts in 3 minutes, how many do 100 machines make in 100 minutes?',
+  'Solve for x: 3x + 7 = 22', 'What is 17*23?', 'Is 221 prime?', 'Calculate the average speed over both legs of the trip.', 'What is the remainder when 1000 is divided by 7?', 'Give a short proof that the square root of 2 is irrational.',
+  'Can my landlord keep the deposit because of a scratched floor?', 'Is a verbal contract binding in Germany?', 'Which clause lets the supplier terminate early?', 'Does GDPR allow us to keep these logs for a year?', 'Can I be sued for a bad review?',
+  'What is the liability cap in this agreement?', 'Is it legal to record a phone call without telling the other person?', 'Who owns the copyright of work I made for a client?', 'What notice period does the lease give the tenant?', 'Is this non-compete enforceable after two years?'];
+const PLAIN = ['Summarize this paragraph in one line.', 'Translate "good morning" into French.', 'Say hello to the new team.', 'Give me three names for a cat.', 'Rewrite this sentence to sound friendlier.', 'What is the capital of France?', 'Classify this message as spam or not.',
+  'Extract the city from: I live in Oslo.', 'Fix the spelling: definately.', 'Write a short birthday wish.', 'What colour is the sky on a clear day?', 'Format this list as bullet points.', 'Give a synonym for happy.', 'Which season comes after spring?', 'Shorten this to ten words.',
+  'Turn this into a question.', 'What does "tl;dr" mean?', 'Suggest a title for this note.', 'Is this review positive or negative?', 'Name a fruit that is yellow.'];
+test('20 maths and legal prompts never start at tier 0, whatever the classifier says; 20 easy ones still do', async () => {
+  const start = async q => (await servedBy(req(q))).kif;
+  for (const q of CARE) { const k = await start(q); assert.ok(k.served_by.model !== 'gpt-oss-20b', `${q} -> ${k.rule}`); }
+  for (const q of PLAIN) { const k = await start(q); assert.equal(k.served_by.model, 'gpt-oss-20b', `${q} -> ${k.rule}`); }
+});
+
 // ---- items 63 and 64: a minimum tier, from the server, the key or the request ----
 test.after(close);
 const withEnv = async (vars, f) => {

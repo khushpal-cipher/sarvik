@@ -17,7 +17,7 @@ test('actual_usd is tokens times published price over every attempt, to 8 decima
   assert.equal(r.usage.cost, row.actual_usd);
   assert.equal(r.kif.cost_usd, row.actual_usd);
   assert.equal(row.tokens_in, JSON.parse(row.attempts).reduce((n, a) => n + a.tokens_in, 0));
-  assert.equal(row.saved_usd, Math.round((row.baseline_usd - row.actual_usd) * 1e8) / 1e8);
+  assert.deepEqual([row.saved_usd, r.kif.gate.correct_checked], [0, false], 'valid JSON is not a correct answer');
 });
 
 test('a row with a failed attempt costs more than the same row without one', async () => {
@@ -38,4 +38,27 @@ test('an unverified answer saves nothing', async () => {
   assert.equal(r.kif.saved_usd, 0);
   assert.equal(lastRow().saved_usd, 0);
   assert.ok(lastRow().actual_usd > 0);
+});
+
+test('tests sent with a code request are run on the answer: only then is the saving proven, and only when the server allows it', async () => {
+  const { fakeUpstream, startGateway } = await import('./spawn.js'), { mkdtempSync, rmSync } = await import('node:fs'), { join } = await import('node:path'), { DatabaseSync } = await import('node:sqlite');
+  const seen = [], up = await fakeUpstream(b => { seen.push(b); return b.model.includes('20b') ? '```js\nconst add = (a, b) => a - b;\n```' : '```js\nconst add = (a, b) => a + b;\n```'; });
+  const dir = mkdtempSync(join((await import('node:os')).tmpdir(), 'kif-tests-')), env = { KIF_DB: join(dir, 'l.db'), KIF_ADMIN_KEY: 'adm', FAKE_UPSTREAM_URL: up.url };
+  const run = async (extra, body) => {
+    const gw = await startGateway({ env: { ...env, ...extra }, log: join(dir, 'log') });
+    const post = (path, h, b) => fetch(gw.url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) });
+    try { const { key } = await (await post('/api/keys', { 'x-admin-key': 'adm' }, { team: 't' })).json(), r = await post('/v1/chat/completions', { authorization: 'Bearer ' + key }, body); return { status: r.status, ...(await r.json()) }; }
+    finally { await gw.stop('SIGTERM'); }
+  };
+  const ask = { model: 'kif/task:json', messages: [{ role: 'user', content: 'Write add(a, b) in JavaScript.' }], tests: ['add(1, 2) === 3'] };
+  try {
+    const off = await run({}, ask);
+    assert.deepEqual([off.status, off.error.param, seen.length], [400, 'tests', 0]);
+    assert.equal((await run({ KIF_RUN_TESTS: '1' }, { ...ask, tests: 'add(1, 2) === 3' })).status, 400);
+    const r = await run({ KIF_RUN_TESTS: '1' }, ask);
+    assert.deepEqual([r.status, r.kif.gate.passed, r.kif.gate.correct_checked, r.kif.gate.check, r.kif.gate.escalations], [200, true, true, 'tests', 1], 'the first model failed the test');
+    assert.ok(r.kif.saved_usd > 0 && seen.every(b => !('tests' in b)), 'the provider is not sent the tests');
+    const db = new DatabaseSync(env.KIF_DB), row = db.prepare('select * from requests order by id desc').get(); db.close();
+    assert.deepEqual([row.form_ok, row.correct_checked, row.saved_usd], [1, 1, r.kif.saved_usd]);
+  } finally { up.close(); rmSync(dir, { recursive: true, force: true }); }
 });

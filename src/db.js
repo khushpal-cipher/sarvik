@@ -13,7 +13,7 @@ create table if not exists requests (
   tags text not null default '{}', requested_model text, baseline_model text,
   tier_path text, served_model text, gates text, tokens_in integer, tokens_out integer,
   actual_usd real, cash_usd real, baseline_usd real, saved_usd real,
-  cache_hit integer, verified integer, escalations integer, gate_failed integer,
+  cache_hit integer, form_ok integer, correct_checked integer, escalations integer, gate_failed integer,
   latency_ms integer, upstream_ms integer, features text, route_reason text
 );
 
@@ -26,6 +26,13 @@ create table if not exists documents (id integer primary key autoincrement, sour
 create index if not exists documents_current on documents (source, ext_id) where superseded is null;
 -- Budget holds: the most an in-flight request could cost, counted against its person until it is settled.
 create table if not exists reservations (id integer primary key autoincrement, person_id text not null, amount_usd real not null, created integer not null);
+-- Stored answers. The question is kept as hashes only: of its text, for an exact match, and of the numbers in it. The
+-- vector is kept only while matching by meaning is on. The two older tables held the question itself: dropped.
+drop table if exists cache; drop table if exists sem_cache;
+create table if not exists answers (id integer primary key autoincrement, key text not null, team text,
+  question text not null, numbers text not null, embed text not null, embedder text not null, response text not null, correct integer,
+  data_version text, created integer not null, hits integer not null default 0);
+create index if not exists answers_key on answers(key, created);
 create table if not exists idempotency (team text, key text, hash text not null, result text, created integer not null,
   primary key (team, key));
 create table if not exists orgs (team text primary key, monthly_cap_usd real, created integer not null);
@@ -38,9 +45,11 @@ create index if not exists chats_team on chats (team, updated);
 -- Which source type owns each ingested source name, and who may read it: the permission check at request time.
 create table if not exists sources (name text primary key, type text not null, access text, updated integer not null);
 `);
+// Up to phase 4 this column was called verified, but it only ever said that the form of the answer was fine.
+if (db.prepare('pragma table_info(requests)').all().some(x => x.name === 'verified')) try { db.exec('alter table requests rename column verified to form_ok'); } catch (e) { if (!/no such column/.test(e.message)) throw e; }
 // Columns added after v1: added in place so an existing ledger file needs no migration step.
 const has = (t, c) => db.prepare(`pragma table_info(${t})`).all().some(x => x.name === c);
-for (const [t, c, type] of [['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
+for (const [t, c, type] of [['requests', 'correct_checked', 'integer'], ['answers', 'correct', 'integer'], ['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
   ['keys', 'monthly_cap_usd', 'real'], ['keys', 'expires_at', 'integer'],
   ['keys', 'person_id', 'text'], ['keys', 'prefix', 'text'], ['keys', 'revoked', 'integer'], ['people', 'removed', 'integer'], ['requests', 'person_id', 'text'], ['requests', 'sources', 'text'], ['keys', 'scopes', 'text'], ['keys', 'min_tier', 'integer'], ['keys', 'no_store', 'integer'], ['keys', 'cache', 'text'], ['reservations', 'key_id', 'text'], ['reservations', 'team', 'text'], ['documents', 'embedder', 'text'], ['requests', 'endpoint', 'text'], ['requests', 'tool_trail', 'text'], ['requests', 'compression', 'text'], ['requests', 'tokens_est', 'integer'], ['requests', 'session_id', 'text']]) {
   // two processes opening a new file together can both see the column missing; the second add is harmless

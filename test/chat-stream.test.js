@@ -202,8 +202,8 @@ test('checked text is live: the second piece is read before the fifth is sent, a
   assert.deepEqual(d.out.at(-1), { done: true });
   const tail = d.out.at(-2), row = lastRow();
   assert.deepEqual([tail.usage.prompt_tokens, tail.usage.completion_tokens, tail.usage.cost], [12, 5, row.actual_usd]);
-  assert.deepEqual([row.verified, row.tokens_in, row.served_model], [1, 12, 'gpt-oss-20b']);
-  assert.ok(row.saved_usd > 0);
+  assert.deepEqual([row.form_ok, row.tokens_in, row.served_model], [1, 12, 'gpt-oss-20b']);
+  assert.deepEqual([row.correct_checked, row.saved_usd], [0, 0]);
 });
 
 test('a bad opening whose next models all fail still gives the caller that answer, held whole and marked as failed', async () => {
@@ -211,7 +211,7 @@ test('a bad opening whose next models all fail still gives the caller that answe
   const d = await drain(await live());
   plays.length = 0;
   assert.deepEqual([d.mode, d.text], ['buffered', REFUSE + OPEN + 'End.']);
-  assert.deepEqual([d.kif.gate.passed, lastRow().verified, d.kif.cost_estimated], [false, 0, undefined]);
+  assert.deepEqual([d.kif.gate.passed, lastRow().form_ok, d.kif.cost_estimated], [false, 0, undefined]);
 });
 
 test('a slow opening is released after 1.5 seconds, not kept until 200 characters', { timeout: 20_000 }, async () => {
@@ -244,7 +244,7 @@ test('a bad ending after the first byte is reported in the last event and record
   assert.match(d.kif.gate.reason, /truncated/);
   assert.equal(d.out.at(-2).kif.gate.passed, false, 'the last event before [DONE]');
   const row = lastRow();
-  assert.deepEqual([row.verified, row.saved_usd, row.gate_failed], [0, 0, 1]);
+  assert.deepEqual([row.form_ok, row.saved_usd, row.gate_failed], [0, 0, 1]);
 });
 
 test('tool calls after live text are sent whole, once complete, even when they turn out bad', async () => {
@@ -273,7 +273,7 @@ test('a stream that breaks after its first byte ends in an error event with no [
   assert.equal(seen.length, n + 1);
   assert.equal(d.out.at(-1).error.code, 'upstream_unavailable');
   const row = lastRow();
-  assert.deepEqual([row.verified, row.served_model], [0, 'gpt-oss-20b']);
+  assert.deepEqual([row.form_ok, row.served_model], [0, 'gpt-oss-20b']);
   assert.ok(row.actual_usd > 0);
 });
 

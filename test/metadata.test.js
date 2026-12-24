@@ -27,7 +27,7 @@ test('an auto request reports the rule that chose it, the same string the ledger
   assert.equal(kif.rule, lastRow().route_reason);
   assert.equal(r.headers.get('x-kif-rule'), kif.rule);
   assert.equal(kif.baseline_model_id, 'claude-sonnet-5-5');
-  assert.ok(Math.abs(kif.saved_usd - (kif.baseline_usd - kif.cost_usd)) < 1e-12);
+  assert.ok(kif.baseline_usd > kif.cost_usd && kif.saved_usd === 0, 'the list price is reported; a saving needs an answer checked correct');
 });
 
 test('correlation_id appears in the response and in the same ledger row', async () => {

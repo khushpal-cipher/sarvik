@@ -7,13 +7,6 @@ export { cacheable, cacheKey, fileUnder, lastUser } from './cache.js';
 const TTL = 7 * 24 * 3600 * 1000;
 const DIM = 512;
 
-// The question is kept as hashes only: of its text, for an exact match, and of the numbers in it. The vector is kept
-// only while matching by meaning is on. The two older tables held the question itself; what was in them is dropped.
-db.exec(`drop table if exists cache; drop table if exists sem_cache;
-create table if not exists answers (id integer primary key autoincrement, key text not null, team text,
-  question text not null, numbers text not null, embed text not null, embedder text not null, response text not null,
-  data_version text, created integer not null, hits integer not null default 0);
-create index if not exists answers_key on answers(key, created);`);
 const sha = s => createHash('sha256').update(s).digest('hex');
 
 // Deletes stored answers and Idempotency-Key results that are too old to be used; the server runs it at start and every hour.
@@ -69,11 +62,11 @@ export const numbers = s => (s.match(/\d+/g) ?? []).sort().join();
 
 export async function lookup(key, text, now = Date.now()) {
   // shortcut: linear scan of the newest 200 rows of one key; move to a vector index past that
-  const rows = db.prepare(`select id, question, numbers, embed, embedder, response from answers
+  const rows = db.prepare(`select id, question, numbers, embed, embedder, response, correct from answers
     where key=? and created>? order by created desc, id desc limit 200`).all(key, now - TTL);
   const found = (r, kind, score) => {
     db.prepare('update answers set hits = hits + 1 where id=?').run(r.id);
-    return { response: JSON.parse(r.response), kind, score };
+    return { response: JSON.parse(r.response), kind, score, correct: r.correct };
   };
   const same = sha(text), exact = rows.find(r => r.question === same);
   if (exact) return found(exact, 'exact', 1);
@@ -87,9 +80,9 @@ export async function lookup(key, text, now = Date.now()) {
 }
 
 // Call only after the answer passed its gate.
-export async function store(key, text, response, dataVersion, now = Date.now(), team = null) {
+export async function store(key, text, response, dataVersion, now = Date.now(), team = null, correct = false) {
   const e = semMin() ? await embed(text) : { vec: [], embedder: '' };
   db.prepare('delete from answers where key=? and question=?').run(key, sha(text));
-  db.prepare(`insert into answers (key, team, question, numbers, embed, embedder, response, data_version, created)
-    values (?,?,?,?,?,?,?,?,?)`).run(key, team, sha(text), sha(key + numbers(text)), JSON.stringify(e.vec), e.embedder, JSON.stringify(response), dataVersion, now);
+  db.prepare(`insert into answers (key, team, question, numbers, embed, embedder, response, data_version, created, correct)
+    values (?,?,?,?,?,?,?,?,?,?)`).run(key, team, sha(text), sha(key + numbers(text)), JSON.stringify(e.vec), e.embedder, JSON.stringify(response), dataVersion, now, +!!correct);
 }

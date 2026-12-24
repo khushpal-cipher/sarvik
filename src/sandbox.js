@@ -12,7 +12,7 @@ process.stdout.write(JSON.stringify(out))})`;
 // -> { ok, passed, of }; code that does not run passes nothing
 export function runTests(code, tests) {
   return new Promise(resolve => {
-    const p = execFile(process.execPath, ['--permission', '--max-old-space-size=64', '-e', CHILD], { env: {}, timeout: 1500 * (tests.length + 1) + 3000, maxBuffer: 1e5 }, (e, stdout) => {
+    const p = execFile(process.execPath, ['--permission', '--max-old-space-size=64', '-e', CHILD], { env: {}, timeout: Math.min(1500 * (tests.length + 1) + 3000, 20_000), maxBuffer: 1e5 }, (e, stdout) => {
       let r = null;
       try { r = JSON.parse(stdout); } catch {}
       const passed = r?.filter(Boolean).length ?? 0;

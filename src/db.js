@@ -35,6 +35,9 @@ create table if not exists answers (id integer primary key autoincrement, key te
 create index if not exists answers_key on answers(key, created);
 create table if not exists idempotency (team text, key text, hash text not null, result text, created integer not null,
   primary key (team, key));
+-- Marks people gave an answer (good 1 or 0): one per request and key, no text. scripts/train-router.mjs reads them.
+create table if not exists feedback (request integer not null, key_id text not null, good integer not null, created integer not null,
+  primary key (request, key_id));
 create table if not exists orgs (team text primary key, monthly_cap_usd real, created integer not null);
 create table if not exists chats (id text primary key, team text not null, title text not null, created integer not null,
   updated integer not null, messages text not null, files text not null);
@@ -49,7 +52,7 @@ create table if not exists sources (name text primary key, type text not null, a
 if (db.prepare('pragma table_info(requests)').all().some(x => x.name === 'verified')) try { db.exec('alter table requests rename column verified to form_ok'); } catch (e) { if (!/no such column/.test(e.message)) throw e; }
 // Columns added after v1: added in place so an existing ledger file needs no migration step.
 const has = (t, c) => db.prepare(`pragma table_info(${t})`).all().some(x => x.name === c);
-for (const [t, c, type] of [['requests', 'correct_checked', 'integer'], ['answers', 'correct', 'integer'], ['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
+for (const [t, c, type] of [['chats', 'summary', 'text'], ['requests', 'correct_checked', 'integer'], ['answers', 'correct', 'integer'], ['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
   ['keys', 'monthly_cap_usd', 'real'], ['keys', 'expires_at', 'integer'],
   ['keys', 'person_id', 'text'], ['keys', 'prefix', 'text'], ['keys', 'revoked', 'integer'], ['people', 'removed', 'integer'], ['requests', 'person_id', 'text'], ['requests', 'sources', 'text'], ['keys', 'scopes', 'text'], ['keys', 'min_tier', 'integer'], ['keys', 'no_store', 'integer'], ['keys', 'cache', 'text'], ['reservations', 'key_id', 'text'], ['reservations', 'team', 'text'], ['documents', 'embedder', 'text'], ['requests', 'endpoint', 'text'], ['requests', 'tool_trail', 'text'], ['requests', 'compression', 'text'], ['requests', 'tokens_est', 'integer'], ['requests', 'session_id', 'text']]) {
   // two processes opening a new file together can both see the column missing; the second add is harmless

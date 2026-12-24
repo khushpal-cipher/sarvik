@@ -3,9 +3,12 @@
 // stopped by a free limit picks up where it was, and a report needs no key and no network.
 //   node scripts/eval.mjs --models auto,gpt-oss-120b [--group maths,legal] [--arms full,selected] [--minutes 30]
 //   node scripts/eval.mjs --report [--group knowledge]
+//   node scripts/eval.mjs --agent --group repair --models nemotron-3.5-lightning-30b-a3b     needs Claude Code
 //   node scripts/eval.mjs --pairs        the semantic cache's limit, on 200 pairs of questions; no model call
-import { readFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { readFileSync, appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -14,7 +17,10 @@ import { runTests, codeIn } from '../src/sandbox.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RESULTS = join(ROOT, 'eval/results');
 export const CORE = ['maths', 'legal', 'code', 'extraction', 'support', 'documents']; // the 150 that decide the overall rate
 const lines = f => existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
-export const loadTasks = (dir = join(ROOT, 'eval/tasks')) => readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => lines(join(dir, f))).filter(t => t.check);
+export const loadTasks = (dir = join(ROOT, 'eval/tasks')) => [...readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => lines(join(dir, f))).filter(t => t.check),
+  // repair: a folder with a bug and a test each, solved by a coding agent (--agent), not by one call
+  ...(existsSync(join(dir, 'repair')) ? readdirSync(join(dir, 'repair')).map(d => { const at = join(dir, 'repair', d);
+    return { id: 'repair-' + d, group: 'repair', at, prompt: readdirSync(at).sort().map(f => readFileSync(join(at, f), 'utf8')).join('\0'), check: { kind: 'agent' } }; }) : [])];
 
 // ---------- grading ----------
 const answerOf = text => /answer\s*(?:is)?\s*[:：]\s*(.+)$/im.exec(text.replace(/[*_`$\\]/g, '').split('\n').findLast(l => /answer\s*(?:is)?\s*[:：]/i.test(l)) ?? '')?.[1].trim() ?? null;
@@ -24,9 +30,12 @@ const same = (a, b) => typeof a === 'number' ? typeof b === 'number' && Math.abs
   : Array.isArray(a) ? Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]))
   : a && typeof a === 'object' ? !!b && typeof b === 'object' && !Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]))
   : typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b;
-export async function grade(check, text) {
+export async function grade(check, raw) {
+  // models write narrow spaces, long hyphens and bold inside a number or a phrase
+  const text = check.kind === 'code' || check.kind === 'json' ? raw : raw.normalize('NFKC').replace(/[‐‑‒]/g, '-').replace(/\*\*/g, '');
   if (check.kind === 'number') { const a = answerOf(text), v = a == null ? null : number(a); return v != null && Math.abs(v - check.value) <= check.within + 1e-9; }
   if (check.kind === 'text') { const a = answerOf(text); return a != null && check.any.some(x => check.within ? new RegExp(`\\b${x}\\b`, 'i').test(a) : plain(a) === x || plain(a).startsWith(x + ',') || plain(a).startsWith(x + ' ')); }
+  if (check.kind === 'agent') return raw === 'solved';
   if (check.kind === 'facts') return check.all.every(x => new RegExp(x, 'i').test(text));
   if (check.kind === 'code') return (await runTests(codeIn(text), check.tests)).ok;
   if (check.kind === 'json') { try { return same(check.value, JSON.parse(/```(?:json)?\s*\n([\s\S]*?)```/.exec(text)?.[1] ?? text)); } catch { return false; } }
@@ -53,12 +62,13 @@ export function compare(a, b) { // lists of true and false: a is the cheaper arm
 // ---------- results ----------
 const fileOf = (model, arm) => join(RESULTS, `${model.replace(/[^\w.-]/g, '_')}@${arm}.jsonl`);
 // the last line of a task wins, and one written for another version of the task does not count
-const stamp = t => createHash('sha256').update(JSON.stringify([t.system, t.doc, t.prompt])).digest('hex').slice(0, 10);
+const stamp = t => createHash('sha256').update(JSON.stringify([t.system, t.doc, t.prompt, ...(t.chat ? [t.chat] : [])])).digest('hex').slice(0, 10);
 export async function resultsOf(model, arm, tasks) {
   const by = new Map(lines(fileOf(model, arm)).map(r => [r.id, r]));
   // graded again on every read, so a corrected check applies to stored answers
   return new Map(await Promise.all(tasks.filter(t => by.get(t.id)?.task === stamp(t)).map(async t => { const r = by.get(t.id); return [t.id, { ...r, pass: r.error ? null : await grade(t.check, r.answer) }]; })));
 }
+export const MODELS_SEEN = () => [...new Set(arms().filter(([m]) => m !== 'auto').map(([m]) => m))];
 const arms = () => existsSync(RESULTS) ? readdirSync(RESULTS).filter(f => /@\w+\.jsonl$/.test(f)).map(f => f.slice(0, -6).split('@')) : [];
 
 export function tally(tasks, res) {
@@ -98,8 +108,8 @@ async function docText(name) {
 }
 export async function messagesOf(t, arm, compress) {
   const ms = [...(t.system ? [{ role: 'system', content: t.system }] : []),
-    ...(t.doc ? [{ role: 'user', content: await docText(t.doc) }, { role: 'assistant', content: 'I have the document. What is the question?' }] : []), { role: 'user', content: t.prompt }];
-  return arm === 'selected' ? compress({ messages: ms, task: t.prompt }).messages : ms;
+    ...(t.chat ?? []), ...(t.doc ? [{ role: 'user', content: await docText(t.doc) }, { role: 'assistant', content: 'I have the document. What is the question?' }] : []), { role: 'user', content: t.prompt }];
+  return arm === 'selected' ? compress({ messages: ms, task: t.prompt }).messages : ms; // the arm "summary" is made in one(), because it needs a model
 }
 // ---------- pairs: how often the semantic cache would give the wrong answer, by limit ----------
 export async function pairsTable(file = join(ROOT, 'eval/tasks/pairs.jsonl')) {
@@ -115,21 +125,56 @@ export async function pairsTable(file = join(ROOT, 'eval/tasks/pairs.jsonl')) {
   return out.join('\n');
 }
 
+// ---------- agent: real Claude Code, with three tools, repairs each folder through a gateway of its own ----------
+async function agent(name, tasks, until) {
+  const { SLUG, MODEL_PREFIX } = await import('../src/brand.js'), { startGateway } = await import('../test/spawn.js'), { DatabaseSync } = await import('node:sqlite'), { sessionId } = await import('../src/ledger.js');
+  const dir = mkdtempSync(join(tmpdir(), 'eval-agent-')), have = await resultsOf(name, 'agent', tasks), todo = tasks.filter(t => !have.has(t.id));
+  const run = (cmd, args, o) => new Promise(r => execFile(cmd, args, { timeout: 900_000, maxBuffer: 1e7, ...o }, (e, out) => r({ ok: !e, out })).stdin.end());
+  const env = { ...process.env, KIF_DB: join(dir, 'l.db'), KIF_ADMIN_KEY: 'eval', KIF_KEYLESS: '0', KIF_RPM: '600' };
+  delete env.PORT;
+  const gw = await startGateway({ env: { ...env, PORT: '0' }, log: join(dir, 'log') });
+  try {
+    const { key } = await (await fetch(gw.url + '/api/keys', { method: 'POST', headers: { 'x-admin-key': 'eval', 'content-type': 'application/json' }, body: '{"team":"eval"}' })).json();
+    const db = new DatabaseSync(env.KIF_DB);
+    await Promise.all([1, 2].map(async () => { for (let t; Date.now() < until && (t = todo.shift());) {
+      const work = join(dir, t.id), home = join(dir, 'home-' + t.id), t0 = Date.now(), model = MODEL_PREFIX + name;
+      cpSync(t.at, work, { recursive: true }); mkdirSync(home);
+      const session = randomUUID(); // given, so a run that is cut off can still be priced
+      await run('claude', ['--session-id', session, '-p', "Running 'node test.mjs' fails. Fix the code, not the test, then run the test again until it prints PASS.", '--tools', 'Bash,Read,Edit',
+        '--allowedTools', 'Bash(node test.mjs)', 'Edit', 'Read', '--permission-mode', 'acceptEdits', '--output-format', 'json'],
+        { cwd: work, env: { PATH: process.env.PATH, HOME: home, USER: process.env.USER, TERM: 'xterm', ANTHROPIC_BASE_URL: gw.url, ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_MODEL: model, ANTHROPIC_DEFAULT_HAIKU_MODEL: model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } });
+
+      cpSync(join(t.at, 'test.mjs'), join(work, 'test.mjs')); // its own test, whatever the agent did to it
+      const ok = /^PASS$/m.test((await run(process.execPath, ['--permission', '--allow-fs-read=' + realpathSync(work), 'test.mjs'], { cwd: realpathSync(work), env: {}, timeout: 20_000 })).out);
+      const u = db.prepare('select count(*) n, sum(tokens_in) tin, sum(tokens_out) tout, sum(actual_usd) usd from requests where session_id=?').get(sessionId({}, { session, keyId: createHash('sha256').update(key).digest('hex').slice(0, 8) }));
+      const r = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z', ms: Date.now() - t0, ...(u.n ? { answer: ok ? 'solved' : 'not solved' } : { error: 'the agent did not run' }), calls: u.n, tin: u.tin ?? 0, tout: u.tout ?? 0, usd: u.usd ?? 0 };
+      appendFileSync(fileOf(name, 'agent'), JSON.stringify(r) + '\n');
+      console.error(`${name}@agent ${t.id}: ${r.answer ?? r.error}, ${u.n} calls, ${Math.round(r.ms / 1000)} s`);
+    } }));
+    db.close();
+  } finally { await gw.stop('SIGTERM'); rmSync(dir, { recursive: true, force: true }); }
+}
+
 const MAX_TOKENS = 4000;
 
 async function main() {
   const { values: o } = parseArgs({ options: { set: { type: 'string' }, models: { type: 'string', default: '' }, group: { type: 'string' }, arms: { type: 'string', default: 'full' },
-    minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' }, pairs: { type: 'boolean' } } });
+    minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' }, pairs: { type: 'boolean' }, agent: { type: 'boolean' } } });
   if (o.pairs) return console.log(await pairsTable());
-  const tasks = loadTasks(o.set && join(process.cwd(), o.set)).filter(t => !o.group || o.group.split(',').includes(t.group));
+  const all = loadTasks(o.set && join(process.cwd(), o.set)).filter(t => !o.group || o.group.split(',').includes(t.group));
+  const tasks = o.models ? all.filter(t => (t.group === 'repair') === !!o.agent) : all;
   if (o.report || !o.models) return console.log(await report(tasks, o.group));
 
   try { process.loadEnvFile(join(ROOT, '.env')); } catch {}
   Object.assign(process.env, { KIF_DB: ':memory:', KIF_JUDGE_RATE: '0', KIF_EMBED_URL: 'off', KIF_KEYLESS: '0' });
   const { available, callModel } = await import('../src/upstream.js'), { cost } = await import('../src/ledger.js');
-  const { handleChat } = await import('../src/pipeline.js'), { compressMessages } = await import('../src/compress.js');
+  const { handleChat } = await import('../src/pipeline.js'), { compressMessages, summarise } = await import('../src/compress.js');
   mkdirSync(RESULTS, { recursive: true });
   const until = Date.now() + Number(o.minutes) * 60_000, left = [];
+  if (o.agent) {
+    for (const name of o.models.split(',')) await agent(name.trim().replace(/^\w+\//, ''), tasks, until);
+    return console.log(await report(tasks, 'repair'));
+  }
 
   await Promise.all(o.models.split(',').map(s => s.trim().replace(/^\w+\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
     const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id)), n = todo.length;
@@ -138,7 +183,12 @@ async function main() {
     let stop = null;
     // one task; true when it is done, false when it must be asked again
     const one = async t => {
-      const messages = await messagesOf(t, arm, compressMessages), body = { messages, max_tokens: MAX_TOKENS, temperature: 0, ...(t.json && { response_format: { type: 'json_object' } }) };
+      let messages = await messagesOf(t, arm, compressMessages), extra = 0, why;
+      if (arm === 'summary') {
+        const r = await summarise({ messages, ask: async ms => { const x = await callModel(model, { messages: ms, max_tokens: 2000, temperature: 0, reasoning_effort: 'low' }); extra += cost(model.price, x.usage?.prompt_tokens ?? 0, x.usage?.completion_tokens ?? 0); return x.choices?.[0]?.message?.content; } });
+        messages = r.messages; why = r.why;
+      }
+      const body = { messages, max_tokens: MAX_TOKENS, temperature: 0, ...(t.json && { response_format: { type: 'json_object' } }) };
       const t0 = Date.now(), base = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z' };
       const save = r => { appendFileSync(fileOf(name, arm), JSON.stringify({ ...base, ms: Date.now() - t0, ...r }) + '\n'); return true; };
       if (name === 'auto') {
@@ -151,7 +201,7 @@ async function main() {
         return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, rule: r.kif.rule, gate: r.kif.gate, tin: u.prompt_tokens, tout: u.completion_tokens, usd: r.kif.cost_usd });
       }
       const r = await callModel(model, body), u = r.usage ?? {};
-      return save({ answer: r.choices?.[0]?.message?.content ?? '', cut: r.choices?.[0]?.finish_reason === 'length' || undefined, lane: r.lane?.lane, tin: u.prompt_tokens, tout: u.completion_tokens, usd: +cost(model.price, u.prompt_tokens ?? 0, u.completion_tokens ?? 0).toFixed(8) });
+      return save({ answer: r.choices?.[0]?.message?.content ?? '', cut: r.choices?.[0]?.finish_reason === 'length' || undefined, lane: r.lane?.lane, tin: u.prompt_tokens, tout: u.completion_tokens, usd: +(extra + cost(model.price, u.prompt_tokens ?? 0, u.completion_tokens ?? 0)).toFixed(8), ...(why && { note: why }) });
     };
     let done = 0;
     const tries = new Map();

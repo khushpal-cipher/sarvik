@@ -1,0 +1,72 @@
+{"id":"backend-01","task":"5504281485","at":"2026-12-24T12:39:50Z","ms":4221,"answer":"{\"label\": \"billing\"}","lane":"nvidia","tin":60,"tout":254,"usd":0.0000269}
+{"id":"backend-02","task":"a06157efae","at":"2026-12-24T12:39:50Z","ms":5679,"answer":"{\"label\": \"delivery\"}","lane":"nvidia","tin":63,"tout":369,"usd":0.00003847}
+{"id":"backend-05","task":"5d0b5d7dc7","at":"2026-12-24T12:39:56Z","ms":6082,"answer":"{\"label\": \"cancel\"}","lane":"nvidia","tin":64,"tout":359,"usd":0.0000375}
+{"id":"backend-03","task":"1843f67842","at":"2026-12-24T12:39:50Z","ms":13705,"answer":"{\"label\": \"login\"}","lane":"nvidia","tin":64,"tout":422,"usd":0.0000438}
+{"id":"backend-06","task":"e7c50777c7","at":"2026-12-24T12:40:02Z","ms":8685,"answer":"{\"label\": \"billing\"}","lane":"nvidia","tin":67,"tout":424,"usd":0.00004408}
+{"id":"backend-04","task":"c2b7511c85","at":"2026-12-24T12:39:54Z","ms":20998,"answer":"{\"label\": \"bug\"}","lane":"nvidia","tin":62,"tout":342,"usd":0.00003575}
+{"id":"backend-07","task":"84b34552f5","at":"2026-12-24T12:40:04Z","ms":13742,"answer":"{\"label\": \"delivery\"}","lane":"nvidia","tin":68,"tout":322,"usd":0.0000339}
+{"id":"backend-08","task":"0d5c2f0d89","at":"2026-12-24T12:40:10Z","ms":13133,"answer":"{\"label\": \"login\"}","lane":"nvidia","tin":63,"tout":442,"usd":0.00004578}
+{"id":"backend-10","task":"6d30492b9a","at":"2026-12-24T12:40:17Z","ms":8309,"answer":"{\"label\": \"cancel\"}","lane":"nvidia","tin":66,"tout":394,"usd":0.00004105}
+{"id":"backend-09","task":"d7ef52e75e","at":"2026-12-24T12:40:15Z","ms":12725,"answer":"{\"label\": \"bug\"}","lane":"nvidia","tin":68,"tout":305,"usd":0.0000322}
+{"id":"backend-11","task":"89f43f4e40","at":"2026-12-24T12:40:23Z","ms":5968,"answer":"{\"label\": \"billing\"}","lane":"nvidia","tin":67,"tout":424,"usd":0.00004408}
+{"id":"backend-12","task":"2600b6a15a","at":"2026-12-24T12:40:26Z","ms":5910,"answer":"{\"label\": \"delivery\"}","lane":"nvidia","tin":60,"tout":391,"usd":0.0000406}
+{"id":"backend-15","task":"7631c0a0cb","at":"2026-12-24T12:40:31Z","ms":6881,"answer":"{\"label\": \"cancel\"}","lane":"nvidia","tin":61,"tout":343,"usd":0.00003583}
+{"id":"backend-14","task":"286265b8a6","at":"2026-12-24T12:40:29Z","ms":11205,"answer":"{\"label\": \"bug\"}","lane":"nvidia","tin":67,"tout":435,"usd":0.00004518}
+{"id":"backend-16","task":"e3c29bfd61","at":"2026-12-24T12:40:38Z","ms":11350,"answer":"{\"label\": \"billing\"}","lane":"nvidia","tin":69,"tout":380,"usd":0.00003973}
+{"id":"backend-17","task":"c5786b5da1","at":"2026-12-24T12:40:41Z","ms":13836,"answer":"{\"label\": \"delivery\"}","lane":"nvidia","tin":66,"tout":356,"usd":0.00003725}
+{"id":"backend-13","task":"f9cdab51fb","at":"2026-12-24T12:40:28Z","ms":31674,"answer":"{\"label\": \"login\"}","lane":"nvidia","tin":63,"tout":711,"usd":0.00007268}
+{"id":"backend-19","task":"a19ca3281a","at":"2026-12-24T12:40:54Z","ms":5948,"answer":"{\"label\": \"bug\"}","lane":"nvidia","tin":62,"tout":433,"usd":0.00004485}
+{"id":"backend-21","task":"32701435f9","at":"2026-12-24T12:41:00Z","ms":7007,"answer":"{\n  \"sku\": \"KX-5964\",\n  \"quantity\": 361,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-05-16\"\n}","lane":"nvidia","tin":84,"tout":396,"usd":0.0000417}
+{"id":"backend-20","task":"4225bf72de","at":"2026-12-24T12:40:59Z","ms":16094,"answer":"{\"label\": \"cancel\"}","lane":"nvidia","tin":67,"tout":453,"usd":0.00004698}
+{"id":"backend-18","task":"5051508cd0","at":"2026-12-24T12:40:50Z","ms":30143,"answer":"{\"label\": \"login\"}","lane":"nvidia","tin":67,"tout":1270,"usd":0.00012867}
+{"id":"backend-22","task":"f92e6ca75f","at":"2026-12-24T12:41:07Z","ms":16089,"answer":"{\n  \"sku\": \"QT-6659\",\n  \"quantity\": 36,\n  \"city\": \"Kassel\",\n  \"deliver_by\": \"2027-08-18\"\n}","lane":"nvidia","tin":97,"tout":545,"usd":0.00005693}
+{"id":"backend-24","task":"3ea9d5de4e","at":"2026-12-24T12:41:20Z","ms":6502,"answer":"{\n  \"sku\": \"QT-9595\",\n  \"quantity\": 143,\n  \"city\": \"Kassel\",\n  \"deliver_by\": \"2027-07-09\"\n}","lane":"nvidia","tin":82,"tout":374,"usd":0.00003945}
+{"id":"backend-23","task":"176879bd0e","at":"2026-12-24T12:41:16Z","ms":10883,"answer":"{\"sku\": \"LM-5966\", \"quantity\": 364, \"city\": \"Kassel\", \"deliver_by\": \"2027-08-11\"}","lane":"nvidia","tin":87,"tout":538,"usd":0.00005598}
+{"id":"backend-26","task":"afc34bc1b4","at":"2026-12-24T12:41:26Z","ms":7558,"answer":"{\n  \"sku\": \"LM-5925\",\n  \"quantity\": 147,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-06-10\"\n}","lane":"nvidia","tin":84,"tout":400,"usd":0.0000421}
+{"id":"backend-27","task":"69616bb8b5","at":"2026-12-24T12:41:26Z","ms":8073,"answer":"{\n  \"sku\": \"QT-4990\",\n  \"quantity\": 213,\n  \"city\": \"Utrecht\",\n  \"deliver_by\": \"2027-07-01\"\n}","lane":"nvidia","tin":82,"tout":395,"usd":0.00004155}
+{"id":"backend-25","task":"0c042589fe","at":"2026-12-24T12:41:23Z","ms":13072,"answer":"{\n  \"sku\": \"QT-4370\",\n  \"quantity\": 365,\n  \"city\": \"Bremen\",\n  \"deliver_by\": \"2027-10-12\"\n}","lane":"nvidia","tin":93,"tout":527,"usd":0.00005503}
+{"id":"backend-29","task":"f2a6d6692c","at":"2026-12-24T12:41:35Z","ms":7273,"answer":"{\n  \"sku\": \"LM-3948\",\n  \"quantity\": 273,\n  \"city\": \"Bremen\",\n  \"deliver_by\": \"2027-02-18\"\n}","lane":"nvidia","tin":84,"tout":507,"usd":0.0000528}
+{"id":"backend-28","task":"9cc7b77501","at":"2026-12-24T12:41:34Z","ms":11721,"answer":"{\n  \"sku\": \"LM-9232\",\n  \"quantity\": 189,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-11-16\"\n}","lane":"nvidia","tin":94,"tout":516,"usd":0.00005395}
+{"id":"backend-32","task":"91a781bc86","at":"2026-12-24T12:41:46Z","ms":5751,"answer":"{\n  \"sku\": \"KX-9124\",\n  \"quantity\": 76,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-09-11\"\n}","lane":"nvidia","tin":84,"tout":382,"usd":0.0000403}
+{"id":"backend-33","task":"22e1d9bedb","at":"2026-12-24T12:41:51Z","ms":6148,"answer":"{\n  \"sku\": \"QT-1381\",\n  \"quantity\": 85,\n  \"city\": \"Kassel\",\n  \"deliver_by\": \"2027-02-10\"\n}","lane":"nvidia","tin":82,"tout":360,"usd":0.00003805}
+{"id":"backend-31","task":"f0782116c1","at":"2026-12-24T12:41:42Z","ms":21091,"answer":"{\n  \"sku\": \"KX-1456\",\n  \"quantity\": 2,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-02-27\"\n}","lane":"nvidia","tin":94,"tout":735,"usd":0.00007585}
+{"id":"backend-34","task":"eaa4241424","at":"2026-12-24T12:41:58Z","ms":8757,"answer":"{\n  \"sku\": \"QT-3072\",\n  \"quantity\": 167,\n  \"city\": \"Kassel\",\n  \"deliver_by\": \"2027-10-15\"\n}","lane":"nvidia","tin":93,"tout":445,"usd":0.00004682}
+{"id":"backend-35","task":"a4add4ba5d","at":"2026-12-24T12:42:03Z","ms":7365,"answer":"{\n  \"sku\": \"LM-5330\",\n  \"quantity\": 342,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-11-07\"\n}","lane":"nvidia","tin":83,"tout":498,"usd":0.00005188}
+{"id":"backend-36","task":"ad57d2164d","at":"2026-12-24T12:42:06Z","ms":5796,"answer":"{\n  \"sku\": \"LM-3390\",\n  \"quantity\": 317,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-08-25\"\n}","lane":"nvidia","tin":84,"tout":424,"usd":0.0000445}
+{"id":"backend-37","task":"51d8a21623","at":"2026-12-24T12:42:10Z","ms":10356,"answer":"{\n  \"sku\": \"LM-4247\",\n  \"quantity\": 381,\n  \"city\": \"Graz\",\n  \"deliver_by\": \"2027-05-22\"\n}","lane":"nvidia","tin":93,"tout":441,"usd":0.00004643}
+{"id":"backend-39","task":"359cbedb77","at":"2026-12-24T12:42:21Z","ms":6594,"answer":"{\n  \"sku\": \"KX-3023\",\n  \"quantity\": 180,\n  \"city\": \"Kassel\",\n  \"deliver_by\": \"2027-03-01\"\n}","lane":"nvidia","tin":85,"tout":395,"usd":0.00004162}
+{"id":"backend-38","task":"bbb1baedd5","at":"2026-12-24T12:42:12Z","ms":15132,"answer":"{\n  \"sku\": \"QT-5553\",\n  \"quantity\": 68,\n  \"city\": \"Utrecht\",\n  \"deliver_by\": \"2027-07-16\"\n}","lane":"nvidia","tin":88,"tout":484,"usd":0.0000506}
+{"id":"documents-02","task":"e1c085a637","at":"2026-12-24T12:42:37Z","ms":4972,"answer":"Answer: 2027-12-31","lane":"nvidia","tin":4786,"tout":253,"usd":0.00014495}
+{"id":"backend-40","task":"23d284e9bf","at":"2026-12-24T12:42:27Z","ms":16460,"answer":"{\n  \"sku\": \"QT-2097\",\n  \"quantity\": 52,\n  \"city\": \"Bremen\",\n  \"deliver_by\": \"2027-07-24\"\n}","lane":"nvidia","tin":92,"tout":501,"usd":0.0000524}
+{"id":"documents-04","task":"87444a6295","at":"2026-12-24T12:42:44Z","ms":5402,"answer":"2026-12-23\nAnswer: 2026-12-23","lane":"nvidia","tin":5217,"tout":300,"usd":0.00016043}
+{"id":"documents-01","task":"e1aeff00c6","at":"2026-12-24T12:42:27Z","ms":22030,"answer":"2027-01-22\n\nAnswer: 2027-01-22","lane":"nvidia","tin":3962,"tout":1145,"usd":0.00021355}
+{"id":"documents-03","task":"3c05a6ee28","at":"2026-12-24T12:42:42Z","ms":17229,"answer":"Answer: 2024","lane":"nvidia","tin":4454,"tout":663,"usd":0.00017765}
+{"id":"documents-07","task":"0d6c1ff356","at":"2026-12-24T12:42:59Z","ms":4012,"answer":"Answer: 96.50","lane":"nvidia","tin":7472,"tout":220,"usd":0.0002088}
+{"id":"documents-08","task":"d55a348cf1","at":"2026-12-24T12:43:03Z","ms":3599,"answer":"Answer: 825","lane":"nvidia","tin":458,"tout":270,"usd":0.00003845}
+{"id":"documents-11","task":"82b214e48b","at":"2026-12-24T12:43:50Z","ms":8228,"answer":"Answer: 9","lane":"nvidia","tin":4082,"tout":312,"usd":0.00013325}
+{"id":"documents-12","task":"0ef7c71e18","at":"2026-12-24T12:43:58Z","ms":26716,"answer":"Answer: 0.07","lane":"nvidia","tin":3197,"tout":1153,"usd":0.00019523}
+{"id":"documents-14","task":"e22a768f60","at":"2026-12-24T12:44:25Z","ms":14824,"answer":"Answer: 2027-06-30","lane":"nvidia","tin":3527,"tout":407,"usd":0.00012888}
+{"id":"documents-16","task":"8620a26fa7","at":"2026-12-24T12:44:49Z","ms":9411,"answer":"Answer: 2.882","lane":"nvidia","tin":5659,"tout":628,"usd":0.00020427}
+{"id":"documents-15","task":"45c6c9ba2e","at":"2026-12-24T12:44:39Z","ms":22702,"answer":"Answer: 120","lane":"nvidia","tin":1882,"tout":542,"usd":0.00010125}
+{"id":"documents-18","task":"0ad2259bfd","at":"2026-12-24T12:45:02Z","ms":5457,"answer":"Answer: 12.485","lane":"nvidia","tin":5771,"tout":487,"usd":0.00019298}
+{"id":"documents-17","task":"f5f56a5aa9","at":"2026-12-24T12:44:59Z","ms":14274,"answer":"Answer: 12.921","lane":"nvidia","tin":4861,"tout":433,"usd":0.00016483}
+{"id":"documents-19","task":"1af7e0854c","at":"2026-12-24T12:45:07Z","ms":14049,"answer":"Answer: 3.5 percent","lane":"nvidia","tin":2501,"tout":848,"usd":0.00014733}
+{"id":"documents-20","task":"0809c30a52","at":"2026-12-24T12:45:08Z","ms":20352,"answer":"The 2014 exemption threshold was $2,028,000,000, and creditors needed total assets of less than that amount on December 31, 2013, to qualify. Since the creditor had $2,020,000,000 on that date—below the $2,028,000,000 threshold—it satisfied the asset criterion for the exemption during 2014.\n\nAnswer: Yes","lane":"nvidia","tin":5933,"tout":1043,"usd":0.00025263}
+{"id":"documents-22","task":"8b32ffccc0","at":"2026-12-24T12:45:21Z","ms":13102,"answer":"Answer: 107,650","lane":"nvidia","tin":3835,"tout":623,"usd":0.00015818}
+{"id":"documents-21","task":"fe969fee5f","at":"2026-12-24T12:45:13Z","ms":24934,"answer":"The 2027 Bering Sea pollock TAC is adjusted to 1,385,000 metric tons.\n\nAnswer: 1,385,000","lane":"nvidia","tin":3828,"tout":822,"usd":0.0001779}
+{"id":"documents-24","task":"b16ee6493b","at":"2026-12-24T12:45:34Z","ms":7442,"answer":"Answer: 2027-01-06","lane":"nvidia","tin":1037,"tout":502,"usd":0.00007612}
+{"id":"documents-25","task":"7aa5564b1e","at":"2026-12-24T12:45:38Z","ms":4346,"answer":"Answer: 82,941","lane":"nvidia","tin":3659,"tout":242,"usd":0.00011568}
+{"id":"documents-23","task":"7c60cd7bea","at":"2026-12-24T12:45:28Z","ms":17298,"answer":"Answer: 55 percent","lane":"nvidia","tin":2997,"tout":585,"usd":0.00013343}
+{"id":"knowledge-02","task":"751329df57","at":"2026-12-24T12:45:42Z","ms":8383,"answer":"Answer: 3","lane":"nvidia","tin":5555,"tout":516,"usd":0.00019048}
+{"id":"knowledge-01","task":"2ae9659320","at":"2026-12-24T12:45:42Z","ms":14272,"answer":"Answer: 183","lane":"nvidia","tin":5548,"tout":605,"usd":0.0001992}
+{"id":"knowledge-04","task":"53e4f51087","at":"2026-12-24T12:45:51Z","ms":29488,"answer":"Answer: no","lane":"nvidia","tin":5562,"tout":1226,"usd":0.00026165}
+{"id":"knowledge-06","task":"e934a19842","at":"2026-12-24T12:46:21Z","ms":3107,"answer":"Answer: $50","lane":"nvidia","tin":7963,"tout":177,"usd":0.00021678}
+{"id":"knowledge-07","task":"513555e4eb","at":"2026-12-24T12:46:24Z","ms":2665,"answer":"Answer: $120","lane":"nvidia","tin":7212,"tout":176,"usd":0.0001979}
+{"id":"knowledge-05","task":"d53398e434","at":"2026-12-24T12:45:56Z","ms":39133,"answer":"Answer: Workday","lane":"nvidia","tin":5536,"tout":1819,"usd":0.0003203}
+{"id":"knowledge-09","task":"597a1e75d0","at":"2026-12-24T12:46:35Z","ms":4049,"answer":"The document states: \"Up to 5 One-off Days in a calendar month related to co-working space do not require Manager or Finance approval.\"\n\nAnswer: 5","lane":"nvidia","tin":7228,"tout":154,"usd":0.0001961}
+{"id":"knowledge-08","task":"43597efc1b","at":"2026-12-24T12:46:27Z","ms":20747,"answer":"Answer: 150","lane":"nvidia","tin":6340,"tout":623,"usd":0.0002208}
+{"id":"knowledge-10","task":"32dda2781b","at":"2026-12-24T12:46:39Z","ms":17108,"answer":"Answer: 125","lane":"nvidia","tin":5715,"tout":512,"usd":0.00019407}
+{"id":"knowledge-11","task":"b5ec871221","at":"2026-12-24T12:46:46Z","ms":16613,"answer":"Answer: no","lane":"nvidia","tin":7981,"tout":880,"usd":0.00028753}
+{"id":"knowledge-13","task":"adabc46130","at":"2026-12-24T12:46:57Z","ms":7642,"answer":"Answer: 4","lane":"nvidia","tin":4603,"tout":468,"usd":0.00016188}
+{"id":"knowledge-12","task":"901c3f6224","at":"2026-12-24T12:46:47Z","ms":21485,"answer":"The document states that internet while traveling is reimbursable for up to $50 USD (or local equivalent currency) per day.  \nAnswer: 50","lane":"nvidia","tin":5817,"tout":1142,"usd":0.00025963}
+{"id":"knowledge-14","task":"1ad0e1687c","at":"2026-12-24T12:47:02Z","ms":11768,"answer":"Answer: 3 months","lane":"nvidia","tin":4668,"tout":513,"usd":0.000168}

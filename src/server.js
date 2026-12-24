@@ -115,7 +115,7 @@ const h = (req, k) => req.headers[k] || undefined;
 export const ctxFrom = async (req, a) => ({ ...a,
   tags: await resolveTags({ headers: req.headers, cwd: h(req, 'x-kif-cwd') }),
   dataVersion: h(req, 'x-kif-data-version'), task: h(req, 'x-kif-task'), modelHeader: h(req, 'x-kif-model'),
-  compress: req.headers['x-kif-compress'] === '1', toolSearch: req.headers['x-kif-tool-search'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
+  compress: req.headers['x-kif-compress'] === '1', summary: h(req, 'x-kif-summary'), toolSearch: req.headers['x-kif-tool-search'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
   minTier: Math.max(a.minTier ?? 0, tier(h(req, 'x-kif-min-tier'), 'x-kif-min-tier') ?? 0), baseline: h(req, 'x-kif-baseline'), correlationId: req.cid,
   session: h(req, 'x-kif-session') ?? h(req, 'x-claude-code-session-id') }); // the second is what Claude Code sends (seen from 2.1.353)
 
@@ -131,7 +131,7 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
   'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
   'x-kif-max-tokens-lowered': k.max_tokens_lowered && `${k.max_tokens_lowered.from}->${k.max_tokens_lowered.to}`,
-  'x-kif-warning': k.warning,
+  'x-kif-summary': k.summary?.used ? k.summary.messages_summarised : undefined, 'x-kif-warning': k.warning,
 }).filter(([, v]) => v != null).map(([n, v]) => [n, hv(v)]));
 
 // Requests a minute, two counts (src/limits.js): KIF_RPM for a person over all their keys, or for a key that belongs to
@@ -454,6 +454,14 @@ export const routes = {
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, revokeKey(decodeURIComponent(m[1]))); },
 
+  // A mark on an answer of the caller's own team: { request_id: its x-request-id, good: true or false }. A second mark replaces the first.
+  'POST /v1/feedback': async (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'chat'); if (no) return fail(res, ...no);
+    const { request_id, good } = await readJson(req);
+    if (typeof request_id !== 'string' || typeof good !== 'boolean') return fail(res, 400, 'send request_id (the x-request-id of the answer) and good (true or false)', 'invalid_request');
+    const row = db.prepare('select id from requests where correlation_id = ? and team = ? order by id desc limit 1').get(request_id, teamId(a.team));
+    if (!row) return fail(res, 404, 'no answer with that request_id for this organisation', 'not_found');
+    db.prepare('insert or replace into feedback (request, key_id, good, created) values (?,?,?,?)').run(row.id, a.keyId ?? '', +good, Date.now());
+    send(res, 200, { request_id, good }); },
   'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);

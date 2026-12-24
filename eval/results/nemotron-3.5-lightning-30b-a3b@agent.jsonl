@@ -1,0 +1,5 @@
+{"id":"repair-01-paging","task":"19950d59b1","at":"2026-12-24T12:22:39Z","ms":89392,"answer":"solved","calls":9,"tin":48499,"tout":2527,"usd":0.0014652}
+{"id":"repair-02-csv-export","task":"8f8ae59ef1","at":"2026-12-24T12:24:54Z","ms":224658,"answer":"solved","calls":14,"tin":90475,"tout":4931,"usd":0.00275501}
+{"id":"repair-04-date-range","task":"8da88255b8","at":"2026-12-24T12:33:29Z","ms":161338,"answer":"solved","calls":13,"tin":78694,"tout":6152,"usd":0.00258258}
+{"id":"repair-03-retry","task":"baa81e9a9b","at":"2026-12-24T12:45:48Z","ms":900042,"answer":"not solved","calls":39,"tin":420068,"tout":35869,"usd":0.01408869}
+{"id":"repair-05-cart","task":"bebd5f25d8","at":"2026-12-24T12:46:13Z","ms":764195,"answer":"solved","calls":54,"tin":587579,"tout":21804,"usd":0.01687}

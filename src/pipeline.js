@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { available, config, callModel, streamModel, firstOutputMs, offline, limitsOf } from './upstream.js';
-import { features, score, askTier, textOf, LOW, HIGH } from './router.js';
+import { features, score, askTier, textOf, LOW, HIGH, kindOf, rank, rateOf, poor, chanceWrong, HARD_FROM } from './router.js';
 import { runGate, judge, opening } from './gates.js';
 import { liveAttempt, sendRest, sendTail, sendWhole, LIVE } from './live.js';
 import { matcher } from './stops.js';
 import { cacheable, fileUnder, lastUser, lookup, store } from './semcache.js';
-import { compressMessages } from './compress.js';
+import { compressMessages, summarise } from './compress.js';
+import { getSummary, keepSummary } from './chats.js';
 import { toolSearch, wanted } from './toolsearch.js';
 import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
 import { settle, record, cost, r8, teamId, sessionId } from './ledger.js';
@@ -251,6 +252,25 @@ async function chat(body, ctx, sf) {
   }
   kif.cache = { hit: false };
 
+  // a long chat of the chat page: the old turns go to the model as one summary, written by the cheapest model that can read them
+  if (ctx.summary && !ctx.noStore) {
+    const r = await summarise({ messages: mbody.messages, saved: getSummary(ctx.team, ctx.summary), ask: async messages => {
+      const b = { messages, max_tokens: 2000, temperature: 0, reasoning_effort: 'low' };
+      const m = forSize([...models].sort((x, y) => x.tier - y.tier), countBody(b), b).models[0];
+      if (!m) throw new Error('no live model can read all of it');
+      b.max_tokens = Math.max(b.max_tokens, m.min_output ?? 0);
+      const no = hold(ctx, m, b);
+      if (no) throw new Error(no);
+      const resp = await callModel(m, b, timer);
+      attempts.push(att(m, resp));
+      if (resp.choices?.[0]?.finish_reason === 'length') throw new Error('it was cut off');
+      return resp.choices?.[0]?.message?.content;
+    } });
+    mbody.messages = r.messages;
+    if (r.summary) keepSummary(ctx.team, ctx.summary, r.summary);
+    if (r.why !== 'short') kif.summary = r.stats ?? { used: false, reason: r.why };
+  }
+
   // tool search, only when asked for; a raw stream goes straight to the client, so it cannot be searched in between
   const search = body.tools && !ctx.sink && wanted(ctx) ? toolSearch(body, ctx.team) : null;
   if (search) mbody.tools = search.tools();
@@ -270,8 +290,11 @@ async function chat(body, ctx, sf) {
   // 3. first rung: override > task policy > router
   const tiers = [...new Set(byTier.map(m => m.tier))];
   const fallback = { used: false };
-  let reason = d.rule + (floor ? `; minimum tier ${floor}` : ''), first;
-  if (d.pick !== 'auto') {
+  let reason = d.rule + (floor ? `; minimum tier ${floor}` : ''), first, then = [];
+  const kind = kindOf(f), wrong = chanceWrong(body, f), up = f.care.length ? f.care.join(', ') : wrong > HARD_FROM ? `the smallest model is wrong here ${Math.round(100 * wrong)}% of the time` : effort === 'high' ? 'high effort' : null;
+  const good = rank(kind, models).filter(m => m.tier > 0 || !up);
+  const byScore = good.length && (d.pick === 'auto' || (d.inferred && POLICY.prefer_measured));
+  if (d.pick !== 'auto' && !byScore) {
     first = models.find(m => m.id === d.pick);
     if (tooLong.includes(d.pick)) {
       first = byTier.find(m => m.tier >= all.find(x => x.id === d.pick).tier) ?? byTier.at(-1);
@@ -296,7 +319,13 @@ async function chat(body, ctx, sf) {
 
     const sc = score(f);
     let want;
-    if (sc < LOW) { want = tiers[0]; reason += `; score ${sc} < ${LOW}`; }
+    if (byScore) {
+      first = good[0];
+      then = good.slice(1).sort((a, b) => rateOf(kind, b) - rateOf(kind, a));
+      reason += `; ${kind}: ${first.id} was right on ${Math.round(100 * rateOf(kind, first))}% of our graded tasks, at the lowest price per right answer${up ? ` above tier 0 (${up})` : ''}`;
+    }
+    else if (wrong !== null) { want = up ? 1 : tiers[0]; reason += up ? `; ${up}, starting at tier 1` : `; the smallest model is likely right (${Math.round(100 * (1 - wrong))}%)`; }
+    else if (sc < LOW) { want = tiers[0]; reason += `; score ${sc} < ${LOW}`; }
     else if (sc > HIGH) { want = 2; reason += `; score ${sc} > ${HIGH}`; }
     else if (tiers.length === 1) { want = tiers[0]; reason += `; score ${sc} ambiguous, one tier available, classifier skipped`; }
     else {
@@ -310,9 +339,9 @@ async function chat(body, ctx, sf) {
     }
     if (f.care.length && want < 1) { want = 1; reason += `; ${f.care.join(', ')} starts at tier 1`; }
     if (effort === 'high' && want < 1) { want = 1; reason += '; reasoning effort high starts at tier 1'; }
-    first = byTier.find(m => m.tier >= want) ?? byTier.at(-1); // snap to a tier we actually have
+    first ??= byTier.find(m => m.tier >= want && !poor(kind, m)) ?? byTier.find(m => m.tier >= want) ?? byTier.at(-1); // snap to a tier we actually have
   }
-  const rungs = POLICY.on_failure === 'next_tier' ? ladder(byTier, first, POLICY.max_rungs) : [first];
+  const rungs = POLICY.on_failure === 'next_tier' ? ladder(byTier, first, POLICY.max_rungs, then) : [first];
   if (ctx.sink) return rawStream(first);
 
   // Gate off (x-kif-gate: off with stream: true): the routed model's own deltas go to the client as they arrive.

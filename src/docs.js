@@ -27,6 +27,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [c('POST /v1/messages'), 'Anthropic Messages. The quality gate always runs here; a stream is live after its opening.', 'gateway key'],
   [c('POST /v1/messages/count_tokens'), `The input tokens, counted with the tokenizer gpt-oss uses: within 5% of the provider's count on ten recorded requests. Other models are corrected by what the ledger has seen them count. Without ${c('npm install')} it falls back to characters divided by 4.`, 'gateway key'],
   [`${c('GET /v1/models')}, ${c('GET /v1/models/{id}')}`, `The model list. See <a href="/docs/models">Models and the auto router</a>.`, 'gateway key'],
+  [c('POST /v1/feedback'), `Mark an answer of your organisation: ${c('{"request_id": "<its x-request-id>", "good": true}')}. No text is stored, and a second mark by the same key replaces the first. See <a href="/docs/models#measured">How Auto ranks models</a>.`, 'gateway key'],
   [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
@@ -157,6 +158,9 @@ ${h2('min-tier', 'A minimum tier')}
 ${h2('ladder', 'The ladder')}
 <p>A failed quality check, or a ${c('429')}, ${c('5xx')}, ${c('404')} or timeout from the provider, moves to the next tier, up to 3 rungs. The keyless tier, when it is on, is tried last, after every keyed or local rung. A request too long for one model climbs too. A model that was told to call a tool and did not is asked once more, then the ladder climbs. Another ${c('4xx')} from the provider stops the climb and is returned as a ${c('400')} that names the field the provider refused, never its text.</p>
 ${h2('rule', 'Seeing the rule that picked the model')}
+${h2('measured', 'How Auto ranks models')}
+<p>When ${c('router-weights.json')} is there, Auto does not go by tier alone. For each kind of work (code, json, maths, advice, text) it takes the models that were right on at least 85% of at least 20 graded tasks, and starts with the one whose right answers cost least; if that one fails or its provider is down, the next is the one that was right most often. This also goes before the task map when the task was only inferred; set ${c('"prefer_measured": false')} in ${c('task-policy.json')} to keep the map. A kind without scores goes by the score above. ${c('KIF_ROUTER=tiers')} turns all of it off.</p>
+<p>${c('node scripts/train-router.mjs')} writes the file from the graded answers in ${c('eval/results')}. With ${c('--db <ledger>')} it adds the marks people gave; one key counts for at most three marks per kind of work and model, so one person cannot steer it. Nothing retrains by itself.</p>
 <p>Every answer says why: ${c('rule')} in the metadata block and the ${c(H + 'rule')} header, for example ${c('policy:code->qwen3.8-27b (task=code, header)')} or ${c('policy:default->auto (task=text, inferred); score 0.3 < 0.35')}, followed by any fallback or escalation. ${c('routing_mode')} is ${c('auto')} or ${c('pinned')}, and ${c('served_by.model')} is the model that answered. The same reason is kept in the ledger row.</p>` },
 
   { slug: 'chat-completions', group: 'Chat API', title: 'Chat completions',
@@ -191,6 +195,7 @@ ${table(['Header', 'Effect'], [
   [c(H + 'tags'), `Comma-separated ${c('key=value')} pairs. The ledger and the dashboard group cost by them; ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} also come back in ${c('cost_by_tag')}.`],
   [c(H + 'data-version'), `A git SHA, dataset version or ${c('static')}. Needed for the cache.`],
   [`${c(H + 'model')}, ${c(H + 'task')}, ${c(H + 'baseline')}`, 'Routing and the savings baseline.'],
+  [c(H + 'summary'), `A saved chat's id. When its conversation is over about 4,000 tokens (${c('KIF_SUMMARY_OVER')}), the older messages go to the model as one summary and the newest stay word for word. A summary with a number, code or name that the chat does not have is refused, and the whole chat is sent. The chat page sends this; other calls do not. The reply says so in ${c('summary')}.`],
   [c(H + 'compress: 1'), 'Drops older passages unrelated to the question (never rewrites them). Skipped with tools or without a data version.'],
   [c(H + 'gate'), `${c('strict')}: an answer no rung could pass is a ${c('422 gate_failed')}. ${c('off')}: the raw token stream.`],
   [c(H + 'sources'), `Documents to answer from. See <a href="/docs/files">Attached files</a>.`],

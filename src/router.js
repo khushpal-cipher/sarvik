@@ -1,5 +1,8 @@
 import { callModel, stallMs } from './upstream.js';
 import { countText } from './tokens.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { embedder } from './embed.js';
 
 export const LOW = 0.35, HIGH = 0.65;
 
@@ -30,7 +33,7 @@ export function features(body) {
   };
 }
 
-// Hand weights; v2 replaces them with a model fitted on the logged outcomes.
+// Hand weights: used when there is no trained file, see the end of this file.
 export function score(f) {
   const s = 0.3 + Math.min(f.tokens / 8000, 1) * 0.25 + Math.min(f.tools, 5) / 5 * 0.15
     + Math.min(f.depth, 10) / 10 * 0.1 + Math.min(f.hard, 2) * 0.2 - Math.min(f.easy, 2) * 0.15
@@ -51,4 +54,38 @@ export async function askTier(body, model, timer) {
   // no usable word: unclear, so MEDIUM, not the cheapest
   const word = /EASY|MEDIUM|HARD/i.exec(resp.choices?.[0]?.message?.content ?? '')?.[0].toUpperCase() ?? 'MEDIUM';
   return { word, tier: { EASY: 0, MEDIUM: 1, HARD: 2 }[word], resp };
+}
+
+// ---------- what was measured (router-weights.json, written by scripts/train-router.mjs) ----------
+// scores: how often each model was right on graded tasks of one kind, and what a right answer cost. cheap: a small logistic
+// model that says how likely the cheapest model is to be right on this prompt, there only when it beat a plain guess. Without the file, or with KIF_ROUTER=tiers,
+// Auto goes by the hand-set score above.
+export const BAR = 0.85, ENOUGH = 20, HARD_FROM = 0.2; // right this often, on this many tasks; and the chance of a wrong answer that is too high for the cheapest
+let read; // { path, data }
+export function weights() {
+  if (process.env.KIF_ROUTER === 'tiers') return null;
+  const path = process.env.KIF_ROUTER_WEIGHTS || fileURLToPath(new URL('../router-weights.json', import.meta.url));
+  if (read?.path !== path) read = { path, data: existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null };
+  return read.data;
+}
+export const kindOf = f => f.type === 'json' ? 'json' : f.type === 'agent_step' ? 'agent' : f.type === 'code' ? 'code'
+  : f.care?.includes('maths') ? 'maths' : f.care?.length ? 'advice' : 'text';
+// The models that are right often enough on this kind of work, the cheapest right answer first.
+export function rank(kind, models, scores = weights()?.scores) {
+  const of = m => scores?.[kind]?.[m.id];
+  return models.filter(m => of(m)?.n >= ENOUGH && of(m).passed / of(m).n >= BAR).sort((a, b) => of(a).usd / of(a).passed - of(b).usd / of(b).passed);
+}
+// Measured, and not right often enough: Auto does not start there.
+export const poor = (kind, m, scores = weights()?.scores) => { const s = scores?.[kind]?.[m.id]; return !!s && s.n >= ENOUGH && s.passed / s.n < BAR; };
+export const rateOf = (kind, m) => { const s = weights().scores[kind][m.id]; return s.passed / s.n; };
+
+const lastText = body => textOf(body.messages.findLast(m => m.role === 'user')?.content);
+export const inputs = (vec, f) => [...vec, 1, Math.log1p(f.tokens) / 10, Math.min(f.depth, 10) / 10, f.hard, f.easy, ...['json', 'code', 'agent_step'].map(t => +(f.type === t)), +!!f.care?.includes('maths'), +(f.care?.length > 0)];
+export const sigmoid = (w, x) => 1 / (1 + Math.exp(-w.reduce((s, v, i) => s + v * x[i], 0)));
+// The chance that the cheapest model gets this wrong, or null when nothing here can say.
+export function chanceWrong(body, f) {
+  const c = weights()?.cheap;
+  if (!c) return null;
+  const e = embedder();
+  return e.name === c.embedder ? sigmoid(c.w, inputs(e.vec(lastText(body)), f)) : null;
 }

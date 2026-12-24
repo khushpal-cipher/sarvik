@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { decide, ladder } from '../src/taskpolicy.js';
 
 test('map pins code to qwen3.8-27b, inferred from features', () => {
-  assert.deepEqual(decide({ model: 'kif/auto', type: 'code' }), { pick: 'qwen3.8-27b', rule: 'policy:code->qwen3.8-27b (task=code, inferred)' });
+  assert.deepEqual(decide({ model: 'kif/auto', type: 'code' }), { pick: 'qwen3.8-27b', inferred: true, rule: 'policy:code->qwen3.8-27b (task=code, inferred)' });
 });
 
 test('task from header or kif/task:<name> model', () => {

@@ -15,6 +15,7 @@ const id = bareModel;
 // pick 'auto' hands the request to the router. { unknown } = nobody serves that name: the caller refuses it.
 // A Claude name (baselines in models.json) stands for auto and comes back as `substituted`, so the reply can say so.
 const served = name => config().models.some(m => m.id === name);
+// inferred: nobody named a model or a task, so with prefer_measured the scores in router-weights.json may choose instead.
 export function decide({ model = '', header, task, type, policy = POLICY }) {
   model = canonModel(model);
   const legacy = process.env.KIF_UNKNOWN_MODEL === 'auto'; // any name is answered by auto, for clients that cannot change theirs
@@ -29,13 +30,14 @@ export function decide({ model = '', header, task, type, policy = POLICY }) {
   const [t, src] = task ? [task, 'header'] : model.startsWith(P + 'task:') ? [model.slice(P.length + 5), 'model'] : [type, 'inferred'];
   const mapped = policy.tasks?.[t];
   const [mapTo, target] = mapped && id(mapped) !== 'auto' ? [t, mapped] : ['default', policy.default];
-  return { pick: id(target), rule: `policy:${mapTo}->${id(target)} (task=${t}, ${src})`, ...(substituted && { substituted }) };
+  return { pick: id(target), ...(src === 'inferred' && { inferred: true }), rule: `policy:${mapTo}->${id(target)} (task=${t}, ${src})`, ...(substituted && { substituted }) };
 }
 
 // The chosen model, then one model per higher tier, never the same model twice. byTier: models sorted by tier.
-export function ladder(byTier, first, max = POLICY.max_rungs) {
-  const out = [first];
-  for (const m of byTier) if (m.tier > out.at(-1).tier && !out.includes(m)) out.push(m);
+// then: models to try right after the first, before the tiers above.
+export function ladder(byTier, first, max = POLICY.max_rungs, then = []) {
+  const out = [first, ...then];
+  for (const m of byTier) if (m.tier > Math.max(first.tier, out.at(-1).tier) && !out.includes(m)) out.push(m);
   // the keyless tier is the last resort: tried once every keyed or local rung has failed, whatever its tier
   const keyless = byTier.filter(m => m.providers?.every(p => p.kind === 'keyless') && !out.includes(m));
   return [...out.slice(0, max), ...keyless];

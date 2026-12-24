@@ -15,17 +15,17 @@ export function request({ key, model, messages, chatId, docs = false, stream = f
   const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
   return { raw, init: { method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', [X('tags')]: 'feature=' + chatId,
-      [X('data-version')]: 'chat', ...(sources && { [X('sources')]: sources }), ...(raw && { [X('gate')]: 'off' }) },
+      [X('data-version')]: 'chat', [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(raw && { [X('gate')]: 'off' }) },
     // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model
     body: JSON.stringify({ model, messages: messages.map(({ meta, ...m }) => m), ...(raw && { stream: true }) }) } };
 }
 
 // Reads a successful reply either way. Buffered: one JSON body. Raw: the model's own deltas, handed to onDelta as they
 // arrive, then the last chunk's usage and metadata (an error event if the upstream stopped mid-stream).
-// Returns { mode, text, error, cost, model, cache, costByTag, sources, withdrawn }.
+// summarised: how many old messages went to the model as a summary. Returns { summarised, mode, text, error, cost, model, cache, costByTag, sources, withdrawn }.
 export async function readReply(r, onDelta = () => {}) {
   const h = n => r.headers.get(n);
-  const common = { model: h(X('model')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };
+  const common = { id: h('x-request-id'), summarised: Number(h(X('summary')) ?? 0), model: h(X('model')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };
   if (h(X('stream')) !== 'raw') {
     const b = await r.json();
     return { ...common, mode: 'buffered', text: b.choices?.[0]?.message?.content ?? '', error: null, cost: Number(h(X('cost-usd'))),
@@ -49,6 +49,13 @@ export async function readReply(r, onDelta = () => {}) {
   }
   const k = tail?.[slug] ?? {};
   return { ...common, model: k.served_by?.model ?? common.model, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };
+}
+
+// A mark on an answer: good or not. Returns the gateway's JSON, or { error }.
+export async function mark({ key, id, good, base = '' }) {
+  const r = await fetch(base + '/v1/feedback', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ request_id: id, good }) });
+  const b = await r.json().catch(() => ({}));
+  return r.ok ? b : { error: b.error?.message || 'the gateway answered ' + r.status };
 }
 
 // Attach a file to a chat: the gateway extracts its text and ingests it as a source of that chat. The size limit is

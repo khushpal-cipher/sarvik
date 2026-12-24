@@ -1,5 +1,7 @@
 import { jaccard } from './cache.js';
 import { countText as estTokens } from './tokens.js';
+import { faithful } from './checks.js';
+import { createHash } from 'node:crypto';
 
 // Context compression by selection: whole passages are kept byte-identical or dropped, never rewritten.
 export { estTokens }; // the same count as count_tokens
@@ -75,4 +77,43 @@ export function compressMessages({ messages, task = '', budget = 0.55 }) {
   });
   const after = size(out);
   return { messages: out, stats: { before_tokens: before, after_tokens: after, saved_pct: +(100 * (1 - after / before)).toFixed(1) } };
+}
+
+// ---------- a summary of the old turns of a long chat ----------
+export const SUMMARY_OVER = () => Number(process.env.KIF_SUMMARY_OVER) || 4000; // tokens of conversation, system messages not counted
+const KEEP = 6; // the newest messages, sent word for word
+const SAID = 1000; // tokens of the person's own short statements that stay word for word
+const ASK = `You shorten the older part of a chat so that the chat can go on without it. Write at most 300 words of plain sentences.
+Start with what the person told about themselves, their work and their plans, and with what was decided or suggested, by whom. Then one short sentence for each other topic with its result; leave out how it was worked out. Copy each number, code, date and name exactly as it is written. Leave out small talk. Add nothing that is not in the chat, and do not count things.`;
+const textOf = m => typeof m.content === 'string' ? m.content : (m.content ?? []).map(p => p.text ?? '').join('\n');
+const print = ms => createHash('sha256').update(JSON.stringify(ms.map(m => [m.role, m.content]))).digest('hex');
+
+// ask(messages) -> the small model's text. saved: { covers, hash, text } from an earlier turn of the same chat.
+// -> { messages, stats, summary } with the old turns replaced, or { messages, why } with the chat as it was: when it is
+// short, when the model fails, and when the summary has a number, code or name that the old turns do not have.
+export async function summarise({ messages, ask, saved = null, over = SUMMARY_OVER() }) {
+  const system = messages.filter(m => m.role === 'system'), talk = messages.filter(m => m.role !== 'system');
+  const size = ms => ms.reduce((n, m) => n + estTokens(textOf(m)), 0), before = size(talk);
+  if (before <= over || talk.length <= KEEP + 1 || talk.some(m => m.tool_calls || m.role === 'tool')) return { messages, why: 'short' };
+  // A small model drops what it finds unimportant, and that was every time the thing asked for later (0 of 7 facts kept in
+  // our test), so what the person said in short, without asking, is not left to it.
+  const stated = covers => { let left = SAID; return talk.slice(0, covers).filter(m => m.role === 'user').map(textOf).filter(t => t.length <= 400 && !t.includes('?') && (left -= estTokens(t)) >= 0); };
+  const make = (text, covers) => {
+    const said = stated(covers), out = [...system, { role: 'user', content: `[The first ${covers} messages of this chat, as a summary]\n${text}${said.length ? `\n\n[What I said there, word for word]\n${said.join('\n')}` : ''}` }, { role: 'assistant', content: 'I have the summary.' }, ...talk.slice(covers)];
+    return { messages: out, stats: { used: true, messages_summarised: covers, tokens_before_est: before, tokens_after_est: size(out.slice(system.length)) } };
+  };
+  if (saved && saved.covers < talk.length && saved.hash === print(talk.slice(0, saved.covers))) {
+    const again = make(saved.text, saved.covers);
+    if (again.stats.tokens_after_est <= over) return again;
+  } else saved = null;
+  let covers = talk.length - KEEP;
+  if (talk[covers].role !== 'user') covers--; // the kept part starts with a question
+  const old = talk.slice(0, covers), read = saved ? [{ role: 'summary of the start', content: saved.text }, ...old.slice(saved.covers)] : old;
+  let text;
+  try { text = (await ask([{ role: 'system', content: ASK }, { role: 'user', content: read.map(m => `${m.role}: ${textOf(m)}`).join('\n\n') }]))?.trim(); }
+  catch (e) { return { messages, why: `no summary: ${e.message}` }; }
+  if (!text) return { messages, why: 'no summary: the model said nothing' };
+  if (!faithful(text, old.map(textOf).join('\n'))) return { messages, why: 'summary refused: it has a number, code or name that is not in the chat' };
+  const done = make(text, covers);
+  return done.stats.tokens_after_est < before ? { ...done, summary: { covers, hash: print(old), text } } : { messages, why: 'the summary is not shorter' };
 }

@@ -51,6 +51,24 @@ export function grounded(value, source, free = []) {
   });
 }
 
+// A summary may use no number, code or name that its source does not have. A capital at the start of a sentence says
+// nothing, so a single word there is not taken for a name.
+// shortcut: it says nothing about facts put together wrongly ("Ana owes Ben" for "Ben owes Ana")
+export function faithful(summary, source) {
+  const text = flat(source), nums = numbersIn(source), words = new Set((source.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []));
+  const s = summary.normalize('NFKC').replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '').replace(/[*_`]/g, '');
+  for (const [t] of s.matchAll(/[\p{L}\p{N}]*\d(?:[\p{L}\p{N}.,:/#-]*[\p{L}\p{N}])?/gu)) {
+    const code = /\p{L}/u.test(t) || /[-/:]/.test(t);
+    if (code ? !text.includes(flat(t)) && !(t.match(/\d[\d.,]*\d|\d/g) ?? []).every(n => [...numbersIn(n)].some(x => nums.has(x))) : ![Number(t.replace(/,/g, '')), Number(t.replace(/\./g, '').replace(',', '.'))].some(x => nums.has(x))) return false;
+  }
+  for (const m of s.matchAll(/\p{Lu}[\p{L}\p{M}]+/gu)) {
+    if (/[\p{L}\p{N}]$/u.test(s.slice(0, m.index)) || words.has(m[0].toLowerCase())) continue;
+    const starts = /(?:^|[.!?:;\n"“(]\s*)$/.test(s.slice(0, m.index)), more = /^\s+\p{Lu}/u.test(s.slice(m.index + m[0].length));
+    if (!starts || more) return false;
+  }
+  return true;
+}
+
 // ---------- JSON schema ----------
 const typeOf = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
 const typeOk = (v, t) => [].concat(t).some(x => x === 'integer' ? Number.isInteger(v) : x === typeOf(v));

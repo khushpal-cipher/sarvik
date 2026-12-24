@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { MODEL_PREFIX as P, OLD_MODEL_PREFIXES } from './brand.js';
+import { config } from './upstream.js';
 
 export const POLICY = JSON.parse(readFileSync(new URL('../task-policy.json', import.meta.url)));
 // An old-prefix id becomes the canonical one; anything else is returned as given.
@@ -9,16 +10,24 @@ export const bareModel = m => { m = canonModel(m); return m.startsWith(P) ? m.sl
 const id = bareModel;
 
 // Which rule picks the first model. Precedence: x-kif-model header > model "<slug>/<id>" > task map > default.
-// pick 'auto' hands the request to the router.
+// pick 'auto' hands the request to the router. { unknown } = nobody serves that name: the caller refuses it.
+// A Claude name (baselines in models.json) stands for auto and comes back as `substituted`, so the reply can say so.
+const served = name => config().models.some(m => m.id === name);
 export function decide({ model = '', header, task, type, policy = POLICY }) {
   model = canonModel(model);
-  if (header) return { pick: id(header), rule: `override:header->${id(header)}` };
-  if (model.startsWith(P) && model !== P + 'auto' && !model.startsWith(P + 'task:'))
-    return { pick: id(model), rule: `override:model->${id(model)}` };
+  const legacy = process.env.KIF_UNKNOWN_MODEL === 'auto'; // any name is answered by auto, for clients that cannot change theirs
+  if (header) return id(header) === 'auto' || served(id(header)) ? { pick: id(header), rule: `override:header->${id(header)}` } : { unknown: id(header) };
+  const name = id(model);
+  let substituted;
+  if (name && name !== 'auto' && !model.startsWith(P + 'task:')) {
+    if (served(name)) return { pick: name, rule: `override:model->${name}` };
+    if (model.startsWith(P) || !(config().baselines[name] || legacy)) return { unknown: name };
+    substituted = name;
+  }
   const [t, src] = task ? [task, 'header'] : model.startsWith(P + 'task:') ? [model.slice(P.length + 5), 'model'] : [type, 'inferred'];
   const mapped = policy.tasks?.[t];
-  const [name, target] = mapped && id(mapped) !== 'auto' ? [t, mapped] : ['default', policy.default];
-  return { pick: id(target), rule: `policy:${name}->${id(target)} (task=${t}, ${src})` };
+  const [mapTo, target] = mapped && id(mapped) !== 'auto' ? [t, mapped] : ['default', policy.default];
+  return { pick: id(target), rule: `policy:${mapTo}->${id(target)} (task=${t}, ${src})`, ...(substituted && { substituted }) };
 }
 
 // The chosen model, then one model per higher tier, never the same model twice. byTier: models sorted by tier.

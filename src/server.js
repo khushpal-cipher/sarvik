@@ -4,7 +4,7 @@ import { db } from './db.js';
 import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS } from './pipeline.js';
 import { toOpenAI, toAnthropic, toSse } from './anthropic.js';
 import { fromResponses, toResponse, toResponseSse, responsesSink } from './responses.js';
-import { available, config, probeOllama, offline } from './upstream.js';
+import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
 import { stats, personSpent, orgSpent, reserve, release } from './ledger.js';
 import { saveOrg, listOrgs, getOrg, addMember } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
@@ -46,8 +46,8 @@ const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rat
   upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error', gate_failed: 'invalid_request_error',
   key_expired: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'request_too_large',
   upstream_timeout: 'api_error', model_not_found: 'api_error' };
-const aerr = (res, status, message, code, headers) =>
-  send(res, status, { type: 'error', error: { type: ATYPE[code], message, code } }, headers);
+const aerr = (res, status, message, code, headers, param) =>
+  send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code], message, code, ...(param && { param }) } }, headers);
 
 export function auth(req) {
   const key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1];
@@ -106,6 +106,7 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-cost-by-tag': k.cost_by_tag && JSON.stringify(k.cost_by_tag),
   'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
   'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
+  'x-kif-max-tokens-lowered': k.max_tokens_lowered && `${k.max_tokens_lowered.from}->${k.max_tokens_lowered.to}`,
   'x-kif-warning': k.warning,
 }).filter(([, v]) => v != null).map(([n, v]) => [n, hv(v)]));
 
@@ -269,9 +270,12 @@ function modelInfo(id) {
   const l = live.find(x => x.id === bare);
   return { id: MODEL_PREFIX + m.id, ...base, kif: { tier: m.tier, licence: m.licence,
     price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false,
-    reasoning_effort: m.reasoning ? ['low', 'medium', 'high'] : [], live: !!l,
+    limits: limitsOf(l ?? m), reasoning_effort: m.reasoning ? ['low', 'medium', 'high'] : [], live: !!l,
     endpoints: (l?.providers ?? []).map(p => ({ lane: p.name, upstream_model: p.model })) } }; // never p.key
 }
+
+// The same model in the Anthropic list's item shape, for a client that sends anthropic-version. No release date is known.
+const anthropicModel = m => ({ type: 'model', id: m.id, display_name: bareModel(m.id), created_at: '1970-01-01T00:00:00Z' });
 
 export function publicConfig() {
   const cfg = config(), live = available(), lanes = new Set(live.flatMap(m => m.providers.map(p => p.name)));
@@ -365,15 +369,20 @@ export const routes = {
     send(res, 200, addMember(decodeURIComponent(m[1]), await readJson(req))); },
 
   'GET /v1/models': (req, res) => {
-    if (!auth(req)) return fail(res, 401, 'invalid API key', 'authentication_error');
-    send(res, 200, { object: 'list', data: [MODEL_PREFIX + 'auto', ...available().map(m => MODEL_PREFIX + m.id)].map(modelInfo) });
+    const ant = req.headers['anthropic-version'];
+    if (!auth(req)) return (ant ? aerr : fail)(res, 401, 'invalid API key', 'authentication_error');
+    const data = [MODEL_PREFIX + 'auto', ...available().map(m => MODEL_PREFIX + m.id)].map(modelInfo);
+    if (ant) return send(res, 200, { data: data.map(anthropicModel), has_more: false, first_id: data[0].id, last_id: data.at(-1).id });
+    send(res, 200, { object: 'list', data });
   },
   // GET /v1/models/{id} and /v1/models/{id}/endpoints; ids may carry the <slug>/ prefix or the old kif/ one
   'GET /v1/models/*': (req, res, url) => {
-    if (!auth(req)) return fail(res, 401, 'invalid API key', 'authentication_error');
+    const ant = req.headers['anthropic-version'];
+    if (!auth(req)) return (ant ? aerr : fail)(res, 401, 'invalid API key', 'authentication_error');
     const rest = decodeURIComponent(url.pathname.slice('/v1/models/'.length)), ep = rest.endsWith('/endpoints');
     const m = modelInfo(ep ? rest.slice(0, -'/endpoints'.length) : rest);
-    if (!m) return fail(res, 404, `unknown model "${rest}"`, 'invalid_request');
+    if (!m) return (ant ? aerr : fail)(res, 404, `unknown model "${rest}"`, ant ? 'model_not_found' : 'invalid_request');
+    if (ant && !ep) return send(res, 200, anthropicModel(m));
     send(res, 200, ep ? { id: m.id, object: 'list', data: m.kif.endpoints ?? [] } : m);
   },
 
@@ -390,7 +399,7 @@ export const routes = {
     const g = await gateway(req, res, 'anthropic', toOpenAI, (s, m, c, hd) => aerr(res, s, m, c, hd));
     if (!g) return;
     const { r, body } = g, hd = { ...kifHeaders(r.kif), ...r.headers };
-    if (r.status !== 200) return aerr(res, r.status, r.body.error.message, r.body.error.code, hd);
+    if (r.status !== 200) return aerr(res, r.status, r.body.error.message, r.body.error.code, hd, r.body.error.param);
     const msg = toAnthropic(r.body, body.model);
     Object.assign(msg, { usage: { ...msg.usage, cost: r.kif.cost_usd }, kif: r.kif });
     if (!body.stream) return send(res, 200, msg, hd);

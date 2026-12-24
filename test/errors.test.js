@@ -58,7 +58,7 @@ test('the gateway rate limit answers 429 rate_limited with Retry-After', async (
 
 test('every other refusal carries a stable code', async () => {
   const unknown = await chat({ model: 'kif/not-a-model', ...ask('hi') });
-  assert.equal(unknown.status, 400);
+  assert.equal(unknown.status, 404);
   assert.deepEqual((await unknown.json()).error.param, 'model');
   const strict = await chat({ ...ask('BAD_JSON_ALL as JSON'), response_format: { type: 'json_object' } }, { 'x-kif-gate': 'strict' });
   assert.equal(strict.status, 422);
@@ -160,4 +160,20 @@ test('cache entry with a stale data version -> miss, never a hit', async () => {
   const r = await (await chat(q, { 'x-kif-data-version': 'kb-v2' })).json();
   assert.equal(r.kif.cache.hit, false);
   assert.equal(bodies.length, before + 1, 'the new version went to the model');
+});
+
+// ---- item 19: max_tokens lowered to what the model takes ----
+test('max_tokens over the model limit is lowered per rung, and the reply says so', async () => {
+  const n = bodies.length;
+  const r = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 128000, ...ask('lower me') });
+  assert.equal(r.status, 200);
+  assert.equal(bodies[n].max_tokens, 65536);
+  assert.deepEqual((await r.json()).kif.max_tokens_lowered, { from: 128000, to: 65536 });
+  assert.equal(r.headers.get('x-kif-max-tokens-lowered'), '128000->65536');
+  const q = await chat({ model: 'kif/gpt-oss-20b', max_completion_tokens: 128000, ...ask('ERROR_500_FIRST lower me'), });
+  assert.equal((await q.json()).kif.served_by.model, 'qwen3-32b');
+  assert.equal(bodies.at(-1).max_completion_tokens, 16384);
+  const ok = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 500, ...ask('leave me') });
+  assert.equal(bodies.at(-1).max_tokens, 500);
+  assert.equal(ok.headers.get('x-kif-max-tokens-lowered'), null);
 });

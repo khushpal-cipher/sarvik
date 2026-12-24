@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { available, config, callModel, streamModel, upstreamTimeoutMs, offline } from './upstream.js';
+import { available, config, callModel, streamModel, upstreamTimeoutMs, offline, limitsOf } from './upstream.js';
 import { features, score, askTier, textOf, LOW, HIGH } from './router.js';
 import { runGate, judge } from './gates.js';
 import { cacheable, cacheKey, lastUser, lookup, store } from './semcache.js';
@@ -74,12 +74,18 @@ async function chat(body, ctx, sf) {
   const t0 = Date.now(), timer = { ms: 0 }, cfg = config(), rand = ctx.rand ?? Math.random;
   const cid = ctx.correlationId ?? randomUUID();
   const requested = canonModel(body?.model ?? MODEL_PREFIX + 'auto');
+  if (typeof requested !== 'string') return err(400, '"model" must be a string', 'invalid_request', { param: 'model' });
   const kif = { gateway: NAME, requested_model: requested, correlation_id: cid, ...(ctx.sources?.length && { sources: ctx.sources }),
     ...(ctx.withdrawn?.length && { withdrawn: ctx.withdrawn }) };
   const fail = (status, message, code, extra) => err(status, message, code, { kif, ...extra });
+  // several things can need saying about one reply: they share the one warning header
+  const warn = text => { kif.warning = kif.warning ? `${kif.warning}; ${text}` : text; };
   if (!Array.isArray(body?.messages) || !body.messages.length) return fail(400, '"messages" must be a non-empty array', 'invalid_request', { param: 'messages' });
   const effort = body.reasoning_effort == null ? undefined : EFFORT[body.reasoning_effort];
   if (body.reasoning_effort != null && !effort) return fail(400, `reasoning_effort must be one of ${Object.keys(EFFORT).join(', ')}`, 'invalid_request', { param: 'reasoning_effort' });
+  const f = features(body);
+  const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type });
+  if (d.unknown) return fail(404, `unknown model "${d.unknown}": GET /v1/models lists the ids this gateway serves`, 'model_not_found', { param: 'model', type: 'invalid_request_error' });
   // an image goes only to a model that can see it (vision in models.json): never silently sent to a text-only model
   const live = available(), models = images(body) ? live.filter(m => m.vision) : live;
   if (live.length && !models.length) return fail(400, 'this request has an image and no vision-capable model is live: mark one "vision": true in models.json and make it reachable (for example gemma3:4b pulled in a local Ollama)', 'invalid_request');
@@ -89,14 +95,22 @@ async function chat(body, ctx, sf) {
 
   const baseId = [ctx.baseline, requested].find(b => cfg.baselines[b]) ?? cfg.default_baseline;
   const baseline = cfg.baselines[baseId];
-  const f = features(body);
   const task = ctx.task ?? (requested.startsWith(MODEL_PREFIX + 'task:') ? requested.slice(MODEL_PREFIX.length + 5) : f.type);
   const tags = { task, ...ctx.tags };
   const mbody = { ...body, reasoning_effort: effort };
   if (effort) kif.reasoning_effort = effort;
-  const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type });
   kif.routing_mode = d.pick === 'auto' ? 'auto' : 'pinned';
   kif.baseline_model_id = baseId;
+
+  // each rung is sent at most the output its model can give, instead of being refused by the provider
+  const forModel = m => {
+    const cap = limitsOf(m).max_output, b = { ...mbody };
+    delete kif.max_tokens_lowered;
+    for (const k of ['max_tokens', 'max_completion_tokens']) if (b[k] > cap) { kif.max_tokens_lowered = { from: b[k], to: cap }; b[k] = cap; }
+    return b;
+  };
+  // said once the serving model is known
+  const named = m => { if (d.substituted) { kif.model_substituted = { from: d.substituted, to: m }; warn(`"${d.substituted}" is not served here: ${m} answered`); } };
 
   const attempts = [];
   const finish = (r, resp) => {
@@ -147,6 +161,7 @@ async function chat(body, ctx, sf) {
   }
   if (hit) {
     const s = settle({ attempts: [], final: usage(hit.response), baseline, verified: true, cacheHit: true });
+    named(hit.response.model);
     Object.assign(kif, { served_by: { model: hit.response.model, lane: 'cache' }, fallback: { used: false },
       rule: `cache hit (${hit.kind}${hit.kind === 'semantic' ? ' ' + hit.score : ''})`,
       cache: { hit: true, kind: hit.kind, score: hit.score ?? 1 }, gate: { passed: true, escalations: 0 },
@@ -168,7 +183,6 @@ async function chat(body, ctx, sf) {
     if (!first && images(body) && live.some(m => m.id === d.pick)) return fail(400, `${MODEL_PREFIX}${d.pick} cannot take images; pick a vision model or ${MODEL_PREFIX}auto`, 'invalid_request', { param: 'model' });
     if (!first) {
       const known = cfg.models.find(m => m.id === d.pick);
-      if (!known && d.rule.startsWith('override')) return fail(400, `unknown model "${MODEL_PREFIX}${d.pick}"`, 'invalid_request', { param: 'model' });
       first = byTier.find(m => m.tier >= (known?.tier ?? 0)) ?? byTier.at(-1);
       reason += `; ${d.pick} has no configured provider, starting at ${first.id}`;
       Object.assign(fallback, { used: true, from: d.pick, reason: 'no_provider' });
@@ -205,9 +219,11 @@ async function chat(body, ctx, sf) {
     Object.assign(kif, { fallback, rule, gate: { passed: null, off: true },
       stream: "raw: the model's own deltas, passed through as they arrive; no quality gate ran" });
     // allowed on purpose, and marked so no caller can miss it (header x-kif-warning, and kif.warning in the last chunk)
-    if (kif.routing_mode === 'auto') kif.warning = `Auto routing with the gate off: ${m.id} was picked by the router, but no quality gate checked its answer and nothing could escalate`;
+    if (kif.routing_mode === 'auto') warn(`Auto routing with the gate off: ${m.id} was picked by the router, but no quality gate checked its answer and nothing could escalate`);
+    named(m.id);
+    const sent = forModel(m);
     const prior = settle({ attempts, final: { tin: 0, tout: 0 }, baseline, verified: false }).actual; // classifier, if it ran
-    const stop = hold(ctx, m, mbody);
+    const stop = hold(ctx, m, sent);
     if (stop) {
       kif.cost_usd = prior;
       if (attempts.length) finish({ tier_path: '[]', served_model: null, gates: '{}', tokens_in: 0, tokens_out: 0, actual_usd: prior,
@@ -217,7 +233,7 @@ async function chat(body, ctx, sf) {
     let opened = false, got = null, e = null;
     const called = []; // tool calls seen in the deltas, for the ledger's tool trail (ids and names arrive in the first delta of each)
     try {
-      got = await streamModel(m, mbody, timer, lane => { opened = true; kif.served_by = { model: m.id, ...lane }; ctx.sink.open(kif); },
+      got = await streamModel(m, sent, timer, lane => { opened = true; kif.served_by = { model: m.id, ...lane }; ctx.sink.open(kif); },
         c => {
           for (const t of c.choices?.[0]?.delta?.tool_calls ?? []) if (t.id) called.push({ id: t.id, function: { name: t.function?.name } });
           ctx.sink.write({ ...c, model: m.id });
@@ -227,7 +243,7 @@ async function chat(body, ctx, sf) {
     let usd = 0, note = '';
     if (u) usd = r8(cost(m.price, tin, tout));
     else if (opened) { // the provider may have billed what it sent; charge the most it could have been
-      try { usd = callMax(m.price, mbody, images(mbody) * (m.image_tokens_max ?? 0)); note = '; provider sent no usage: charged the held maximum'; }
+      try { usd = callMax(m.price, sent, images(sent) * (m.image_tokens_max ?? 0)); note = '; provider sent no usage: charged the held maximum'; }
       catch { usd = r8(cost(m.price, Math.ceil(JSON.stringify(mbody.messages).length / 4), Math.ceil((got?.chars ?? 0) / 4))); note = '; provider sent no usage: charged a chars/4 estimate'; }
     }
     const total = r8(prior + usd), base = r8(cost(baseline, tin, tout));
@@ -257,10 +273,11 @@ async function chat(body, ctx, sf) {
   const rungAtts = []; // the answers the ladder paid for, in order (classifier and judge excluded)
   for (const [i, m] of rungs.entries()) {
     // each rung holds its own worst case before it runs: an escalation the budget cannot cover does not happen
-    budgetStop = hold(ctx, m, mbody);
+    const sent = forModel(m), lowered = kif.max_tokens_lowered;
+    budgetStop = hold(ctx, m, sent);
     if (budgetStop) { if (i) reason += `; escalation to ${m.id} stopped: ${budgetStop}`; break; }
     let resp;
-    try { resp = await callModel(m, mbody, timer); }
+    try { resp = await callModel(m, sent, timer); }
     catch (e) {
       const why = fallbackWhy(e) ?? 'client_error';
       path.push({ tier: m.tier, model: m.id, ok: false, reason: 'upstream: ' + e.message });
@@ -277,7 +294,7 @@ async function chat(body, ctx, sf) {
     const g = await runGate(body, resp, f);
     path.push({ tier: m.tier, model: m.id, ok: g.ok, reason: g.reason });
     if (!g.ok) failures.push({ model: m.id, reason: 'gate_failed', detail: g.reason });
-    final = { m, resp, g };
+    final = { m, resp, g, lowered };
     if (g.ok) break;
   }
   const escalations = Math.max(0, path.length - 1);
@@ -335,6 +352,8 @@ async function chat(body, ctx, sf) {
       outcome: net > 0 ? 'saved' : 'loss' };
     compression = JSON.stringify(kif.compression);
   }
+  named(final.m.id);
+  if (final.lowered) kif.max_tokens_lowered = final.lowered; else delete kif.max_tokens_lowered;
   if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion);
   Object.assign(kif, { served_by: { model: final.m.id, ...final.resp.lane }, gate: { passed: final.g.ok, escalations,
     ...(!final.g.ok && { reason: final.g.reason }) }, cost_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved,

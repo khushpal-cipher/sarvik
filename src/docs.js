@@ -92,22 +92,24 @@ ${pre(`
       "${SLUG}": { "tier": 0, "licence": "Apache-2.0",
         "price_usd_per_mtok": { "input": 0.17, "output": 0.36 },
         "price_source": "Groq list price for openai/gpt-oss-20b, ...", "price_public": true,
+        "limits": { "context": 131072, "max_output": 65536 },
         "reasoning_effort": ["low", "medium", "high"], "live": true,
         "endpoints": [{ "lane": "groq", "upstream_model": "openai/gpt-oss-20b" }] } }
   ]
 }`)}
-<p>${c('GET /v1/models/{id}')} returns one model (either prefix, or none), and ${c('GET /v1/models/{id}/endpoints')} returns ${c('{"id", "object": "list", "data": [endpoints]}')}. An unknown id is a ${c('404')}. The metadata block appears under ${c('kif')} too. ${c('GET /api/config')} has the whole list, live or not, with providers and the task map, and needs no key; the <a href="/models">models page</a> shows it.</p>
+<p>${c('GET /v1/models/{id}')} returns one model (either prefix, or none), and ${c('GET /v1/models/{id}/endpoints')} returns ${c('{"id", "object": "list", "data": [endpoints]}')}. An unknown id is a ${c('404')}. ${c('limits')} is the smallest limit among the model's live providers. A client that sends ${c('anthropic-version')} gets the Anthropic list shape instead. The metadata block appears under ${c('kif')} too. ${c('GET /api/config')} has the whole list, live or not, with providers and the task map, and needs no key; the <a href="/models">models page</a> shows it.</p>
 ${h2('ids', 'Choosing a model')}
 ${table(['You send', 'What happens'], [
   [`${c('"model": "' + M + 'auto"')} (or no model)`, 'The router picks the first tier.'],
   [c(`"model": "${M}<id>"`), 'That model answers first, with no routing. A failure still climbs from there.'],
   [c(`"model": "${M}task:code"`), 'The task map picks the model for that task.'],
-  [`any other name, such as ${c('"claude-sonnet-5-5"')}`, 'Routed as auto. If the name is one of the baselines in models.json, it becomes the savings baseline for this request.'],
+  [`a Claude name listed under baselines in models.json, such as ${c('"claude-sonnet-5-5"')}`, `Routed as auto, and that model becomes the savings baseline. The answer says which model really answered: ${c(H + 'warning')} and ${c('model_substituted')} in the metadata block.`],
+  ['any other name', `A ${c('404 model_not_found')}, before any model is called. Set ${c('KIF_UNKNOWN_MODEL=auto')} on the gateway if a client cannot change the name it sends: those names are then routed as auto, with the same warning.`],
   [c(`${H}model: ${M}<id>`), 'Header override, ahead of everything else.'],
   [c(`${H}task: code`), 'Sets the task: code, json, agent_step or text.'],
   [c(`${H}baseline: <model>`), 'The baseline the saving is measured against, if it is one of the baselines in models.json.'],
 ])}
-<p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. An unknown id sent as an override is a ${c('400')}. A request with an image goes only to a model marked ${c('"vision": true')}; if none is live, it is a ${c('400')}.</p>
+<p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. A request with an image goes only to a model marked ${c('"vision": true')}; if none is live, it is a ${c('400')}.</p>
 ${h2('router', 'How auto picks a tier')}
 <p>The first model is chosen in this order: the ${c(H + 'model')} header, a pinned ${c(M + '<id>')}, the task map, then the router. The task map is ${c('task-policy.json')}:</p>
 ${pre(`
@@ -145,7 +147,7 @@ ${table(['Body field', 'What the gateway does with it'], [
   [c('messages'), `Required, a non-empty array; otherwise ${c('400')}.`],
   [c('model'), `Picks the route. See <a href="/docs/models">Models and the auto router</a>.`],
   [c('reasoning_effort'), `One of ${c('minimal low medium high xhigh max')}, mapped to low, medium or high for the providers. Anything else is a ${c('400')}.`],
-  [`${c('max_tokens')}, ${c('max_completion_tokens')}`, 'Sent to the model. With a person or organisation budget and neither set, max_tokens becomes 4096, so the most a call can cost is known before it runs.'],
+  [`${c('max_tokens')}, ${c('max_completion_tokens')}`, `Sent to the model, lowered to the most that model can give when you ask for more: ${c(H + 'max-tokens-lowered')} then says from what to what. With a person or organisation budget and neither set, max_tokens becomes 4096, so the most a call can cost is known before it runs.`],
   [c('response_format'), 'JSON formats make the task json: the answer must parse, and a json_schema\'s required top-level keys and their types are checked.'],
   [`${c('tools')}, ${c('tool_choice')}`, `Function tools, sent to the model. See <a href="/docs/tools">Function tools and the tool trail</a>.`],
   [c('stream'), `See <a href="/docs/streaming">Streaming and the raw stream</a>.`],
@@ -193,6 +195,7 @@ ${table(['Status', 'Code', 'Meaning'], [
   ['400', c('invalid_request'), 'A bad body, header or model, or a client error the provider returned.'],
   ['401', `${c('authentication_error')}, ${c('key_expired')}`, 'The key.'],
   ['402', c('rate_limited'), 'The keyless tier is over its limit.'],
+  ['404', c('model_not_found'), 'No model here has that name. GET /v1/models lists the ids.'],
   ['413', c('payload_too_large'), 'The body is over 10 MB.'],
   ['422', c('gate_failed'), `No rung produced valid JSON, or no rung passed under ${c('strict')}.`],
   ['429', `${c('rate_limited')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],

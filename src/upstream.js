@@ -27,18 +27,25 @@ export function available(env = process.env, ollama = local.ollama) {
   const off = offline(env);
   return cfg.models.map(m => {
     const providers = env.FAKE_UPSTREAM_URL
-      ? (off && !env.FAKE_UPSTREAM_LOCAL ? [] : [{ name: 'fake', kind: 'local', base_url: env.FAKE_UPSTREAM_URL, model: m.id }])
+      ? (off && !env.FAKE_UPSTREAM_LOCAL ? [] : [{ name: 'fake', kind: 'local', base_url: env.FAKE_UPSTREAM_URL, model: m.id, ...Object.values(m.lanes)[0] }])
       : Object.entries(cfg.providers).flatMap(([name, p]) => {
-          const model = m.upstream[name], k = kind(p);
+          const model = m.upstream[name], k = kind(p), lane = m.lanes?.[name];
           if (!model || (off && k !== 'local')) return [];
           if (k === 'keyless' && env.KIF_KEYLESS === '0') return []; // keyless tier switched off
-          if (k === 'key') return env[p.key_env] ? [{ name, kind: k, base_url: p.base_url, key: env[p.key_env], model }] : [];
-          if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model }] : [];
-          return [{ name, kind: k, base_url: p.base_url, model }];
+          if (k === 'key') return env[p.key_env] ? [{ name, kind: k, base_url: p.base_url, key: env[p.key_env], model, ...lane }] : [];
+          if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model, ...lane }] : [];
+          return [{ name, kind: k, base_url: p.base_url, model, ...lane }];
         }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
     return { ...m, providers };
   }).filter(m => m.providers.length)
     .sort((a, b) => RANK[a.providers[0].kind] - RANK[b.providers[0].kind]); // stable; the router then sorts by tier
+}
+
+// What a model takes, in tokens: the smallest of its live lanes, because a call may fall from one lane to the next.
+// For a model that is not live, the smallest of all its lanes.
+export function limitsOf(m) {
+  const lanes = m.providers?.length ? m.providers : Object.values(m.lanes);
+  return { context: Math.min(...lanes.map(l => l.context)), max_output: Math.min(...lanes.map(l => l.max_output)) };
 }
 
 export const upstreamTimeoutMs = () => Number(process.env.KIF_UPSTREAM_TIMEOUT_MS) || 60_000;

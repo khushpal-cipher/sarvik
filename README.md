@@ -132,7 +132,8 @@ For a real token-by-token stream, turn the gate off on `/v1/chat/completions` wi
 
 - `sarvik/auto`: the router picks a tier.
 - `sarvik/<id>`: uses one model directly, with no routing.
-- Any other model name (e.g. `claude-sonnet-5-5`): routed as `sarvik/auto`, and that model becomes the savings baseline.
+- A Claude name listed under `baselines` in `models.json` (e.g. `claude-sonnet-5-5`): routed as `sarvik/auto`, that model becomes the savings baseline, and the answer says which model really answered (`x-sarvik-warning`, `sarvik.model_substituted`).
+- Any other model name: `404 model_not_found`, before any model is called. `KIF_UNKNOWN_MODEL=auto` routes those names as `sarvik/auto` instead, with the same warning, for a client that cannot change the name it sends.
 - `kif/auto` and `kif/<id>`, the ids from before the rename, are still accepted and mean the same; responses and the ledger show the `sarvik/` form.
 
 Model ids from `models.json`:

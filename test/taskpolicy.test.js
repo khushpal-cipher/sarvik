@@ -17,8 +17,18 @@ test('override wins: header over model over task map', () => {
   assert.equal(decide({ model: 'kif/gpt-oss-20b', task: 'code' }).rule, 'override:model->gpt-oss-20b');
 });
 
+test('a model name nobody serves is unknown, a Claude name stands for auto, a bare id is that model', () => {
+  assert.deepEqual(decide({ model: 'grok-4.7' }), { unknown: 'grok-4.7' });
+  assert.deepEqual(decide({ model: 'kif/grok-4.7' }), { unknown: 'grok-4.7' });
+  const c = decide({ model: 'claude-opus-5-5', type: 'text' });
+  assert.deepEqual([c.pick, c.substituted], ['auto', 'claude-opus-5-5']);
+  assert.equal(decide({ model: 'gpt-oss-20b' }).pick, 'gpt-oss-20b');
+  assert.equal(decide({ model: 'auto', type: 'text' }).pick, 'auto');
+  assert.equal(decide({ model: 'grok-4.7', header: 'kif/gpt-oss-20b' }).pick, 'gpt-oss-20b', 'the header decides, so the name does not matter');
+});
+
 test('unknown task and text fall to the default (auto)', () => {
-  assert.equal(decide({ model: 'gpt-4o', task: 'poetry' }).rule, 'policy:default->auto (task=poetry, header)');
+  assert.equal(decide({ model: 'kif/auto', task: 'poetry' }).rule, 'policy:default->auto (task=poetry, header)');
   assert.equal(decide({ model: 'kif/auto', type: 'text' }).rule, 'policy:default->auto (task=text, inferred)');
 });
 

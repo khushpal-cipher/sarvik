@@ -181,7 +181,7 @@ async function main() {
 
     const env = { ...process.env, KIF_DB: join(ROOT, 'bench', `${MODE}-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}-ledger.db`), // kept: a later repricing reads it
       PORT: '0', HOST: '127.0.0.1', KIF_EMBED_URL: 'off',
-      KIF_RPM: '0', KIF_JUDGE_RATE: '0', KIF_COMPRESS: '0' };
+      KIF_RPM: '0', KIF_TEAM_RPM: '0', KIF_CONCURRENCY: '0', KIF_JUDGE_RATE: '0', KIF_COMPRESS: '0' };
     delete env.FAKE_UPSTREAM_URL;
     if (MODE !== 'fast') for (const k of ['GROQ_API_KEY', 'OPENROUTER_API_KEY', 'OLLAMA_URL']) delete env[k];
     if (MODE === 'replay') {

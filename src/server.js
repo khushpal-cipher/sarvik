@@ -48,7 +48,7 @@ const page = (res, file) => {
 // Anthropic-shaped errors for /v1/messages: {type:'error', error:{type, message, code}}, same codes as the OpenAI door.
 const ATYPE = { authentication_error: 'authentication_error', rate_limited: 'rate_limit_error', no_provider: 'overloaded_error',
   upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error', gate_failed: 'invalid_request_error',
-  key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', payload_too_large: 'request_too_large',
+  key_expired: 'authentication_error', key_revoked: 'authentication_error', quota_exceeded: 'rate_limit_error', too_many_concurrent: 'rate_limit_error', payload_too_large: 'request_too_large',
   first_output_timeout: 'api_error', stall_timeout: 'api_error', model_not_found: 'api_error' };
 const aerr = (res, status, message, code, headers, param) =>
   send(res, status, { type: 'error', error: { type: status === 404 ? 'not_found_error' : ATYPE[code] ?? 'invalid_request_error', message, code, ...(param && { param }) } }, headers);
@@ -128,6 +128,23 @@ function limited(a) {
   return ++w.n > rpm ? Math.ceil((w.start + 60_000 - now) / 1000) : 0;
 }
 
+// Calls running at the same moment, per gateway key: KIF_CONCURRENCY (default 64, 0 = off) on the model doors and /mcp.
+// The slot is free again when the answer is out or the client has hung up, whichever comes first.
+// shortcut: in memory, per process, so a crash cannot leave a slot taken; several processes each allow this many
+const running = new Map();
+const concurrency = () => Number(process.env.KIF_CONCURRENCY ?? 64);
+function enter(a, res) {
+  const max = concurrency(), n = running.get(a?.keyId) ?? 0;
+  const no = badKey(a) ?? (max && n >= max // before the rate limit, so a call refused here does not use up the minute
+    ? [429, `this key already has ${n} calls running, and ${max} is the most: wait for one to end`, 'too_many_concurrent', { 'retry-after': '1' }] : admit(a));
+  if (no) return no;
+  running.set(a.keyId, n + 1);
+  let held = true;
+  const leave = () => { if (!held) return; held = false; const left = running.get(a.keyId) - 1; left ? running.set(a.keyId, left) : running.delete(a.keyId); };
+  res.once('finish', leave); res.once('close', leave);
+  return null;
+}
+
 // Idempotency-Key: the same key and body within 24 h replays the stored result without a model call or a charge.
 async function idempotent(req, a, door, body, run) {
   const key = req.headers['idempotency-key'];
@@ -200,7 +217,7 @@ function personBudget(a, chat) {
 
 // Auth, rate limit, body, idempotency, pipeline: shared by the chat-completions, messages and responses doors.
 async function gateway(req, res, door, toChat, onErr) {
-  const a = auth(req), no = admit(a);
+  const a = auth(req), no = enter(a, res);
   if (no) return onErr(...no);
   const sentBody = await readJson(req), { body, ignored } = checkParams(door, sentBody);
   const dropped = door === 'anthropic' ? droppedTools(body) : door === 'responses' ? hostedTools(body) : [];
@@ -239,7 +256,7 @@ const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const rpcErr = (code, message) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
 async function mcpHttp(req, res) {
   if (req.headers.origin && !LOCAL_ORIGIN.test(req.headers.origin)) return send(res, 403, rpcErr(-32000, 'origin not allowed'));
-  const a = auth(req), no = admit(a);
+  const a = auth(req), no = enter(a, res);
   if (no) return send(res, no[0], rpcErr(-32001, no[1]), no[3]);
   let msg;
   try { msg = await readJson(req); } catch (e) { return send(res, e.status ?? 400, rpcErr(-32700, e.message)); }
@@ -323,7 +340,7 @@ export function settings() {
       embedder: env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
     compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },
     routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
-    rate_limit: { requests_per_minute_per_key: Number(env.KIF_RPM ?? 600) },
+    rate_limit: { requests_per_minute_per_key: Number(env.KIF_RPM ?? 600), concurrent_calls_per_key: concurrency() },
     keyless: env.KIF_KEYLESS !== '0' && !offline(),
     offline: offline(),
   };

@@ -70,6 +70,7 @@ ${table(['Status', 'Code', 'When'], [
   ['429', c('quota_exceeded'), `The key's monthly cap is reached. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
   ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests in one minute for this key (default 600, 0 turns it off). ${c('retry-after')} says when the window ends.`],
 ])}
+<p>At most ${c('KIF_CONCURRENCY')} calls of one key run at the same moment (default 64, 0 turns it off). One more gets a 429 ${c('too_many_concurrent')} with ${c('retry-after: 1')}. The place is free again when the answer is out or the client has hung up. Each gateway process keeps this count for itself.</p>
 <p>The rate limit counts in the gateway process: it resets on restart and is not shared between several gateway processes.</p>
 ${h2('admin', 'The admin key')}
 <p>Set ${c('KIF_ADMIN_KEY')} before starting the gateway and send it as ${c('x-admin-key')}. It is needed for ${c('/api/stats')}, every ${c('/api/orgs')} route, and the ${c('status')} and ${c('cost_by_tag')} MCP tools over HTTP. Without the variable those routes answer ${c('403')}; with a wrong key, ${c('401')}. The dashboard and the organisations page ask for it and keep it in the browser tab's session storage only.</p>
@@ -211,7 +212,7 @@ ${table(['Status', 'Code', 'Meaning'], [
   ['415', c('unsupported_media_type'), 'The body is not JSON.'],
   ['422', c('gate_failed'), `No rung produced valid JSON, or no rung passed under ${c('strict')}.`],
   ['422', c('tool_not_called'), 'No model made the tool call the request asked for.'],
-  ['429', `${c('rate_limited')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],
+  ['429', `${c('rate_limited')}, ${c('too_many_concurrent')}, ${c('quota_exceeded')}`, 'The provider or the key rate limit, or a cap or budget. Comes with retry-after.'],
   ['502', `${c('upstream_unavailable')}, ${c('model_not_found')}`, 'Every provider failed, or a model id in models.json is wrong for that provider.'],
   ['503', c('no_provider'), 'No provider is configured or running.'],
   ['504', c('first_output_timeout'), `No model gave any output in time: 300 s (${c('KIF_FIRST_OUTPUT_TIMEOUT_MS')} lowers it). For an answer fetched whole (no ${c('"stream": true')}, JSON, or ${c('strict')}) this is the limit for the whole answer.`],

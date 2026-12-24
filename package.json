@@ -10,6 +10,7 @@
     "status": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/kif-status.mjs",
     "mcp": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/kif-mcp.mjs",
     "bench": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/bench.mjs",
+    "models:check": "node --env-file-if-exists=.env scripts/models-check.mjs",
     "readme": "node scripts/readme.mjs",
     "test:fresh": "node --disable-warning=ExperimentalWarning scripts/test-fresh.mjs",
     "test:all": "npm test && npm run -s test:fresh"

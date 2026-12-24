@@ -222,6 +222,8 @@ Sarvik reads the branch, last commit and GitHub remote of the directory you name
 
 ## Terminal status
 
+`npm run models:check` compares `models.json` with each provider's own list: ids that are gone, models that are new, prices and limits that changed. It changes nothing; it exits with 1 when something differs and 2 when a list could not be read.
+
 `npm run status` prints requests, what was paid, the same answers at the baseline model's list price, how much failed or was never checked, cache hit, escalation, gate failures, model mix, cost per PR/ticket/feature and the last 12 requests with the rule that picked each model. Flags: `--db`, `--since 1h`, `--tag pr=431`, `--watch 5`, `--oneline`, `--json`, `--no-color`.
 
 ## Per-task model policy

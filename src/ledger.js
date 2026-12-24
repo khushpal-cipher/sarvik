@@ -21,7 +21,8 @@ export const r8 = x => Math.round(x * 1e8) / 1e8;
 // final: tokens of the answer actually returned. Baseline prices the final answer only.
 export function settle({ attempts, final, baseline, factor = 1, verified, cacheHit }) {
   const actual = cacheHit ? 0 : r8(attempts.reduce((s, a) => s + cost(a.price, a.tin, a.tout), 0));
-  const base = r8(cost(baseline, final.tin * factor, final.tout * factor));
+  const { long } = baseline, list = long && final.tin * factor > long.over ? long : baseline; // a second price for long prompts, for the whole call
+  const base = r8(cost(list, final.tin * factor, final.tout * factor));
   return { actual, baseline: base, saved: verified ? r8(base - actual) : 0, verified: !!verified };
 }
 

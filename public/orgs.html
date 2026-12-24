@@ -100,6 +100,7 @@ async function open(name) {
   const o = await api('/api/orgs/' + encodeURIComponent(name));
   current = o.name; $('detail').hidden = false;
   $('dname').textContent = `${o.name}: ${usd(o.spent_usd)} spent of ${usd(o.monthly_cap_usd)}`;
+  if (o.team_keys_spent_usd) $('dname').textContent += `, ${usd(o.team_keys_spent_usd)} of it by team keys without a person`;
   if (o.removed_spent_usd) $('dname').textContent += `, ${usd(o.removed_spent_usd)} of it by people since removed`;
   table($('members'), [['Member'], ['Monthly budget', 1], ['Requests', 1], ['Spent this month', 1], ['Keys'], ['Remove']],
     o.members.map(m => [m.person, usd(m.monthly_cap_usd), String(m.requests), usd(m.spent_usd), keysOf(m), act(`Remove ${m.person}`,

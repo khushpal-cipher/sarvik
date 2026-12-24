@@ -61,8 +61,7 @@ export function auth(req, key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.e
     from keys k left join people p on p.id = k.person_id left join orgs o on o.team = k.team where k.hash=?`).get(hash);
   return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), minTier: row.min_tier, expires: row.expires_at,
     personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
-    // the organisation cap is on the sum of its members, so it applies to keys that belong to a person
-    orgCap: row.person_id ? row.org_cap ?? null : null, teamCap: row.org_cap ?? null,
+    orgCap: row.org_cap ?? null, // on every call of the team, with or without a person
     revoked: row.revoked != null, expired: row.expires_at != null && row.expires_at <= Date.now() };
 }
 
@@ -81,7 +80,7 @@ function me(a) {
   return { key_id: a.keyId, team: a.team, person: a.person, scopes: a.scopes, expires_at: a.expires && new Date(a.expires).toISOString(),
     resets_at: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(), key: limit('key', a.keyId, a.monthlyCap),
     ...(a.personId && { person_budget: limit('person', a.personId, a.personCap) }),
-    ...(allow(a, 'usage:team') && { organisation: limit('org', teamId(a.team), a.teamCap) }) };
+    ...(allow(a, 'usage:team') && { organisation: limit('org', teamId(a.team), a.orgCap) }) };
 }
 // What x-kif-cap-left-usd says: the smaller of what the key and its person have left, or nothing without either cap.
 function capLeft(a) {
@@ -213,12 +212,12 @@ function admit(a, scope = 'chat') {
   return limited(a);
 }
 
-// A person's budget: the pipeline holds each billed call's worst case, at that call's model price, before
-// making it (reserve is atomic across requests and processes). All holds stand until the ledger row is written,
-// so the caller releases `holds` only after handleChat returns. Returns { budget, holds } or { refuse }.
-function personBudget(a, chat) {
+// The monthly caps of the key, its person and its organisation: the pipeline holds each billed call's worst case, at that
+// call's model price, before making it (reserve is atomic across requests and processes). All holds stand until the
+// ledger row is written, so the caller releases `holds` only after handleChat returns. Returns { budget, holds } or { refuse }.
+function budgetOf(a, chat) {
   const holds = [];
-  if (a.personCap == null && a.orgCap == null) return { holds };
+  if (a.monthlyCap == null && a.personCap == null && a.orgCap == null) return { holds };
   const wait = { 'retry-after': String(toNextMonth()) };
   if (a.personCap != null && personSpent(a.personId).s >= a.personCap)
     return { refuse: [429, `monthly budget of $${a.personCap} reached for ${a.person}`, 'quota_exceeded', wait] };
@@ -226,10 +225,14 @@ function personBudget(a, chat) {
     return { refuse: [429, `monthly budget of $${a.orgCap} reached for the organisation ${a.team}`, 'quota_exceeded', wait] };
   // out tokens must be bounded for a hold to be a true maximum
   if (chat.max_tokens == null && chat.max_completion_tokens == null) chat.max_tokens = BUDGET_MAX_TOKENS;
-  return { holds, budget: (usd, m) => {
-    const h = reserve(a.personId, a.personCap, usd, holdTtlMs(), Date.now(), a.orgCap == null ? null : { team: a.team, cap: a.orgCap });
+  const limit = { key: `monthly cap of $${a.monthlyCap} for this key`, person: `monthly budget of $${a.personCap} for ${a.person}`,
+    org: `monthly budget of $${a.orgCap} for the organisation ${a.team}` };
+  let soon = false; // it would fit if the calls still running cost nothing: worth asking again when they have ended
+  return { holds, retryAfter: () => String(soon ? 5 : toNextMonth()), budget: (usd, m) => {
+    const h = reserve(a.personId, a.personCap, usd, holdTtlMs(), Date.now(), { team: a.team, cap: a.orgCap }, { id: a.keyId, cap: a.monthlyCap });
     if (h.id) { holds.push(h.id); return null; }
-    return `${h.scope === 'org' ? `monthly budget of $${a.orgCap} for the organisation ${a.team}` : `monthly budget of $${a.personCap} for ${a.person}`}: the call to ${m.id} could cost up to $${usd}, and $${+h.left.toFixed(8)} is left after requests still running`;
+    soon = usd <= h.left + h.held;
+    return `${limit[h.scope]}: the call to ${m.id} could cost up to $${usd}, and $${+h.left.toFixed(8)} is left after requests still running`;
   } };
 }
 
@@ -256,12 +259,13 @@ async function gateway(req, res, door, toChat, onErr) {
   const { body: fresh, withdrawn } = withdrawStale(toChat(body));
   const want = h(req, 'x-kif-sources'), docs = want ? await sourcesFor(want, { team: a.team, person: a.person }, lastUser(fresh) ?? '', retrieve) : [];
   const chat = withSources(fresh, docs), used = trace(docs);
-  const { budget, holds, refuse } = personBudget(a, chat);
+  const { budget, holds, refuse, retryAfter } = budgetOf(a, chat);
   if (refuse) return onErr(...refuse);
   try {
     // the documents' version ids are part of the idempotency fingerprint: a replay after an update is refused, not served stale
     const r = await idempotent(req, a, door, docs.length ? { body: sentBody, docs: docs.map(d => d.id) } : sentBody,
       async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live }));
+    if (r.body?.error?.code === 'quota_exceeded') r.headers = { ...r.headers, 'retry-after': retryAfter() };
     return { r, body };
   } finally { for (const id of holds) release(id); }
 }
@@ -283,7 +287,7 @@ async function mcpHttp(req, res) {
   const tools = [...(allow(a, 'chat') ? ['ask'] : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
   const ctx = await ctxFrom(req, a);
   const r = await mcpHandle(msg, { allow: tools, chat: async (body, x) => {
-    const { budget, holds, refuse } = personBudget(a, body);
+    const { budget, holds, refuse } = budgetOf(a, body);
     if (refuse) return { status: refuse[0], body: { error: { code: refuse[2], message: refuse[1] } } };
     try { return await handleChat(body, { ...ctx, task: x.task ?? ctx.task, dataVersion: x.dataVersion ?? ctx.dataVersion, hold: budget, door: 'mcp' }); }
     finally { for (const id of holds) release(id); }
@@ -358,7 +362,7 @@ export function settings() {
       embedder: env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
     compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },
     routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, per_request_header: 'x-kif-min-tier: 0, 1 or 2', task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
-    rate_limit: { requests_per_minute_per_key: rpm().own, requests_per_minute_per_workspace: rpm().team, concurrent_calls_per_key: concurrency() },
+    rate_limit: { requests_per_minute_per_key: rpm().own, requests_per_minute_per_team: rpm().team, concurrent_calls_per_key: concurrency() },
     keyless: env.KIF_KEYLESS !== '0' && !offline(),
     offline: offline(),
   };

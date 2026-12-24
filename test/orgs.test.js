@@ -251,3 +251,22 @@ test('without a setting the workspace limit is 600 a minute: of 700 calls from t
     assert.deepEqual([rs.filter(s => s === 200).length, rs.filter(s => s === 429).length], [600, 100]);
   } finally { delete process.env.KIF_CONCURRENCY; }
 });
+
+// ---- item 204: the organisation's cap covers every key of the team ----
+test("a key without a person counts toward the organisation's cap and is refused once it is used up", async () => {
+  await admin('/api/orgs', { name: 'whole-team', monthly_cap_usd: most('Question 1') + ONE });
+  const { key: m } = await json(await admin('/api/orgs/whole-team/members', { person: 'max' }));
+  key('kif_no_person', 'whole-team');
+  assert.equal((await ask('kif_no_person', 'Question 1')).status, 200);
+  assert.equal((await ask(m, 'Question 2')).status, 200);
+  const n = calls.length, held = holds();
+  for (const k of ['kif_no_person', m]) {
+    const r = await ask(k, 'Question 3');
+    assert.equal(r.status, 429);
+    assert.match((await r.json()).error.message, /organisation whole-team/);
+  }
+  assert.equal(calls.length, n);
+  const o = await json(await admin('/api/orgs/whole-team'));
+  assert.ok(Math.abs(o.spent_usd - 2 * ONE) < 1e-12 && Math.abs(o.team_keys_spent_usd - ONE) < 1e-12);
+  assert.equal(holds(), held, 'a refused call leaves no hold');
+});

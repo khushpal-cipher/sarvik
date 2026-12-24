@@ -76,3 +76,84 @@ test('the slot comes back after an error, a stream, and a client that hung up; /
   await new Promise(r => setTimeout(r, 100)); // well before the 3 s answer
   assert.equal((await slow(key, 'after the hang-up')).status, 200);
 }));
+
+// ---- items 195, 51, 203, 204: money limits, with real calls at the same moment against two gateway processes ----
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { startGateway, fakeUpstream } from './spawn.js';
+
+const sha = k => crypto.createHash('sha256').update(k).digest('hex');
+const { callMax, holdTtlMs } = await import('../src/pipeline.js');
+const PRICE = (await import('../src/upstream.js')).config().models.find(m => m.id === 'gpt-oss-20b').price;
+const COST = 100 * PRICE.in / 1e6 + 1000 * PRICE.out / 1e6; // one greedy gpt-oss-20b answer of 1,000 tokens
+const HOLD = (text, max_tokens = 1000) => callMax(PRICE, { model: 'kif/gpt-oss-20b', max_tokens, messages: [{ role: 'user', content: text }] });
+async function pair(f, env = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'kif-money-')), up = await fakeUpstream(undefined, { greedy: true });
+  const e = { KIF_DB: join(dir, 'l.db'), FAKE_UPSTREAM_URL: up.url, KIF_ADMIN_KEY: 'adm', ...env };
+  const gws = [await startGateway({ env: e, log: join(dir, 'a') }), await startGateway({ env: e, log: join(dir, 'b') })];
+  const file = new DatabaseSync(e.KIF_DB);
+  file.exec('pragma busy_timeout = 5000');
+  const send = (gw, key, text, body = {}) => fetch(gw.url + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'kif/gpt-oss-20b', max_tokens: 1000, messages: [{ role: 'user', content: text }], ...body }) })
+    .then(async r => ({ status: r.status, headers: r.headers, ...await r.json() }), () => ({ status: 'dead' }));
+  const newKey = (k, team, { cap = null, person = null } = {}) => file.prepare('insert into keys (hash, team, created, monthly_cap_usd, person_id) values (?,?,?,?,?)').run(sha(k), team, Date.now(), cap, person);
+  const spent = (where = '1=1') => file.prepare(`select coalesce(sum(actual_usd),0) s, count(*) n from requests where ${where}`).get();
+  try { await f({ gws, file, up, send, newKey, spent }); }
+  finally { file.close(); for (const g of gws) if (g.child.exitCode == null && g.child.signalCode == null) await g.stop('SIGKILL'); up.close(); rmSync(dir, { recursive: true, force: true }); }
+}
+const count = rs => Object.fromEntries([...new Set(rs.map(r => r.status))].sort().map(s => [s, rs.filter(r => r.status === s).length]));
+
+test('a key with a cap of $0.001: 20 calls at once over two processes stay under it, and the refused ones reach no provider', () => pair(async ({ gws, up, send, newKey, spent }) => {
+  newKey('kif_cap_a', 'capped', { cap: 0.001 });
+  const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => send(gws[i % 2], 'kif_cap_a', `SLEEP_400 n${10 + i}`)));
+  const fit = Math.floor(0.001 / HOLD('SLEEP_400 n10'));
+  assert.ok(fit >= 2 && 20 * COST > 0.007, 'twenty of these would cost seven times the cap');
+  assert.deepEqual(count(rs), { 200: fit, 429: 20 - fit });
+  assert.equal(up.calls, fit, 'no provider call for a refused one');
+  assert.ok(spent().s <= 0.001 && spent().n === fit, `spent ${spent().s}`);
+  const no = rs.find(r => r.status === 429);
+  assert.equal(no.error.code, 'quota_exceeded');
+  assert.match(no.error.message, /monthly cap of \$0\.001 for this key: the call to gpt-oss-20b could cost up to \$[\d.]+, and \$[\d.]+ is left/);
+  assert.equal(no.headers.get('retry-after'), '5', 'the money is only held by running calls: ask again soon');
+  const later = await send(gws[0], 'kif_cap_a', 'too big', { max_tokens: 2700 });
+  assert.equal(later.status, 429);
+  assert.ok(Number(later.headers.get('retry-after')) > 5, 'nothing is running: not before next month');
+}));
+
+test('no max_tokens in the request: a key with a cap gets one, so its worst case is known', () => pair(async ({ gws, up, send, newKey, spent, file }) => {
+  newKey('kif_cap_b', 'capped', { cap: 0.0035 });
+  const rs = await Promise.all([1, 2, 3, 4, 5, 6].map(i => send(gws[i % 2], 'kif_cap_b', `SLEEP_300 n${i}`, { max_tokens: undefined })));
+  assert.deepEqual(count(rs), { 200: 2, 429: 4 });
+  assert.equal(up.calls, 2);
+  assert.ok(spent().s <= 0.0035);
+  assert.equal(file.prepare('select count(*) n from reservations').get().n, 0);
+}));
+
+test('a person and an organisation, 40 calls over two processes, one killed half way: neither limit is passed, and the held money comes back', () => pair(async ({ gws, up, send, newKey, spent, file }) => {
+  const [a, b] = gws, H = HOLD('SLEEP_1500 w10'), ORG = COST * 8.2 + H * 11, PERSON = COST * 4.2 + H * 3; // room for 8 finished calls and 11 running ones
+  file.prepare('insert into orgs (team, monthly_cap_usd, created) values (?,?,?)').run('crash', ORG, Date.now());
+  file.prepare('insert into people (id, team, person, monthly_cap_usd, created) values (?,?,?,?,?)').run('p_crash', 'crash', 'pat', PERSON, Date.now());
+  newKey('kif_pat', 'crash', { person: 'p_crash' }); newKey('kif_service', 'crash');
+  const wave = (n, ms, at = 0) => Array.from({ length: n }, (_, i) => send(gws[i % 2], i % 4 < 2 ? 'kif_pat' : 'kif_service', `SLEEP_${ms} w${10 + at + i}`));
+  const first = await Promise.all(wave(8, 100)); // some finished spend first
+  assert.deepEqual(count(first), { 200: 8 });
+  const second = Promise.all(wave(32, 1500, 8));
+  await new Promise(r => setTimeout(r, 700)); // every one of them is now running or refused
+  await b.stop('SIGKILL');
+  const rs = await second, c = count(rs);
+  assert.ok(c.dead > 0 && c[200] > 0 && c[429] > 0, `some of each: ${JSON.stringify(c)}`);
+  assert.ok(up.calls * COST <= ORG, `all the provider calls together, the killed ones too, cost ${up.calls * COST} of ${ORG}`);
+  assert.ok(spent("person_id='p_crash'").s <= PERSON);
+  assert.equal(up.calls, 19, 'and as many went through as fit');
+
+  const me = async k => (await fetch(a.url + '/v1/me', { headers: { authorization: 'Bearer ' + k } })).json();
+  assert.ok(file.prepare('select count(*) n from reservations').get().n > 0, 'the killed calls still hold their money');
+  assert.equal((await send(a, 'kif_service', 'before the holds expire')).status, 429);
+  file.prepare('update reservations set created = created - ?').run(holdTtlMs() + 1000); // the time passes
+  assert.equal((await me('kif_pat')).person_budget.held_usd, 0);
+  assert.equal((await send(a, 'kif_service', 'after')).status, 200, 'the money is free again');
+  assert.equal(file.prepare('select count(*) n from reservations').get().n, 0);
+}));

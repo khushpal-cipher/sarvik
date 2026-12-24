@@ -41,28 +41,29 @@ export const used = (kind, id, ttl, now = Date.now()) => db.prepare(`select
   (select coalesce(sum(amount_usd),0) from reservations where ${COL[kind]}=:id and created>=:alive) held`)
   .get({ id, start: monthStart(new Date(now)), alive: now - ttl });
 
-// An organisation's spend: the sum of its members (the people of its team) this month, plus their holds.
-const orgUsed = `(select coalesce(sum(actual_usd),0) from requests where person_id in (select id from people where team=:team) and ts>=:start)
-      + (select coalesce(sum(amount_usd),0) from reservations where person_id in (select id from people where team=:team))`;
-export const orgSpent = (team, since = monthStart()) => db.prepare(`select ${orgUsed} s`).get({ team, start: since }).s;
+// An organisation's spend is every call of its team, whether the key belongs to a person or not.
+export const orgSpent = (team, since = monthStart()) =>
+  db.prepare('select coalesce(sum(actual_usd),0) s from requests where team=? and ts>=?').get(teamId(team), since).s;
 
 // Check and hold under the write lock (BEGIN IMMEDIATE), so two requests, even from two processes on one
 // ledger, can never both take the same remaining budget. Holds older than ttl belong to a request that died
-// before settling; they stop counting and are cleared. cap null = no person cap; org { team, cap } also
-// checks the organisation's cap on the sum of its members inside the same lock.
-export function reserve(pid, cap, amount, ttl, now = Date.now(), org = null) {
+// before settling; they stop counting and are cleared. The person (pid, cap), org { team, cap } and key { id, cap }
+// are checked together; a cap of null is no cap. The hold names all three, so it counts wherever a cap is looked at next.
+export function reserve(pid, cap, amount, ttl, now = Date.now(), org = null, key = null) {
   db.exec('begin immediate');
   try {
     db.prepare('delete from reservations where created < ?').run(now - ttl);
-    const start = monthStart(new Date(now));
-    const used = `(select coalesce(sum(actual_usd),0) from requests where person_id=:pid and ts>=:start)
-      + (select coalesce(sum(amount_usd),0) from reservations where person_id=:pid)`;
-    const left = cap == null ? Infinity : Math.max(0, cap - db.prepare(`select ${used} u`).get({ pid, start }).u);
-    const orgLeft = org?.cap == null ? Infinity : Math.max(0, org.cap - db.prepare(`select ${orgUsed} u`).get({ team: org.team, start }).u);
+    const team = teamId(org?.team);
+    let least = { left: Infinity };
+    for (const [scope, id, max] of [['person', pid, cap], ['org', team, org?.cap], ['key', key?.id, key?.cap]]) {
+      if (max == null) continue;
+      const u = used(scope, id, ttl, now), left = Math.max(0, max - u.spent - u.held);
+      if (left < least.left) least = { left, scope, held: u.held };
+    }
     // the reads and the insert share one write lock, so no other hold can land between them
-    const out = amount <= left && amount <= orgLeft
-      ? { id: Number(db.prepare('insert into reservations (person_id, amount_usd, created) values (?,?,?)').run(pid, amount, now).lastInsertRowid) }
-      : orgLeft < left ? { left: orgLeft, scope: 'org' } : { left, scope: 'person' };
+    const out = amount <= least.left
+      ? { id: Number(db.prepare('insert into reservations (person_id, key_id, team, amount_usd, created) values (?,?,?,?,?)').run(pid ?? '', key?.id ?? null, team, amount, now).lastInsertRowid) }
+      : least;
     db.exec('commit');
     return out;
   } catch (e) { db.exec('rollback'); throw e; }

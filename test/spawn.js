@@ -22,7 +22,8 @@ export async function startGateway({ env, log, cwd = root }) {
 }
 
 // A fake OpenAI-compatible upstream. reply(body) returns the answer text; SLEEP_<ms> in the prompt delays it; calls are counted.
-export async function fakeUpstream(reply = () => 'fine answer') {
+// greedy: every answer uses all of max_tokens, the dearest it can be.
+export async function fakeUpstream(reply = () => 'fine answer', { greedy = false } = {}) {
   const state = { calls: 0 };
   const srv = http.createServer((req, res) => {
     let raw = ''; req.on('data', c => raw += c);
@@ -35,7 +36,7 @@ export async function fakeUpstream(reply = () => 'fine answer') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ id: 'x', object: 'chat.completion', created: 1, model: b.model,
         choices: [{ index: 0, message: { role: 'assistant', content: b.max_tokens === 3 ? 'EASY' : reply(b) }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 100, completion_tokens: 50 } }));
+        usage: { prompt_tokens: 100, completion_tokens: greedy ? b.max_tokens : 50 } }));
     });
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));

@@ -70,7 +70,7 @@ ${table(['Status', 'Code', 'When'], [
   ['401', c('key_expired'), 'The key passed its expiry.'],
   ['401', c('key_revoked'), `The key was revoked: ${c('node scripts/keys.js list')} shows every key's id, ${c('node scripts/keys.js revoke <prefix or key id>')} revokes one, as does ${c('POST /api/keys/{prefix}/revoke')} with the admin key. A call already running finishes; the ledger rows stay.`],
   ['403', c('permission_denied'), `The key does not have the right this route needs. See <a href="#rights">What a key may do</a>.`],
-  ['429', c('quota_exceeded'), `The key's monthly cap is reached. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
+  ['429', c('quota_exceeded'), `The monthly cap of the key is reached, or this call's worst case does not fit in what is left of it; no provider was called. See <a href="/docs/organisations#refusals">Refusals</a>. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
   ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests a minute for this person over all their keys, or for a key that belongs to no person, or more than ${c('KIF_TEAM_RPM')} for the whole workspace (each 600 unless set, 0 turns it off). The message says which; ${c('retry-after')} says when a request passes again.`],
 ])}
 <p>At most ${c('KIF_CONCURRENCY')} calls of one key run at the same moment (default 64, 0 turns it off). One more gets a 429 ${c('too_many_concurrent')} with ${c('retry-after: 1')}. The place is free again when the answer is out or the client has hung up. Each gateway process keeps this count for itself.</p>
@@ -460,14 +460,14 @@ ${h2('scope', 'Teams')}
 <p>On the <a href="/chat">chat page</a>, the History list opens a saved chat with its messages, files and total.</p>` },
 
   { slug: 'organisations', group: 'Teams and budgets', title: 'Organisations and budgets',
-    desc: `Organisations on ${NAME}: a monthly cap over all members, per-person budgets, the admin routes, how holds keep every cap a hard limit, and the refusals.`,
-    lede: 'An organisation is a team with a monthly cap on the sum of its members\' spend. Each member can have a budget of their own. Both are checked before every billed call.',
+    desc: `Organisations on ${NAME}: a monthly cap over the whole team, per-person budgets, the admin routes, how holds keep every cap a hard limit, and the refusals.`,
+    lede: 'An organisation is a team with a monthly cap on everything its keys spend. Each member can have a budget of their own. Both are checked before every billed call.',
     body: `
 ${h2('model', 'How it fits together')}
 <ul>
   <li>An organisation is a team: the keys and people of that team are its members.</li>
   <li>A member is a person in the team, with an optional monthly budget across all of their keys.</li>
-  <li>The organisation cap counts the spend of its members only, that is of keys bound to a person. A team key with no person is not limited by the organisation cap and does not count toward it.</li>
+  <li>The organisation cap counts every call of the team: its members' and those of a team key with no person (${c('team_keys_spent_usd')}).</li>
   <li>Spend is the ledger's own priced rows for the calendar month, in UTC.</li>
 </ul>
 ${h2('routes', 'Admin routes')}
@@ -489,12 +489,13 @@ curl -X POST ${BASE}/api/orgs/acme/members -H "x-admin-key: $KIF_ADMIN_KEY" \\
   -H "content-type: application/json" -d '{"person":"alice","monthly_cap_usd":25}'`)}
 <p>From the command line, ${c('node scripts/keys.js budget <team> <person> <usd | none>')} sets a person's budget, and ${c('node scripts/keys.js create <team> --person <name>')} gives them another key.</p>
 ${h2('holds', 'How the caps hold')}
-<p>Before each billed call (the answer, each escalation, the router's classifier and the sampled judge), the gateway reserves that call's worst case at that model's price: the bytes sent plus the most tokens it may write. The reservation checks the person's budget and the organisation cap together, under one write lock, counting the ledger and every reservation still running, so parallel requests cannot overspend. Reservations are released once the ledger row is written. A request with a budget and no ${c('max_tokens')} gets ${c('max_tokens: 4096')}, so the worst case is known.</p>
+<p>Before each billed call (the answer, each escalation, the router's classifier and the sampled judge), the gateway reserves that call's worst case at that model's price: the bytes sent plus the most tokens it may write. The reservation checks the key's cap, the person's budget and the organisation cap together, under one write lock, counting the ledger and every reservation still running, so parallel requests cannot overspend, also over several gateway processes on one ledger file. Reservations are released once the ledger row is written. One left by a process that died stops counting after 76 minutes (less with a lower ${c('KIF_FIRST_OUTPUT_TIMEOUT_MS')}); what the provider charged for that call is then not in the ledger. A request with a cap or budget and no ${c('max_tokens')} gets ${c('max_tokens: 4096')}, so the worst case is known.</p>
 ${h2('refusals', 'Refusals')}
-<p>All are ${c('429 quota_exceeded')} with ${c('retry-after')} set to the seconds left until the first of next month, UTC:</p>
+<p>All are ${c('429 quota_exceeded')}. ${c('retry-after')} is the seconds left until the first of next month, UTC, or 5 when the call would fit once the calls still running have ended:</p>
 <ul>
   <li>${c('monthly budget of $25 reached for alice')} (the person's budget is spent);</li>
-  <li>${c('monthly budget of $200 reached for the organisation acme')} (the members together have spent the cap);</li>
+  <li>${c('monthly budget of $200 reached for the organisation acme')} (the team has spent the cap);</li>
+  <li>${c('monthly cap of $5 for this key: the call to qwen3.8-27b could cost up to $..., and $... is left after requests still running')} (a key's own cap);</li>
   <li>${c('monthly budget of $25 for alice: the call to qwen3.8-27b could cost up to $..., and $... is left after requests still running')} (this call's worst case does not fit). If an escalation does not fit, it is not made, and the route reason says so.</li>
 </ul>
 <p>The budgets apply on every spending door: chat completions, Responses, Messages and the MCP ${c('ask')} tool.</p>` },

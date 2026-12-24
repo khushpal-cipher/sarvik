@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import { db } from './db.js';
-import { personId, monthStart } from './ledger.js';
+import { personId, monthStart, orgSpent } from './ledger.js';
 import { KEY_PREFIX } from './brand.js';
 
 // Organisations, built on what was already there: an organisation is a team (keys and people already carry
-// one), with its own monthly cap on the sum of its members' spend. Its members are the people of that team,
+// one), with its own monthly cap on every call of that team. Its members are the people of that team,
 // each with the person budget (people.monthly_cap_usd) the gateway already enforced. Both caps are checked
 // together in reserve() under one write lock. Spend shown here is read from the ledger's own rows this month.
 const bad = (status, message, code = status === 404 ? 'not_found' : 'invalid_request') => Object.assign(new Error(message), { status, code });
@@ -89,7 +89,8 @@ export function getOrg(t) {
   const sum = list => +list.reduce((s, m) => s + m.spent_usd, 0).toFixed(8);
   const keysOf = db.prepare('select prefix, substr(hash,1,8) key_id, created, revoked, scopes from keys where person_id=? order by created, rowid');
   // people who left are not listed, but what they spent this month still counts against the cap
-  return { name: o.team, monthly_cap_usd: o.monthly_cap_usd, spent_usd: sum(people), removed_spent_usd: sum(people.filter(p => p.removed)),
+  const spent = +orgSpent(t).toFixed(8);
+  return { name: o.team, monthly_cap_usd: o.monthly_cap_usd, spent_usd: spent, team_keys_spent_usd: +(spent - sum(people)).toFixed(8), removed_spent_usd: sum(people.filter(p => p.removed)),
     members: people.filter(p => !p.removed).map(({ id, removed, ...m }) => ({ ...m, keys: keysOf.all(id).map(k => ({ ...k, scopes: scopesOf(k.scopes) })) })),
     invites: db.prepare(`select substr(hash,1,8) id, person, monthly_cap_usd, created, expires from invites
       where team=? and used is null and withdrawn is null and expires>? order by created, rowid`).all(t, Date.now()) };

@@ -95,10 +95,10 @@ test('expired key -> 401 key_expired', async () => {
 });
 
 test("over the key's monthly cap -> 429 quota_exceeded with Retry-After", async () => {
-  const key = addKey('kif_capped', 'capped', { cap: 0.00003 }); // one fake answer costs $0.000035
-  assert.equal((await chat({ model: 'kif/gpt-oss-20b', ...ask('first') }, {}, key)).status, 200);
+  const key = addKey('kif_capped', 'capped', { cap: 0.00007 }); // one fake answer costs $0.000035; its worst case is held first
+  assert.equal((await chat({ model: 'kif/gpt-oss-20b', max_tokens: 50, ...ask('first') }, {}, key)).status, 200);
   const before = bodies.length;
-  const r = await chat({ model: 'kif/gpt-oss-20b', ...ask('second') }, {}, key);
+  const r = await chat({ model: 'kif/gpt-oss-20b', max_tokens: 50, ...ask('second') }, {}, key);
   assert.equal(r.status, 429);
   assert.equal((await errOf(r)).code, 'quota_exceeded');
   const ra = Number(r.headers.get('retry-after'));

@@ -69,8 +69,15 @@ export async function resultsOf(model, arm, tasks) {
   // graded again on every read, so a corrected check applies to stored answers
   return new Map(await Promise.all(tasks.filter(t => by.get(t.id)?.task === stamp(t)).map(async t => { const r = by.get(t.id); return [t.id, { ...r, pass: r.error ? null : await grade(t.check, r.answer) }]; })));
 }
-export const MODELS_SEEN = () => [...new Set(arms().filter(([m]) => !['auto', 'split'].includes(m)).map(([m]) => m))];
+export const MODELS_SEEN = () => [...new Set(arms().filter(([m]) => m !== 'auto').map(([m]) => m))];
 const arms = () => existsSync(RESULTS) ? readdirSync(RESULTS).filter(f => /@\w+\.jsonl$/.test(f)).map(f => f.slice(0, -6).split('@')) : [];
+
+// Who answered: the lane (the provider account) and the host (the server it was sent to). Answers from before the lane was
+// written down belong to models with one lane only; for Auto it is then unknown.
+const CONFIG = JSON.parse(readFileSync(join(ROOT, 'models.json')));
+export const hostOf = lane => ({ cloudflare: 'api.cloudflare.com' })[lane] ?? (CONFIG.providers[lane] ? new URL(CONFIG.providers[lane].base_url).host : 'host unknown');
+const laneOf = (m, r) => r.lane ?? (l => l?.length === 1 ? l[0] : undefined)(Object.keys(CONFIG.models.find(x => x.id === m)?.lanes ?? {}));
+export const hosts = (m, rs) => { const n = {}; for (const r of rs) { const h = hostOf(laneOf(m, r)); n[h] = (n[h] ?? 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([h, k]) => `${h} ${k}`).join(', '); };
 
 export function tally(tasks, res) {
   const rows = tasks.map(t => res.get(t.id)), done = rows.filter(Boolean), graded = done.filter(r => r.pass != null), passed = graded.filter(r => r.pass).length;
@@ -98,9 +105,9 @@ const TITLE = { knowledge: 'questions about a public document set', documents: '
 export async function evalPage(tasks) {
   const core = tasks.filter(t => CORE.includes(t.group)), of = g => tasks.filter(t => t.group === g), all = new Map();
   for (const [m, arm] of arms()) all.set(`${m}@${arm}`, await resultsOf(m, arm, tasks));
-  const both = (a, b, ts) => { const x = all.get(a), y = all.get(b), on = ts.filter(t => x?.get(t.id)?.pass != null && y?.get(t.id)?.pass != null); return on.length ? { n: on.length, a: tally(on, x), b: tally(on, y), ...compare(on.map(t => x.get(t.id).pass), on.map(t => y.get(t.id).pass)) } : null; };
+  const both = (a, b, ts) => { const x = all.get(a), y = all.get(b), on = ts.filter(t => x?.get(t.id)?.pass != null && y?.get(t.id)?.pass != null); const [ma, mb] = [a, b].map(k => k.split('@')[0]); return on.length ? { n: on.length, hosts: [hosts(ma, on.map(t => x.get(t.id))), hosts(mb, on.map(t => y.get(t.id)))], other: on.filter(t => hostOf(laneOf(ma, x.get(t.id))) !== hostOf(laneOf(mb, y.get(t.id)))).length, a: tally(on, x), b: tally(on, y), ...compare(on.map(t => x.get(t.id).pass), on.map(t => y.get(t.id).pass)) } : null; };
   const pts = x => `${x >= 0 ? '+' : ''}${(100 * x).toFixed(1)}`, less = (a, b) => b ? `${(100 * (b - a) / b).toFixed(1)}%` : '-', name = m => m === 'auto' ? 'Auto' : m;
-  const full = [...all.keys()].filter(k => k.endsWith('@full') && k !== 'split@full').map(k => [k.slice(0, -5), tally(core, all.get(k))]).filter(([, s]) => s.graded);
+  const full = [...all.keys()].filter(k => k.endsWith('@full')).map(k => [k.slice(0, -5), tally(core, all.get(k))]).filter(([, s]) => s.graded);
   const enough = full.filter(([, s]) => s.graded >= 0.9 * core.length).sort(([a, x], [b, y]) => (b === 'auto') - (a === 'auto') || x.usd_per_pass - y.usd_per_pass), rest = full.filter(([, s]) => s.graded < 0.9 * core.length);
   const at = [...all.values()].flatMap(r => [...r.values()].map(x => x.at)).filter(Boolean).sort().at(-1)?.slice(0, 10);
   const passed = [`| Model | Right | Pass rate | 95% range | Cost per right answer |`, '|---|--:|--:|--:|--:|',
@@ -110,7 +117,9 @@ export async function evalPage(tasks) {
   const twice = [...all.keys()].filter(k => k.endsWith('@repeat')).map(k => [k.slice(0, -7), of('backend').map(t => all.get(k).get(t.id)).filter(r => r?.pass != null)]);
   const agents = [...all.keys()].filter(k => k.endsWith('@agent')).map(k => [k.slice(0, -6), tally(of('repair'), all.get(k))]).filter(([, s]) => s.graded);
   const chats = [...all.keys()].filter(k => k.endsWith('@summary')).map(k => k.slice(0, -8)).map(m => [m, both(`${m}@summary`, `${m}@full`, of('chats').filter(t => !all.get(`${m}@summary`).get(t.id)?.note))]).filter(([, c]) => c);
-  const parted = both('split@full', 'auto@full', of('parts'));
+  const parted = [...all.keys()].filter(k => k.endsWith('@split')).map(k => k.slice(0, -6)).map(m => [m, both(`${m}@split`, `${m}@full`, of('parts'))]).filter(([, c]) => c);
+  const where = c => c.other ? ` Compared across hosts: ${c.other} of ${c.n} pairs were answered by different ones (${c.hosts[0]}; against ${c.hosts[1]}).` : ` Both sides on the same host for every pair (${c.hosts[0]}).`;
+  const auto = core.map(t => all.get('auto@full')?.get(t.id)).filter(r => r?.pass != null), fell = auto.filter(r => r.fell).length;
   return `# Graded tasks
 
 Written by \`node scripts/eval.mjs --report --write\` from the stored answers in \`eval/results\`. Do not edit it by hand.
@@ -129,15 +138,17 @@ ${passed.join('\n')}
 ${rest.length ? `- Not finished, so not in the first table: ${rest.map(([m, s]) => `${name(m)} (${s.graded} of ${core.length} graded)`).join(', ')}.\n` : ''}
 **Same quality** is written only when the lower end of the 95% range of the difference stays above minus ${100 * MARGIN} points on the same tasks. Otherwise it is **not shown**, which does not mean worse.
 
+Which server answered: ${full.map(([m]) => `${name(m)}: ${hosts(m, core.map(t => all.get(`${m}@full`).get(t.id)).filter(r => r?.pass != null))}`).join('; ')}. The same model can answer a little differently on another host.
+${auto.length ? `\nAuto ran on every free lane it may use. ${fell} of its ${auto.length} answers came after a lane it wanted first was at its limit or silent, so another lane or model answered.\n` : ''}
 ${versus.length ? `Each model against ${REF}, the largest model Auto uses on the free lanes, on the tasks both have answered:
 
-| Model | Tasks | Right | ${REF} | Difference in points | 95% range | Verdict |
-|---|--:|--:|--:|--:|--:|---|
-${versus.map(([m, c]) => `| ${name(m)} | ${c.n} | ${c.a.passed} | ${c.b.passed} | ${pts(c.diff)} | ${pts(c.low)} to ${pts(c.high)} | ${c.verdict} |`).join('\n')}
+| Model | Tasks | Right | ${REF} | Difference in points | 95% range | Pairs on different hosts | Verdict |
+|---|--:|--:|--:|--:|--:|--:|---|
+${versus.map(([m, c]) => `| ${name(m)} | ${c.n} | ${c.a.passed} | ${c.b.passed} | ${pts(c.diff)} | ${pts(c.low)} to ${pts(c.high)} | ${c.other} | ${c.verdict} |`).join('\n')}
 
 ` : ''}Every group, with what was not graded:
 
-${(await report(tasks.filter(t => CORE.includes(t.group)))).split('\n').filter(l => !/\| (selected|repeat|summary|agent) \|/.test(l)).join('\n')}
+${(await report(tasks.filter(t => CORE.includes(t.group)))).split('\n').filter(l => !/\| (selected|repeat|summary|agent|split) \|/.test(l)).join('\n')}
 <!-- /bench:graded -->
 
 <!-- bench:selected -->
@@ -153,8 +164,8 @@ ${cut.map(([g, m, c]) => `| ${TITLE[g]} | ${m} | ${c.n} | ${less(c.a.tokens_in, 
 
 ${[...twice.map(([m, rs]) => `- Asked twice: of ${rs.length} short backend tasks sent again to ${m} in the same words, ${rs.filter(r => r.cached).length} second answers came from the cache. Both rounds cost $${rs.reduce((n, r) => n + r.usd, 0).toFixed(6)} instead of $${(2 * rs.reduce((n, r) => n + r.usd, 0)).toFixed(6)}.`),
     ...agents.map(([m, s]) => `- Repairs: real Claude Code on ${m} solved ${s.passed} of ${s.graded} small bugs that have a test, for $${s.usd_per_pass?.toFixed(6) ?? '-'} per solved one and ${Math.round(s.tokens_in / s.graded)} tokens in per bug.${s.skipped ? ` ${s.skipped} not run yet.` : ''}`),
-    ...chats.map(([m, c]) => `- Long chats: a fact from the start asked back at the end, ${c.n} chats on ${m}. With a summary of the old messages ${c.a.passed} were right, with the whole chat ${c.b.passed}; ${less(c.a.tokens_in, c.b.tokens_in)} fewer tokens in. For this one question it cost $${c.a.usd.toFixed(5)} against $${c.b.usd.toFixed(5)}, because writing the summary is in the price; the next questions use it again.`),
-    ...(parted ? [`- One task split across models: three questions in one message, all three right in ${parted.a.passed} of ${parted.n}, against ${parted.b.passed} for one Auto call, at $${parted.a.usd.toFixed(6)} against $${parted.b.usd.toFixed(6)}.`] : [])].join('\n') || 'Not run yet.'}
+    ...chats.map(([m, c]) => `- Long chats: a fact from the start asked back at the end, ${c.n} chats on ${m}. With a summary of the old messages ${c.a.passed} were right, with the whole chat ${c.b.passed}; ${less(c.a.tokens_in, c.b.tokens_in)} fewer tokens in. For this one question it cost $${c.a.usd.toFixed(5)} against $${c.b.usd.toFixed(5)}, because writing the summary is in the price; the next questions use it again.${where(c)}`),
+    ...parted.map(([m, c]) => `- One task split into parts, every call on ${name(m)}: three questions in one message, all three right in ${c.a.passed} of ${c.n}, against ${c.b.passed} for one normal call, at $${c.a.usd.toFixed(6)} against $${c.b.usd.toFixed(6)}.${where(c)}`)].join('\n') || 'Not run yet.'}
 <!-- /bench:other -->
 `;
 }
@@ -193,6 +204,9 @@ export async function pairsTable(file = join(ROOT, 'eval/tasks/pairs.jsonl')) {
   return out.join('\n');
 }
 
+// lane and host of the final answer, and how many calls each model and lane took in all
+const servedBy = (atts, lane) => ({ lane, host: lane && hostOf(lane), by: atts.reduce((n, a) => { const k = `${a.model} ${a.lane ?? '?'}`; n[k] = (n[k] ?? 0) + 1; return n; }, {}) });
+
 // ---------- agent: real Claude Code, with three tools, repairs each folder through a gateway of its own ----------
 async function agent(name, tasks, until) {
   const { SLUG, MODEL_PREFIX } = await import('../src/brand.js'), { startGateway } = await import('../test/spawn.js'), { DatabaseSync } = await import('node:sqlite'), { sessionId } = await import('../src/ledger.js');
@@ -214,8 +228,9 @@ async function agent(name, tasks, until) {
 
       cpSync(join(t.at, 'test.mjs'), join(work, 'test.mjs')); // its own test, whatever the agent did to it
       const ok = /^PASS$/m.test((await run(process.execPath, ['--permission', '--allow-fs-read=' + realpathSync(work), 'test.mjs'], { cwd: realpathSync(work), env: {}, timeout: 20_000 })).out);
-      const u = db.prepare('select count(*) n, sum(tokens_in) tin, sum(tokens_out) tout, sum(actual_usd) usd from requests where session_id=?').get(sessionId({}, { session, keyId: createHash('sha256').update(key).digest('hex').slice(0, 8) }));
-      const r = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z', ms: Date.now() - t0, ...(u.n ? { answer: ok ? 'solved' : 'not solved' } : { error: 'the agent did not run' }), calls: u.n, tin: u.tin ?? 0, tout: u.tout ?? 0, usd: u.usd ?? 0 };
+      const sid = sessionId({}, { session, keyId: createHash('sha256').update(key).digest('hex').slice(0, 8) }), used = db.prepare('select attempts from requests where session_id=?').all(sid).flatMap(x => JSON.parse(x.attempts));
+      const u = db.prepare('select count(*) n, sum(tokens_in) tin, sum(tokens_out) tout, sum(actual_usd) usd from requests where session_id=?').get(sid);
+      const r = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z', ms: Date.now() - t0, ...(u.n ? { answer: ok ? 'solved' : 'not solved' } : { error: 'the agent did not run' }), ...servedBy(used, used.at(-1)?.lane), calls: u.n, tin: u.tin ?? 0, tout: u.tout ?? 0, usd: u.usd ?? 0 };
       appendFileSync(fileOf(name, 'agent'), JSON.stringify(r) + '\n');
       console.error(`${name}@agent ${t.id}: ${r.answer ?? r.error}, ${u.n} calls, ${Math.round(r.ms / 1000)} s`);
     } }));
@@ -237,7 +252,7 @@ async function main() {
   try { process.loadEnvFile(join(ROOT, '.env')); } catch {}
   Object.assign(process.env, { KIF_DB: ':memory:', KIF_JUDGE_RATE: '0', KIF_EMBED_URL: 'off', KIF_KEYLESS: '0' });
   const { available, callModel } = await import('../src/upstream.js'), { cost } = await import('../src/ledger.js');
-  const { handleChat } = await import('../src/pipeline.js'), { compressMessages, summarise } = await import('../src/compress.js');
+  const { handleChat, forSize } = await import('../src/pipeline.js'), { countBody } = await import('../src/tokens.js'), { split } = await import('../src/split.js'), { compressMessages, summarise } = await import('../src/compress.js');
   mkdirSync(RESULTS, { recursive: true });
   const until = Date.now() + Number(o.minutes) * 60_000, left = [];
   if (o.agent) {
@@ -247,37 +262,51 @@ async function main() {
   }
 
   await Promise.all(o.models.split(',').map(s => s.trim().replace(/^\w+\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
-    const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id)), n = todo.length;
+    const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id) || (name === 'auto' && !have.get(t.id).lane)), n = todo.length;
     const model = available().find(m => m.id === name);
-    const gateway = ['auto', 'split'].includes(name);
+    const gateway = name === 'auto' || arm === 'split';
+    const live = body => { const m = forSize([model], countBody(body), body).models[0]; if (!m) throw Object.assign(new Error('too long for the lanes that are live'), { status: 429, retryAfter: 3600 }); return m; }; // a lane with a limit per minute cannot take every prompt
     if (!gateway && !model) return left.push(`${name}: not live here, ${n} tasks left`);
     let stop = null;
     // one task; true when it is done, false when it must be asked again
     const one = async t => {
-      let messages = await messagesOf(t, arm, compressMessages), extra = 0, why;
+      let messages = await messagesOf(t, arm, compressMessages), extra = 0, why, limit, made;
       if (arm === 'summary') {
-        const r = await summarise({ messages, ask: async ms => { const x = await callModel(model, { messages: ms, max_tokens: 2000, temperature: 0, reasoning_effort: 'low' }); extra += cost(model.price, x.usage?.prompt_tokens ?? 0, x.usage?.completion_tokens ?? 0); return x.choices?.[0]?.message?.content; } });
+        const r = await summarise({ messages, over: 4000, ask: async ms => { const b = { messages: ms, max_tokens: 2000, temperature: 0, reasoning_effort: 'low' }, x = await callModel(live(b), b).catch(e => { limit = e; throw e; }); made = x.lane?.lane; extra += cost(model.price, x.usage?.prompt_tokens ?? 0, x.usage?.completion_tokens ?? 0); return x.choices?.[0]?.message?.content; } });
+        if (limit) throw limit; // a lane at its limit says nothing about the summary: ask again later
         messages = r.messages; why = r.why;
       }
       const body = { messages, max_tokens: MAX_TOKENS, temperature: 0, ...(t.json && { response_format: { type: 'json_object' } }) };
-      const t0 = Date.now(), base = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z' };
+      const t0 = Date.now(), base = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z' }, atts = [];
+      const ctx = { team: 'eval', keyId: 'eval', rand: () => 1, collect: r => atts.push(...JSON.parse(r.attempts)) };
       const save = r => { appendFileSync(fileOf(name, arm), JSON.stringify({ ...base, ms: Date.now() - t0, ...r }) + '\n'); return true; };
       if (arm === 'repeat') { // the same words twice, on a key that allows the cache: the second answer should cost nothing
-        const ask = async () => { const r = await handleChat({ model: 'kif/' + name, ...body }, { team: 'eval', keyId: 'eval', dataVersion: 'eval', rand: () => 1 }); if (r.status !== 200) throw Object.assign(new Error(r.body.error.message), { status: r.status === 504 ? undefined : r.status, retryAfter: r.headers?.['retry-after'] }); return r; };
+        const ask = async () => { const r = await handleChat({ model: 'kif/' + name, ...body }, { ...ctx, dataVersion: 'eval' }); if (r.status !== 200) throw Object.assign(new Error(r.body.error.message), { status: r.status === 504 ? undefined : r.status, retryAfter: r.headers?.['retry-after'] }); return r; };
         const a = await ask(), b = await ask(), u = a.body.usage;
-        return save({ answer: b.body.choices[0].message.content ?? '', cached: !!b.kif.cache.hit, tin: u.prompt_tokens, tout: u.completion_tokens, usd: +(a.kif.cost_usd + b.kif.cost_usd).toFixed(8) });
+        return save({ answer: b.body.choices[0].message.content ?? '', ...servedBy(atts, a.kif.served_by.lane), cached: !!b.kif.cache.hit, tin: u.prompt_tokens, tout: u.completion_tokens, usd: +(a.kif.cost_usd + b.kif.cost_usd).toFixed(8) });
       }
       if (gateway) {
-        const r = await handleChat({ model: 'kif/' + name, ...body }, { team: 'eval', keyId: 'eval', rand: () => 1 });
-        // an answer given by another model because a free limit was hit is not what Auto would do: ask again later
-        const pushed = r.kif?.failures?.find(f => !['gate_failed', 'too_long'].includes(f.reason));
-        if (pushed || r.status === 429 || r.status >= 500) throw Object.assign(new Error(`${pushed?.model ?? 'auto'}: ${pushed?.reason ?? r.body.error?.message}`), { status: 429, retryAfter: r.headers?.['retry-after'] });
+        const limits = r => (r.kif?.failures ?? r.body.error?.failures ?? []).filter(f => !['gate_failed', 'too_long', 'client_error'].includes(f.reason));
+        const later = r => Object.assign(new Error(limits(r).map(f => `${f.model} ${f.reason} ${f.status ?? ''}`.trim()).join(', ') || r.body.error?.message), { status: 429, retryAfter: r.headers?.['retry-after'] });
+        // split: every call on the one model named, so that it measures the splitting and not the choice of models
+        // A free lane takes a few calls a minute and one split is five, so a refused call waits and is asked again.
+        const chat = async (b, c, x) => {
+          for (let i = 0; ; i++) {
+            let row; const r = await handleChat({ ...b, model: 'kif/' + name }, { ...c, collect: y => { row = y; } }, x);
+            if (name === 'auto' || !limits(r).length) { if (row) { atts.push(...JSON.parse(row.attempts)); c.collect(row); } return r; }
+            if (i === 5) throw Object.assign(later(r), { retryAfter: 60 });
+            await new Promise(d => setTimeout(d, 20_000));
+          }
+        };
+        const r = arm === 'split' ? await split(body, { ...ctx, collect: undefined }, chat) : await handleChat({ model: 'kif/' + name, ...body }, ctx);
+        // Auto may answer on any lane it can route to; an answer another lane gave because the first was at its limit is marked
+        if (r.status !== 200 && (limits(r).length || r.status === 429 || r.status >= 500)) throw later(r);
         if (r.status !== 200) return save({ error: r.body.error.code });
         const u = r.body.usage;
-        return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, rule: r.kif.rule, gate: r.kif.gate, tin: u.prompt_tokens, tout: u.completion_tokens, usd: r.kif.cost_usd });
+        return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, ...servedBy(atts, r.kif.served_by.lane), ...(limits(r).length && { fell: limits(r).map(f => `${f.model} ${f.status ?? f.reason}`) }), ...(r.kif.split && { split: r.kif.split }), rule: r.kif.rule, gate: r.kif.gate, tin: u.prompt_tokens, tout: u.completion_tokens, usd: r.kif.cost_usd });
       }
-      const r = await callModel(model, body), u = r.usage ?? {};
-      return save({ answer: r.choices?.[0]?.message?.content ?? '', cut: r.choices?.[0]?.finish_reason === 'length' || undefined, lane: r.lane?.lane, tin: u.prompt_tokens, tout: u.completion_tokens, usd: +(extra + cost(model.price, u.prompt_tokens ?? 0, u.completion_tokens ?? 0)).toFixed(8), ...(why && { note: why }) });
+      const r = await callModel(live(body), body), u = r.usage ?? {};
+      return save({ answer: r.choices?.[0]?.message?.content ?? '', cut: r.choices?.[0]?.finish_reason === 'length' || undefined, lane: r.lane?.lane, host: hostOf(r.lane?.lane), ...(made && { summary_by: made }), tin: u.prompt_tokens, tout: u.completion_tokens, usd: +(extra + cost(model.price, u.prompt_tokens ?? 0, u.completion_tokens ?? 0)).toFixed(8), ...(why && { note: why }) });
     };
     let done = 0;
     const tries = new Map();

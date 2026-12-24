@@ -18,6 +18,7 @@ test('three parts are five calls and one row whose cost is their sum', async () 
   assert.match(JSON.stringify(bodies.at(-1).messages), /green and quiet/, 'the last call sees the parts');
   assert.equal(count() - rows, 1);
   const atts = JSON.parse(row.attempts);
+  assert.ok(atts.every(a => a.lane === 'fake'), 'each call says which lane took it');
   assert.equal(atts.length, 5);
   assert.ok(Math.abs(row.actual_usd - atts.reduce((s, a) => s + a.usd, 0)) < 1e-8);
   assert.deepEqual([row.tokens_in, row.tokens_out, row.requested_model], [800, 280, MODEL_PREFIX + 'split']);

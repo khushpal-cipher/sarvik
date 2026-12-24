@@ -26,7 +26,7 @@ const err = (status, message, code, { headers = {}, kif, ...extra } = {}) =>
   ({ status, body: errBody(message, code, extra), headers, kif });
 
 const usage = r => ({ tin: r.usage?.prompt_tokens ?? 0, tout: r.usage?.completion_tokens ?? 0 });
-const att = (m, r) => ({ model: m.id, price: m.price, ...usage(r) });
+const att = (m, r) => ({ model: m.id, price: m.price, lane: r.lane?.lane, ...usage(r) });
 const KEYLESS_402 = ' (keyless tier: one reply per 45 s per IP; wait and retry, or set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL)';
 // Upstream failures that move to the next rung; any other 4xx (incl. 402) is the client's problem.
 // 404 = this provider no longer serves the model: a provider failure, not the client's, so it falls through too.
@@ -59,7 +59,7 @@ export const MAX_TOOLS = 128; // Groq and OpenAI both refuse more
 // provider's to refuse. Returns the models with the lanes that fit, and the roomiest lane that did not, for the error.
 const SLACK = exact ? 1.05 : 1.25;
 const num = n => Math.round(n).toLocaleString('en-US');
-function forSize(models, est, body) {
+export function forSize(models, est, body) {
   let miss = null;
   const out = models.map(m => {
     const need = Math.round(est * factor(m.id)) + images(body) * imageTokens(m);
@@ -189,7 +189,7 @@ async function chat(body, ctx, sf) {
 
   const attempts = [];
   const finish = (r, resp) => {
-    const atts = attempts.map(a => ({ model: a.model, tokens_in: a.tin, tokens_out: a.tout, usd: r8(cost(a.price, a.tin, a.tout)), ...(a.error && { error: a.error }) }));
+    const atts = attempts.map(a => ({ model: a.model, ...(a.lane && { lane: a.lane }), tokens_in: a.tin, tokens_out: a.tout, usd: r8(cost(a.price, a.tin, a.tout)), ...(a.error && { error: a.error }) }));
     (ctx.collect ?? record)({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
       baseline_model: baseId, features: JSON.stringify(f), latency_ms: Date.now() - t0, upstream_ms: timer.ms,
       correlation_id: cid, attempts: JSON.stringify(atts), sources: ctx.sources?.length ? JSON.stringify(ctx.sources) : null,
@@ -397,7 +397,7 @@ async function chat(body, ctx, sf) {
       catch { usd = guess(); note = '; provider sent no usage: charged a chars/4 estimate'; }
     }
     const total = r8(prior + usd), base = r8(cost(baseline, tin, tout));
-    attempts.push({ model: m.id, price: m.price, tin, tout });
+    attempts.push({ model: m.id, price: m.price, lane: kif.served_by?.lane, tin, tout });
     Object.assign(kif, { cost_usd: total, baseline_usd: base, saved_usd: 0 });
     finish({ tier_path: JSON.stringify([{ tier: m.tier, model: m.id, ok: !e, reason: e ? 'upstream: ' + e.message : 'gate off' }]),
       served_model: opened ? m.id : null, gates: JSON.stringify({ gate: 'off' }),

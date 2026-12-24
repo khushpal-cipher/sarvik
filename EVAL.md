@@ -15,22 +15,27 @@ Written by `node scripts/eval.mjs --report --write` from the stored answers in `
 - Last answer stored on 2026-12-24. Costs are the measured tokens at published list prices. The free lanes billed nothing.
 - No top model was run on these tasks, so nothing here says how one would do.
 - Auto's order of models was chosen from other models' answers to these same tasks, so its result is somewhat flattering.
-- Not finished, so not in the first table: Auto (2 of 150 graded), gemini-3.5-flash-lite (125 of 150 graded), gpt-oss-120b (90 of 150 graded), gpt-oss-20b (125 of 150 graded), qwen3.8-27b (72 of 150 graded).
+- Not finished, so not in the first table: Auto (3 of 150 graded), gemini-3.5-flash-lite (125 of 150 graded), gpt-oss-120b (90 of 150 graded), gpt-oss-20b (125 of 150 graded), qwen3.8-27b (72 of 150 graded).
 
 **Same quality** is written only when the lower end of the 95% range of the difference stays above minus 5 points on the same tasks. Otherwise it is **not shown**, which does not mean worse.
 
+Which server answered: Auto: host unknown 2, api.groq.com 1; gemini-3.5-flash-lite: generativelanguage.googleapis.com 125; gpt-oss-120b: api.cloudflare.com 66, api.groq.com 24; gpt-oss-20b: api.cloudflare.com 98, api.groq.com 27; nemotron-3.5-lightning-30b-a3b: integrate.api.nvidia.com 141; qwen3.8-27b: api.groq.com 72. The same model can answer a little differently on another host.
+
+Auto ran on every free lane it may use. 1 of its 3 answers came after a lane it wanted first was at its limit or silent, so another lane or model answered.
+
 Each model against gpt-oss-120b, the largest model Auto uses on the free lanes, on the tasks both have answered:
 
-| Model | Tasks | Right | gpt-oss-120b | Difference in points | 95% range | Verdict |
-|---|--:|--:|--:|--:|--:|---|
-| nemotron-3.5-lightning-30b-a3b | 81 | 79 | 81 | -2.5 | -8.6 to +2.4 | not shown |
+| Model | Tasks | Right | gpt-oss-120b | Difference in points | 95% range | Pairs on different hosts | Verdict |
+|---|--:|--:|--:|--:|--:|--:|---|
+| nemotron-3.5-lightning-30b-a3b | 81 | 79 | 81 | -2.5 | -8.6 to +2.4 | 81 | not shown |
 
 Every group, with what was not graded:
 
 | Group | Model | Arm | Tasks | Graded | Passed | Failed | Skipped | Pass rate (95% range) | Not graded | Tokens in / out | List price | Per passed task |
 |---|---|---|--:|--:|--:|--:|--:|---|--:|--:|--:|--:|
-| **all 150** | auto | full | 150 | 2 | 2 | 1 | 147 | 100.0% (34.2% to 100.0%) | 98.7% | 12607 / 223 | $0.00326 | $0.001632 |
+| **all 150** | auto | full | 150 | 3 | 3 | 1 | 146 | 100.0% (43.8% to 100.0%) | 98.0% | 13072 / 300 | $0.00394 | $0.001315 |
 | documents | auto | full | 25 | 2 | 2 | 1 | 22 | 100.0% (34.2% to 100.0%) | 92.0% | 12607 / 223 | $0.00326 | $0.001632 |
+| support | auto | full | 25 | 1 | 1 | 0 | 24 | 100.0% (20.7% to 100.0%) | 96.0% | 465 / 77 | $0.00068 | $0.000680 |
 | **all 150** | gemini-3.5-flash-lite | full | 150 | 125 | 120 | 0 | 25 | 96.0% (91.0% to 98.3%) | 16.7% | 29011 / 24144 | $0.06906 | $0.000576 |
 | code | gemini-3.5-flash-lite | full | 25 | 25 | 23 | 0 | 0 | 92.0% (75.0% to 97.8%) | 0.0% | 1545 / 5771 | $0.01489 | $0.000647 |
 | extraction | gemini-3.5-flash-lite | full | 25 | 25 | 23 | 0 | 0 | 92.0% (75.0% to 97.8%) | 0.0% | 8168 / 4536 | $0.01379 | $0.000600 |
@@ -77,5 +82,6 @@ The same model with the whole text and with only the passages that fit the quest
 
 - Asked twice: of 40 short backend tasks sent again to nemotron-3.5-lightning-30b-a3b in the same words, 40 second answers came from the cache. Both rounds cost $0.001923 instead of $0.003846.
 - Repairs: real Claude Code on nemotron-3.5-lightning-30b-a3b solved 7 of 10 small bugs that have a test, for $0.011810 per solved one and 254958 tokens in per bug.
-- Long chats: a fact from the start asked back at the end, 14 chats on gemini-3.5-flash-lite. With a summary of the old messages 12 were right, with the whole chat 14; 76.7% fewer tokens in. For this one question it cost $0.04568 against $0.03032, because writing the summary is in the price; the next questions use it again.
+- Long chats: a fact from the start asked back at the end, 14 chats on gemini-3.5-flash-lite. With a summary of the old messages 12 were right, with the whole chat 14; 76.7% fewer tokens in. For this one question it cost $0.04568 against $0.03032, because writing the summary is in the price; the next questions use it again. Both sides on the same host for every pair (generativelanguage.googleapis.com 14).
+- One task split into parts, every call on gemini-3.5-flash-lite: three questions in one message, all three right in 2 of 4, against 1 for one normal call, at $0.026425 against $0.012411. Both sides on the same host for every pair (generativelanguage.googleapis.com 4).
 <!-- /bench:other -->

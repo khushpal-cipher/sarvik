@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { grade, range, compare, tally, loadTasks, CORE } from '../scripts/eval.mjs';
+import { grade, range, compare, tally, loadTasks, CORE, hosts } from '../scripts/eval.mjs';
 import { runTests } from '../src/sandbox.js';
 
 test('the checks: a right answer passes in the shapes models write it, a wrong one does not', async () => {
@@ -32,4 +32,10 @@ test('every task has a unique id and a check, and graded + failed + skipped is a
   const s = tally(some, res);
   assert.deepEqual([s.graded, s.passed, s.failed, s.skipped, s.usd_per_pass], [2, 1, 1, 2, 3]);
   assert.equal(s.graded + s.failed + s.skipped, s.tasks);
+});
+
+test('results are counted by the host that answered; an old answer without a lane has one only when its model has one', () => {
+  assert.equal(hosts('gpt-oss-20b', [{ lane: 'groq' }, { lane: 'cloudflare' }, { lane: 'groq' }]), 'api.groq.com 2, api.cloudflare.com 1');
+  assert.equal(hosts('nemotron-3.5-lightning-30b-a3b', [{}]), 'integrate.api.nvidia.com 1');
+  assert.equal(hosts('gpt-oss-20b', [{}]), 'host unknown 1');
 });

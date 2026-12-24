@@ -75,3 +75,11 @@ test('stdio MCP still works without a key', async () => {
   const l = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.deepEqual(l.result.tools.map(t => t.name), ['ask', 'status', 'cost_by_tag']);
 });
+
+test('an ask over stdio is in the ledger as mcp too', async () => {
+  const { handle } = await import('../src/mcp.js');
+  const r = await handle({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'ask', arguments: { prompt: 'Say REPLY_stdio please' } } });
+  assert.match(JSON.stringify(r), /stdio/);
+  const row = lastRow();
+  assert.deepEqual([row.endpoint, row.key_id], ['mcp', 'mcp']);
+});

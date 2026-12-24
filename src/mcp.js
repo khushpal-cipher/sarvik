@@ -30,7 +30,7 @@ const window = a => {
 async function localChat(body, x) {
   const { handleChat } = await import('./pipeline.js'); // opens the ledger read-write only when asked
   const { resolveTags } = await import('./tagging.js');
-  return handleChat(body, { team: 'mcp', keyId: 'mcp', tags: await resolveTags({ cwd: process.cwd() }), ...x });
+  return handleChat(body, { team: 'mcp', keyId: 'mcp', door: 'mcp', tags: await resolveTags({ cwd: process.cwd() }), ...x });
 }
 
 async function call(name, a = {}, ctx = {}) {

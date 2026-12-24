@@ -38,7 +38,7 @@ npm test
 
 ## Use from Claude Code
 
-On a free Groq key, run Claude Code with three tools only. This is a setup that has been run, start to finish, on a small planted bug:
+This works on free keys, with Claude Code's default tools. It is a setup that has been run, start to finish, on a small planted bug:
 
 ```sh
 mkdir -p try-it && cd try-it
@@ -49,22 +49,27 @@ export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
 export ANTHROPIC_AUTH_TOKEN=sarvik_...
 export ANTHROPIC_MODEL=sarvik/auto
 export ANTHROPIC_DEFAULT_HAIKU_MODEL=sarvik/gpt-oss-20b
+export ANTHROPIC_CUSTOM_HEADERS="x-sarvik-tool-search: 1"
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-export CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500
 claude -p "Running 'node test.mjs' fails. Fix the bug in add.mjs, then run the test." \
-  --tools "Bash,Read,Edit" --allowedTools "Bash(node test.mjs)" "Edit" "Read" --permission-mode acceptEdits
+  --allowedTools "Bash(node test.mjs)" "Edit" "Read" --permission-mode acceptEdits
 node test.mjs
 ```
 
-Measured on 2026-12-24 with Claude Code 2.1.353 and a free Groq key, these lines copied word for word into an empty home folder: the bug was fixed and the test printed `PASS` after 103 seconds. It took 8 answers from `gpt-oss-120b` (30,646 tokens in, 2,089 out), and 5 more calls were refused by the free limit and retried by Claude Code. It prints a warning that it does not recognise the model name; that is harmless.
+Measured on 2026-12-24 with Claude Code 2.1.353, each run in an empty folder and an empty home:
 
-Why the limits are there:
+- Free Groq and free Cloudflare keys: three runs, three times `PASS`, after 21, 28 and 13 seconds.
+- A free Groq key alone: one run, `PASS` after 123 seconds, most of it waiting for Groq's limit.
 
-- **Three tools, not the default set.** Claude Code sends the text of every tool with every request. With its default tools one request is about 11,000 tokens, and free Groq accepts 8,000 a minute, so the default setup fails on a free key.
-- **Free tiers are slow and small.** Claude Code waits and retries when the limit is hit. Use this to try the gateway, not for a working day.
+It prints a warning that it does not recognise the model name; that is harmless.
+
+What to know:
+
+- **The header matters.** Claude Code sends the text of every tool with every request, about 11,000 tokens in all, and free Groq accepts 8,000 a minute. With [tool search](#tool-search) the same request is about 6,000.
+- **Free tiers are small.** Cloudflare gives 10,000 neurons a day, which is roughly 50 steps of this size on `gpt-oss-120b` (worked out from its prices, not measured). Use this to try the gateway, not for a working day.
 - If you use Claude Code on a Pro or Max subscription, you pay a flat fee. A gateway saves you nothing there.
 
-To tag the work, add `export ANTHROPIC_CUSTOM_HEADERS="x-sarvik-tags: pr=431,ticket=KIF-12"`.
+To tag the work, add a second line to `ANTHROPIC_CUSTOM_HEADERS`: `x-sarvik-tags: pr=431,ticket=KIF-12`.
 
 ### Status line in Claude Code
 
@@ -84,7 +89,34 @@ It shows one line such as `sarvik: 33 req · paid $0.013545 · the same answers 
 
 ## Use from Codex
 
-Not supported yet. Codex sends tools of a type this gateway does not run (`namespace`), so its first request is refused with a 400 that names it. Codex 0.180.0 was run against the gateway and got exactly that. The Responses endpoint works for clients that send function tools only.
+Put this in `~/.codex/config.toml`, and your gateway key in the variable `GATEWAY_KEY`:
+
+```toml
+model = "sarvik/auto"
+model_provider = "gateway"
+
+[model_providers.gateway]
+name = "gateway"
+base_url = "http://127.0.0.1:8787/v1"
+env_key = "GATEWAY_KEY"
+wire_api = "responses"
+http_headers = { "x-sarvik-tool-search" = "1" }
+```
+
+Measured on 2026-12-24 with Codex 0.180.0, free Groq and Cloudflare keys and the same planted bug: three runs, three times `PASS`, after 16, 35 and 32 seconds. Its requests are about 7,000 tokens with tool search on, so in practice Cloudflare answers them.
+
+Codex groups some tools in a type called `namespace`. The gateway sends them on as plain functions and gives the calls back the way Codex expects. Its web search runs at the vendor, so it is left out, and the answer says so.
+
+## Use from pi
+
+Put this in `~/.pi/agent/models.json`, then `pi --provider gateway --model sarvik/auto`:
+
+```json
+{ "providers": { "gateway": { "baseUrl": "http://127.0.0.1:8787/v1", "api": "openai-completions", "apiKey": "$GATEWAY_KEY",
+  "models": [{ "id": "sarvik/auto" }] } } }
+```
+
+Measured on 2026-12-24 with pi 1.11.0 and the same planted bug: three runs, three times `PASS`, after 3, 9 and 13 seconds. Its requests are small (about 1,300 tokens), so it needs no tool search.
 
 ## Use from an app
 
@@ -170,6 +202,12 @@ A response is cached only when the request declares no tools and sends `x-sarvik
 
 Older passages that don't relate to the current question are dropped, and the ones kept are byte-identical. System messages, tool results, the last message and short constraint lines ("must", "only", "JSON"…) are never touched. The cache still keys on the original messages. Turn it on per request with `x-sarvik-compress: 1`, or for every request with `KIF_COMPRESS=1`.
 
+## Tool search
+
+Agents send every tool definition with every request. With tool search on, the model gets the tools it has already used, the best matches for the last message, and one extra tool, `search_tools`, that lists the names of the rest. When it calls that, the gateway answers by itself, adds the matching definitions and asks again, at most twice per request; each round is in the ledger. Your client never sees `search_tools`. A list of up to 12 tools and about 2,000 tokens is sent whole. Answers are held until complete while it is on.
+
+Off by default. Turn it on per request with `x-sarvik-tool-search: 1`, or for every request with `KIF_TOOL_SEARCH=1`; `KIF_TOOLS_BUDGET` changes the 2,000.
+
 ## Semantic cache
 
 Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs cosine ≥ `KIF_SEM_MIN` (0.82) and the same numbers in both questions, so "order 12" never answers "order 45". It is on whenever the request has no tools and sends `x-sarvik-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
@@ -206,7 +244,7 @@ Over HTTP, the running gateway also serves the same tools at `POST /mcp` (MCP st
 claude mcp add --transport http sarvik http://127.0.0.1:8787/mcp --header "Authorization: Bearer sarvik_..."
 ```
 
-The server side is tested offline (initialize, the 202 for notifications, tools/list, an `ask` that lands in the ledger, the budget refusal, and the bad-key, bad-origin, batch and bad-JSON refusals). No MCP client was connected to it here.
+The server side is tested offline (initialize, the 202 for notifications, tools/list, an `ask` that lands in the ledger, the budget refusal, and the bad-key, bad-origin, batch and bad-JSON refusals). Claude Code 2.1.353 was connected over HTTP and over stdio on 2026-12-24: both showed as connected, and a real session called `ask` through each.
 
 ## Dashboard
 

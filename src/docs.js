@@ -316,10 +316,12 @@ ${pre(`
 ${pre(`
 sqlite3 kifayat.db "select ts, endpoint, served_model, tool_trail from requests where tool_trail is not null order by id desc limit 5"`)}
 ${h2('limits', 'Limits')}
-<p>Only function tools. The Responses endpoint refuses hosted tools (web search, file search, code interpreter, computer use) with a ${c('400')} that names the problem.</p>` },
+<p>Only function tools run here. On the Responses endpoint a hosted tool (web search, file search, code interpreter, computer use) next to function tools is left out and named in ${c('dropped_tools')} and the warning header; alone, it is a ${c('400')} that names the problem.</p>
+${h2('tool-search', 'Many tools: tool search')}
+<p>Send ${c(H + 'tool-search: 1')} (or set ${c('KIF_TOOL_SEARCH=1')}) and a list of more than 12 tools, or of more than about 2,000 tokens (${c('KIF_TOOLS_BUDGET')}), is not sent whole. The model gets the tools it has used, the best matches for the last message, and ${c('search_tools')}, which names the rest. The gateway answers that call itself, at most twice a request, and your client never sees it. ${c('tool_search')} in the metadata says how many were sent and what was searched. Answers are held until complete while it is on, and a raw stream ignores it.</p>` },
 
   { slug: 'responses', group: 'Chat API', title: 'The Responses endpoint',
-    desc: `POST /v1/responses on ${NAME}: the fields it maps onto chat completions, what it refuses, the response object, buffered and raw streams, and Codex status.`,
+    desc: `POST /v1/responses on ${NAME}: the fields it maps onto chat completions, what it refuses, the response object, buffered and raw streams, and use from Codex.`,
     lede: 'The OpenAI Responses API, translated onto the same pipeline: routing, gate, cache, budgets and ledger. It is stateless, so it stores nothing between requests.',
     body: `
 ${h2('request', 'Request')}
@@ -332,7 +334,7 @@ curl ${BASE}/v1/responses \\
 ${table(['Responses field', 'Becomes'], [
   [c('instructions'), 'A system message.'],
   [c('input'), `A string (one user message) or a list of items: ${c('message')} (role ${c('developer')} becomes system; content as a string or parts ${c('input_text')}, ${c('output_text')}, ${c('input_image')} with ${c('image_url')} and ${c('detail')}), ${c('function_call')}, ${c('function_call_output')}. ${c('reasoning')} items are accepted and dropped.`],
-  [c('tools'), `Function tools only: ${c('name')}, ${c('description')}, ${c('parameters')}, ${c('strict')}.`],
+  [c('tools'), `Function tools: ${c('name')}, ${c('description')}, ${c('parameters')}, ${c('strict')}. A ${c('namespace')} tool goes out as plain functions named ${c('namespace__name')}; a call to one comes back with ${c('name')} and ${c('namespace')} apart.`],
   [c('tool_choice'), `A string, or ${c('{"type": "function", "name": ...}')}.`],
   [`${c('parallel_tool_calls')}, ${c('temperature')}, ${c('top_p')}`, 'Passed on as they are.'],
   [c('max_output_tokens'), c('max_tokens')],
@@ -341,7 +343,7 @@ ${table(['Responses field', 'Becomes'], [
   [c('metadata'), 'Echoed back.'],
 ])}
 ${h2('refused', 'What it refuses')}
-<p>Each with a ${c('400')} that names the field: ${c('previous_response_id')} (nothing is stored: send the whole conversation in ${c('input')}); hosted tools; ${c('tool_choice')} of type ${c('allowed_tools')} or any hosted type; any other input item or content type; ${c('input_image')} without ${c('image_url')} (a ${c('file_id')} needs stored files). ${c('store')} always comes back ${c('false')}, and when you did not send ${c('"store": false')} the response says why in ${c('kif_notice')} (also sent as ${c(SLUG + '_notice')}).</p>
+<p>Each with a ${c('400')} that names the field: ${c('previous_response_id')} (nothing is stored: send the whole conversation in ${c('input')}); hosted tools with no function tool beside them; ${c('tool_choice')} of type ${c('allowed_tools')} or any hosted type; any other input item or content type; ${c('input_image')} without ${c('image_url')} (a ${c('file_id')} needs stored files). ${c('store')} always comes back ${c('false')}, and when you did not send ${c('"store": false')} the response says why in ${c('kif_notice')} (also sent as ${c(SLUG + '_notice')}).</p>
 ${h2('response', 'Response')}
 ${pre(`
 {
@@ -366,8 +368,8 @@ ${h2('streaming', 'Streaming')}
   <li>Gate on (default): text is live after its opening, tool calls and JSON are held until complete (<a href="/docs/streaming#rule">the rule</a>). ${c('response.completed')} carries the usage and the verdict on the whole answer. The header is ${c(H + 'stream: live')}, or ${c('buffered')} when the answer was held whole.</li>
   <li>${c(H + 'gate: off')}: raw. The deltas are written as the model sends them, and ${c(H + 'stream: raw')}. A failure mid-stream ends with ${c('response.failed')}. Everything on <a href="/docs/streaming">Streaming and the raw stream</a> applies.</li>
 </ul>
-${h2('codex', 'Codex is not supported yet')}
-<p>Codex sends tools of the type ${c('namespace')}, which this gateway does not run, so its first request is refused with a 400 that names the type. This endpoint works for clients that send function tools only.</p>` },
+${h2('codex', 'Codex')}
+<p>Codex works through this endpoint: the block for its settings file is on <a href="/setup#h-codex">the setup page</a>. Measured on 2026-12-24 with Codex 0.180.0 and free Groq and Cloudflare keys: a small planted bug fixed three times out of three, in 16 to 35 seconds.</p>` },
 
   { slug: 'files', group: 'Chat page', title: 'Attached files',
     desc: `Attach text files to a ${NAME} chat: the upload route, formats and limits, versions, using files in a request, what the answer reports, and team scoping.`,

@@ -49,22 +49,18 @@ node scripts/keys.js create my-team</pre></div>
     <h2 id="h-claude">Claude Code: point it at the gateway</h2>
     <div class="split">
       <div class="text prose">
-        <p>On a free Groq key, start it with three tools only. Your prompts then go through the router and land in the ledger.</p>
-        <p>Measured on 2026-12-24 with Claude Code 2.1.353: a small planted bug fixed in 103 seconds, with 8 answers and 5 calls refused by the free limit and retried. The README has the whole example.</p>
-        <p class="note">With its default tools one request is about 11,000 tokens and free Groq accepts 8,000 a minute, so the default setup fails on a free key. On a Pro or Max subscription you pay a flat fee, and a gateway saves you nothing.</p>
+        <p>It works on free keys with its default tools. Your prompts then go through the router and land in the ledger.</p>
+        <p>Measured on 2026-12-24 with Claude Code 2.1.353, on a small planted bug: fixed three times out of three with free Groq and Cloudflare keys, in 13 to 28 seconds, and once in 123 seconds on a Groq key alone. The README has the whole example.</p>
+        <p class="note">The header turns on tool search. Without it one request is about 11,000 tokens, and free Groq accepts 8,000 a minute. On a Pro or Max subscription you pay a flat fee, and a gateway saves you nothing.</p>
       </div>
       <div class="show term"><pre>export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
 export ANTHROPIC_AUTH_TOKEN={{SLUG}}_...
 export ANTHROPIC_MODEL={{SLUG}}/auto
 export ANTHROPIC_DEFAULT_HAIKU_MODEL={{SLUG}}/gpt-oss-20b
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-export CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500
-claude --tools "Bash,Read,Edit"
-
-<span class="prompt"># optional: tag the work</span>
-export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></div>
+export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tool-search: 1"
+claude</pre></div>
     </div>
-    <p class="example">The pr and ticket values are an example.</p>
   </section>
 
   <section class="block" aria-labelledby="h-status">
@@ -83,9 +79,22 @@ export ANTHROPIC_CUSTOM_HEADERS="x-{{SLUG}}-tags: pr=431,ticket=KIF-12"</pre></d
   </section>
 
   <section class="block" aria-labelledby="h-codex">
-    <h2 id="h-codex">Codex: not supported yet</h2>
-    <div class="prose">
-      <p>Codex sends tools of a type this gateway does not run, so its first request is refused with a 400 that names the type. The Responses endpoint works for clients that send function tools only.</p>
+    <h2 id="h-codex">Codex: one block in its settings</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>Put this in <code>~/.codex/config.toml</code> and your gateway key in <code>GATEWAY_KEY</code>.</p>
+        <p>Measured on 2026-12-24 with Codex 0.180.0 and free Groq and Cloudflare keys: a small planted bug fixed three times out of three, in 16 to 35 seconds.</p>
+        <p class="note">Its web search runs at the vendor, so it is left out, and the answer says so.</p>
+      </div>
+      <div class="show term"><pre>model = "{{SLUG}}/auto"
+model_provider = "gateway"
+
+[model_providers.gateway]
+name = "gateway"
+base_url = "http://127.0.0.1:8787/v1"
+env_key = "GATEWAY_KEY"
+wire_api = "responses"
+http_headers = { "x-{{SLUG}}-tool-search" = "1" }</pre></div>
     </div>
   </section>
 

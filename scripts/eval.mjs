@@ -303,7 +303,8 @@ async function main() {
         if (r.status !== 200 && (limits(r).length || r.status === 429 || r.status >= 500)) throw later(r);
         if (r.status !== 200) return save({ error: r.body.error.code });
         const u = r.body.usage;
-        return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, ...servedBy(atts, r.kif.served_by.lane), ...(limits(r).length && { fell: limits(r).map(f => `${f.model} ${f.status ?? f.reason}`) }), ...(r.kif.split && { split: r.kif.split }), rule: r.kif.rule, gate: r.kif.gate, tin: u.prompt_tokens, tout: u.completion_tokens, usd: r.kif.cost_usd });
+        return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, ...servedBy(atts, r.kif.served_by.lane), ...(limits(r).length && { fell: limits(r).map(f => `${f.model} ${f.status ?? f.reason}`) }), ...(r.kif.split && { split: r.kif.split }), rule: r.kif.rule, gate: r.kif.gate, tin: arm === 'split' ? atts.reduce((n, a) => n + a.tokens_in, 0) : u.prompt_tokens, tout: arm === 'split' ? atts.reduce((n, a) => n + a.tokens_out, 0) : u.completion_tokens, // the price of a split is all its calls, so its tokens are too
+          usd: r.kif.cost_usd });
       }
       const r = await callModel(live(body), body), u = r.usage ?? {};
       return save({ answer: r.choices?.[0]?.message?.content ?? '', cut: r.choices?.[0]?.finish_reason === 'length' || undefined, lane: r.lane?.lane, host: hostOf(r.lane?.lane), ...(made && { summary_by: made }), tin: u.prompt_tokens, tout: u.completion_tokens, usd: +(extra + cost(model.price, u.prompt_tokens ?? 0, u.completion_tokens ?? 0)).toFixed(8), ...(why && { note: why }) });

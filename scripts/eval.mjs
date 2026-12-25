@@ -122,6 +122,7 @@ export async function evalPage(tasks) {
   const twice = [...all.keys()].filter(k => k.endsWith('@repeat')).map(k => [k.slice(0, -7), of('backend').map(t => all.get(k).get(t.id)).filter(r => r?.pass != null)]);
   const agents = [...all.keys()].filter(k => k.endsWith('@agent')).map(k => [k.slice(0, -6), tally(of('repair'), all.get(k))]).filter(([, s]) => s.graded);
   const chats = [...all.keys()].filter(k => k.endsWith('@summary')).map(k => k.slice(0, -8)).map(m => [m, both(`${m}@summary`, `${m}@full`, of('chats').filter(t => !all.get(`${m}@summary`).get(t.id)?.note))]).filter(([, c]) => c);
+  const whole = m => { const notes = of('chats').map(t => all.get(`${m}@summary`).get(t.id)?.note).filter(Boolean); return notes.length ? ` Left out: ${notes.length} more that went out as the whole chat, with nothing saved (${[...new Set(notes)].join('; ')}).` : ''; };
   const several = [...all.keys()].filter(k => k.endsWith('@full')).map(k => [k.slice(0, -5), tally(of('parts'), all.get(k))]).filter(([, s]) => s.graded);
   const where = c => c.other ? ` Compared across hosts: ${c.other} of ${c.n} pairs were answered by different ones (${c.hosts[0]}; against ${c.hosts[1]}).` : ` Both sides on the same host for every pair (${c.hosts[0]}).`;
   const auto = core.map(t => all.get('auto@full')?.get(t.id)).filter(r => r?.pass != null), fell = auto.filter(r => r.fell).length, moved = auto.filter(r => r.off?.length);
@@ -169,7 +170,7 @@ ${cut.map(([g, m, c]) => `| ${TITLE[g]} | ${m} | ${c.n} | ${less(c.a.tokens_in, 
 
 ${[...twice.map(([m, rs]) => `- Asked twice: of ${rs.length} short backend tasks sent again to ${m} in the same words, ${rs.filter(r => r.cached).length} second answers came from the cache. Both rounds cost $${rs.reduce((n, r) => n + r.usd, 0).toFixed(6)} instead of $${(2 * rs.reduce((n, r) => n + r.usd, 0)).toFixed(6)}.`),
     ...agents.map(([m, s]) => `- Repairs: real Claude Code on ${m} solved ${s.passed} of ${s.graded} small bugs that have a test, for $${s.usd_per_pass?.toFixed(6) ?? '-'} per solved one and ${Math.round(s.tokens_in / s.graded)} tokens in per bug.${s.skipped ? ` ${s.skipped} not run yet.` : ''}`),
-    ...chats.map(([m, c]) => `- Long chats: a fact from the start asked back at the end, ${c.n} chats on ${m}. With a summary of the old messages ${c.a.passed} were right, with the whole chat ${c.b.passed}; ${less(c.a.tokens_in, c.b.tokens_in)} fewer tokens in. For this one question it cost $${c.a.usd.toFixed(5)} against $${c.b.usd.toFixed(5)}, because writing the summary is in the price; the next questions use it again.${where(c)}`),
+    ...chats.map(([m, c]) => `- Long chats: a fact from the start asked back at the end, ${c.n} chats on ${m}. With a summary of the old messages ${c.a.passed} were right, with the whole chat ${c.b.passed}; ${less(c.a.tokens_in, c.b.tokens_in)} fewer tokens in. For this one question it cost $${c.a.usd.toFixed(5)} against $${c.b.usd.toFixed(5)}, because writing the summary is in the price; the next questions use it again.${where(c)}${whole(m)}`),
     ...several.map(([m, s]) => `- Three separate questions in one message, one normal call on ${name(m)}: all three right in ${s.passed} of ${s.graded}, $${s.usd_per_pass?.toFixed(6) ?? '-'} per message with all three right.`)].join('\n') || 'Not run yet.'}
 <!-- /bench:other -->
 `;

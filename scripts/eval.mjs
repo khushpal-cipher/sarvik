@@ -144,7 +144,7 @@ ${rest.length ? `- Not finished, so not in the first table: ${rest.map(([m, s]) 
 **Same quality** is written only when the lower end of the 95% range of the difference stays above minus ${100 * MARGIN} points on the same tasks. Otherwise it is **not shown**, which does not mean worse.
 
 Which server answered: ${full.map(([m]) => `${name(m)}: ${hosts(m, core.map(t => all.get(`${m}@full`).get(t.id)).filter(r => r?.pass != null))}`).join('; ')}. The same model can answer a little differently on another host.
-${auto.length ? `\nAuto ran on every free lane it may use. ${fell} of its ${auto.length} answers came after a lane it wanted first was at its limit or silent, so another lane or model answered.${moved.length ? ` ${moved.length} were asked with a used-up lane switched off (${[...new Set(moved.flatMap(r => r.off))].join(', ')}), so Auto chose among the lanes that were left.` : ''}\n` : ''}
+${auto.length ? `\nAuto ran on every free lane it may use. ${fell} of its ${auto.length} answers came after a lane it wanted first was at its limit or silent, so another lane or model answered.${moved.length ? ` ${moved.length} were asked with one or more lanes switched off (${[...new Set(moved.flatMap(r => r.off))].join(', ')}), so Auto chose among the lanes that were left.` : ''}\n` : ''}
 ${versus.length ? `Each model against ${REF}, the largest model Auto uses on the free lanes, on the tasks both have answered:
 
 | Model | Tasks | Right | ${REF} | Difference in points | 95% range | Pairs on different hosts | Verdict |

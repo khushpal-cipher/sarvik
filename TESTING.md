@@ -8,17 +8,17 @@ npm run test:all
 
 `npm run test:all` runs `npm test` (unit, end-to-end and hardening tests, every file in `test/`) and then `npm run test:fresh` (the fresh-install check, both ways).
 
-- **No network needed:** all of `npm test` (fake upstreams on 127.0.0.1) and the offline fresh install. They must pass on any machine.
+- **No network needed:** all of `npm test` (fake upstreams on 127.0.0.1) and the offline fresh install. They must pass on any machine that has the embedding model (`node scripts/get-embed-model.mjs`, a download). Without it one test in `sources.test.js` fails: the word-hashing fallback also picks a passage that does not belong.
 - **Needs the internet:** the live fresh install (keyless tier) and the benchmark (`npm run bench`). Their results are recorded, not required: a third party being down never fails `test:all`.
 
-Last run: 2026-12-15 on macOS, Node 24.11. 99 of 99 tests passed; offline fresh install PASS; live fresh install FAIL (external, see 1b).
+Last run: 2026-12-25 on macOS, Node 24.11, on the phase-6 branch. 358 of 358 tests passed with the embedding model downloaded, 357 of 358 without it; offline fresh install PASS; live fresh install PASS (external, see 1b).
 
 ## Hardening pass
 
 | # | Test | What it proves | Result |
 |---|---|---|---|
 | 1a | `scripts/test-fresh.mjs offline` | Fresh copy (no .env, DB or keys): `npm start`, `keys.js create`, one kif/auto question against a local Ollama-like stub → 200, non-empty answer, exactly 1 ledger row. No network. | PASS (3 of 3 runs) |
-| 1b | `scripts/test-fresh.mjs live` | Same fresh install through the keyless third-party tier. **Depends on an external service**: recorded, never fails the run. | FAIL (recorded): HTTP 400, `pollinations returned 400`, 1 ledger row. The provider rejects its own `openai-fast` model today. |
+| 1b | `scripts/test-fresh.mjs live` | Same fresh install through the keyless third-party tier. **Depends on an external service**: recorded, never fails the run. | PASS on 2026-12-25 (200, 1 ledger row). It failed on 2026-12-15 with HTTP 400 from the provider: it can be down again any day. |
 | 2 | `providers.test.js (5)` | Order is configured key → running local Ollama (model pulled) → keyless; pinned with all three, Ollama only, keyless only; keyless is the last ladder rung. | PASS |
 | 3 | `restart.test.js` | SIGKILL during a 3 s upstream call on a real file DB; restart: integrity_check ok, no half-written row, totals query works, new request 200, the killed request's Idempotency-Key is free again. | PASS |
 | 4 | `errors.test.js (14)` | No key / bad key → 401 authentication_error; expired → 401 key_expired; over monthly cap → 429 quota_exceeded + Retry-After; bad JSON → 400; >10 MB → 413 payload_too_large; upstream 500 → 502 with fallbacks in route_reason; timeout → 504 upstream_timeout; upstream model_not_found → 502 model_not_found; stale data version → miss. | PASS |
@@ -28,6 +28,22 @@ Last run: 2026-12-15 on macOS, Node 24.11. 99 of 99 tests passed; offline fresh 
 | 8 | `offline.test.js (3)` | KIF_OFFLINE=1: external providers refused (keys included), clear 503 when no local provider, 0 upstream calls, no cache or idempotency rows, /api/config `offline: true`. | PASS |
 | 9 | `brand.test.js (3)` | Name only in src/brand.js; README.md rendered from README.template.md; MCP, terminal view, pages and metadata read the constant; a planted copy fails the test. | PASS |
 
+## On your own server
+
+What running it on a server of your own rests on today. Nothing here says where a server or a model provider is: that is the choice of whoever runs it.
+
+| Statement | Evidence |
+|---|---|
+| It installs from the files alone, with no key and no account | Run 2026-12-25: `node scripts/test-fresh.mjs offline`, PASS |
+| One database file can be copied while requests are written, and a gateway starts on the copy | Run 2026-12-25: `deploy.test.js` |
+| Two gateway processes on one file keep one rate limit and one budget | Run 2026-12-25: `restart.test.js`, `concurrency.test.js` |
+| The files the container image gets are enough to start, make a key, answer and back up | Run 2026-12-25: `deploy.test.js`, without Docker |
+| The container image builds and answers | **Not checked**: Docker was not running |
+| It works on a machine with no internet, with a real local model | **Not checked**: only a stand-in that answers like Ollama was used, on a machine with internet |
+| Several machines sharing one ledger | Not supported: the ledger is one SQLite file on one machine |
+
+Local-only mode (`KIF_OFFLINE=1`) refuses every outside model provider. It is not a promise that nothing leaves the machine: `OLLAMA_URL` may point to another machine, and document sources you connect are still read. Saved chats are stored with their text in the ledger file.
+
 Not covered:
 
 - Offline mode with a real Ollama: no Ollama on this machine, so the local path is proved with a stub that answers like Ollama.
@@ -35,7 +51,7 @@ Not covered:
 - Single-flight across several gateway processes: in-process only (marked `shortcut:` in src/pipeline.js).
 - Restart with more than one gateway process on one DB file: startup clears every unfinished Idempotency-Key, which assumes one process.
 
-## Every test, from the last run
+## Every test, from the run of 2026-12-15
 
 | File | Test (what it proves) | Result |
 |---|---|---|

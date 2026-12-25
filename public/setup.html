@@ -132,11 +132,12 @@ claude mcp add --transport http {{SLUG}} \
   </section>
 
   <section class="block" aria-labelledby="h-offline">
-    <h2 id="h-offline">Local-only mode: nothing leaves the machine</h2>
+    <h2 id="h-offline">Local-only mode: no outside model provider</h2>
     <div class="split">
       <div class="text prose">
-        <p>No cache, no keyless tier, no outside provider even when its key is set, and no GitHub or Jira lookups. Only a local Ollama answers. Without one, requests get a clear <code>no_provider</code> error.</p>
-        <p>The ledger still records cost, tokens, tags and a hashed key id. It never holds the text of a prompt or an answer.</p>
+        <p>No cache, no keyless tier, no outside provider even when its key is set, and no GitHub or Jira lookups. Only your own Ollama answers. Without one, requests get a clear <code>no_provider</code> error.</p>
+        <p>Prompts then go to one place: the address in <code>OLLAMA_URL</code>, this machine unless you change it. Document sources you connect, such as Google Docs or S3, are still read from where they are.</p>
+        <p>The ledger still records cost, tokens, tags and a hashed key id. It never holds the text of a prompt or an answer. A chat you save on the chat page is kept with its text, in the same file on this machine.</p>
       </div>
       <div class="show term"><pre>KIF_OFFLINE=1 npm start
 

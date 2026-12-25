@@ -7,9 +7,8 @@ import { matcher } from './stops.js';
 import { cacheable, fileUnder, lastUser, lookup, store } from './semcache.js';
 import { compressMessages, summarise } from './compress.js';
 import { getSummary, keepSummary } from './chats.js';
-import { split } from './split.js';
 import { toolSearch, wanted } from './toolsearch.js';
-import { POLICY, decide, ladder, canonModel } from './taskpolicy.js';
+import { POLICY, decide, ladder, canonModel, bareModel } from './taskpolicy.js';
 import { settle, record, cost, r8, teamId, sessionId } from './ledger.js';
 import { keysFor } from './secrets.js';
 import { costByTag } from './status.js';
@@ -99,12 +98,13 @@ export const EFFORT = { minimal: 'low', low: 'low', medium: 'medium', high: 'hig
 // shortcut: in-process only; several gateway instances behind a balancer each make their own first call.
 const inflight = new Map();
 export async function handleChat(body, ctx = {}) {
+  // switched off: src/split.js is not loaded. Refused by name, so that KIF_UNKNOWN_MODEL=auto cannot turn it into a normal answer.
+  if ([ctx.modelHeader, body?.model].some(m => typeof m === 'string' && bareModel(m) === 'split'))
+    return err(400, `splitting one task over several models is not available: send it to ${MODEL_PREFIX}auto or to a model from GET /v1/models`, 'split_unavailable', { param: 'model' });
   const sf = {}, live = ctx.live ?? ctx.sink; // live: a checked stream, see live.js; sink: a raw one
   live?.start();
   try {
-    const parted = [ctx.modelHeader, body?.model].some(m => typeof m === 'string' && canonModel(m) === MODEL_PREFIX + 'split');
-    if (parted && ctx.sink) return err(400, 'a split answer cannot be streamed with the quality gate off', 'invalid_request', { param: 'stream' });
-    const r = await (parted && Array.isArray(body.messages) ? split(body, ctx, chat) : chat(body, ctx, sf));
+    const r = await chat(body, ctx, sf);
     if (!live?.opened || r.streamed) return r;
     // a keep-alive already sent the headers, so the outcome travels in the stream
     if (r.status === 200) sendWhole(live, r.body);

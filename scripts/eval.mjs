@@ -2,7 +2,6 @@
 // The graded set: eval/tasks/*.jsonl, answers a program can check. Every answer is stored in eval/results/, so a run
 // stopped by a free limit picks up where it was, and a report needs no key and no network.
 //   node scripts/eval.mjs --models auto,gpt-oss-120b [--group maths,legal] [--arms full,selected] [--minutes 30]
-//     --wait 170     seconds a slow lane gets instead of its timeout_ms; stored with each answer
 //   node scripts/eval.mjs --report [--group knowledge] [--write]     --write puts the results into EVAL.md, which the website shows
 //   node scripts/eval.mjs --agent --group repair --models nemotron-3.5-lightning-30b-a3b     needs Claude Code
 //   node scripts/eval.mjs --pairs        the semantic cache's limit, on 200 pairs of questions; no model call
@@ -76,7 +75,7 @@ export async function resultsOf(model, arm, tasks) {
   return new Map(await Promise.all(tasks.filter(t => by.get(t.id)?.task === stamp(t)).map(async t => { const r = by.get(t.id); return [t.id, { ...r, pass: r.error ? null : await grade(t.check, r.answer) }]; })));
 }
 export const MODELS_SEEN = () => [...new Set(arms().filter(([m]) => m !== 'auto').map(([m]) => m))];
-const arms = () => existsSync(RESULTS) ? readdirSync(RESULTS).filter(f => /@\w+\.jsonl$/.test(f)).map(f => f.slice(0, -6).split('@')) : [];
+const arms = () => existsSync(RESULTS) ? readdirSync(RESULTS).filter(f => /@\w+\.jsonl$/.test(f) && !f.endsWith('@split.jsonl')).map(f => f.slice(0, -6).split('@')) : [];
 
 // Who answered: the lane (the provider account) and the host (the server it was sent to). Answers from before the lane was
 // written down belong to models with one lane only; for Auto it is then unknown.
@@ -123,7 +122,7 @@ export async function evalPage(tasks) {
   const twice = [...all.keys()].filter(k => k.endsWith('@repeat')).map(k => [k.slice(0, -7), of('backend').map(t => all.get(k).get(t.id)).filter(r => r?.pass != null)]);
   const agents = [...all.keys()].filter(k => k.endsWith('@agent')).map(k => [k.slice(0, -6), tally(of('repair'), all.get(k))]).filter(([, s]) => s.graded);
   const chats = [...all.keys()].filter(k => k.endsWith('@summary')).map(k => k.slice(0, -8)).map(m => [m, both(`${m}@summary`, `${m}@full`, of('chats').filter(t => !all.get(`${m}@summary`).get(t.id)?.note))]).filter(([, c]) => c);
-  const parted = [...all.keys()].filter(k => k.endsWith('@split')).map(k => k.slice(0, -6)).map(m => [m, both(`${m}@split`, `${m}@full`, of('parts'))]).filter(([, c]) => c);
+  const several = [...all.keys()].filter(k => k.endsWith('@full')).map(k => [k.slice(0, -5), tally(of('parts'), all.get(k))]).filter(([, s]) => s.graded);
   const where = c => c.other ? ` Compared across hosts: ${c.other} of ${c.n} pairs were answered by different ones (${c.hosts[0]}; against ${c.hosts[1]}).` : ` Both sides on the same host for every pair (${c.hosts[0]}).`;
   const auto = core.map(t => all.get('auto@full')?.get(t.id)).filter(r => r?.pass != null), fell = auto.filter(r => r.fell).length, moved = auto.filter(r => r.off?.length);
   return `# Graded tasks
@@ -154,7 +153,7 @@ ${versus.map(([m, c]) => `| ${name(m)} | ${c.n} | ${c.a.passed} | ${c.b.passed} 
 
 ` : ''}Every group, with what was not graded:
 
-${(await report(tasks.filter(t => CORE.includes(t.group)))).split('\n').filter(l => !/\| (selected|repeat|summary|agent|split) \|/.test(l)).join('\n')}
+${(await report(tasks.filter(t => CORE.includes(t.group)))).split('\n').filter(l => !/\| (selected|repeat|summary|agent) \|/.test(l)).join('\n')}
 <!-- /bench:graded -->
 
 <!-- bench:selected -->
@@ -171,7 +170,7 @@ ${cut.map(([g, m, c]) => `| ${TITLE[g]} | ${m} | ${c.n} | ${less(c.a.tokens_in, 
 ${[...twice.map(([m, rs]) => `- Asked twice: of ${rs.length} short backend tasks sent again to ${m} in the same words, ${rs.filter(r => r.cached).length} second answers came from the cache. Both rounds cost $${rs.reduce((n, r) => n + r.usd, 0).toFixed(6)} instead of $${(2 * rs.reduce((n, r) => n + r.usd, 0)).toFixed(6)}.`),
     ...agents.map(([m, s]) => `- Repairs: real Claude Code on ${m} solved ${s.passed} of ${s.graded} small bugs that have a test, for $${s.usd_per_pass?.toFixed(6) ?? '-'} per solved one and ${Math.round(s.tokens_in / s.graded)} tokens in per bug.${s.skipped ? ` ${s.skipped} not run yet.` : ''}`),
     ...chats.map(([m, c]) => `- Long chats: a fact from the start asked back at the end, ${c.n} chats on ${m}. With a summary of the old messages ${c.a.passed} were right, with the whole chat ${c.b.passed}; ${less(c.a.tokens_in, c.b.tokens_in)} fewer tokens in. For this one question it cost $${c.a.usd.toFixed(5)} against $${c.b.usd.toFixed(5)}, because writing the summary is in the price; the next questions use it again.${where(c)}`),
-    ...parted.map(([m, c]) => `- One task split into parts, every call on ${name(m)}: three questions in one message, all three right in ${c.a.passed} of ${c.n}, against ${c.b.passed} for one normal call, at $${c.a.usd.toFixed(6)} against $${c.b.usd.toFixed(6)}.${where(c)}${[...all.get(`${m}@split`).values()].some(r => r.waited) ? ' Its split calls were given longer than the gateway allows that lane, because most did not finish in time.' : ''}`)].join('\n') || 'Not run yet.'}
+    ...several.map(([m, s]) => `- Three separate questions in one message, one normal call on ${name(m)}: all three right in ${s.passed} of ${s.graded}, $${s.usd_per_pass?.toFixed(6) ?? '-'} per message with all three right.`)].join('\n') || 'Not run yet.'}
 <!-- /bench:other -->
 `;
 }
@@ -247,7 +246,7 @@ async function agent(name, tasks, until) {
 const MAX_TOKENS = 4000;
 
 async function main() {
-  const { values: o } = parseArgs({ options: { set: { type: 'string' }, models: { type: 'string', default: '' }, group: { type: 'string' }, wait: { type: 'string' }, arms: { type: 'string', default: 'full' },
+  const { values: o } = parseArgs({ options: { set: { type: 'string' }, models: { type: 'string', default: '' }, group: { type: 'string' }, arms: { type: 'string', default: 'full' },
     minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' }, write: { type: 'boolean' }, pairs: { type: 'boolean' }, agent: { type: 'boolean' } } });
   if (o.pairs) return console.log(await pairsTable());
   const all = loadTasks(o.set && join(process.cwd(), o.set)).filter(t => !o.group || o.group.split(',').includes(t.group));
@@ -257,9 +256,8 @@ async function main() {
 
   try { process.loadEnvFile(join(ROOT, '.env')); } catch {}
   Object.assign(process.env, { KIF_DB: ':memory:', KIF_JUDGE_RATE: '0', KIF_EMBED_URL: 'off', KIF_KEYLESS: '0' });
-  const { available, callModel, config } = await import('../src/upstream.js'), { cost } = await import('../src/ledger.js');
-  if (o.wait) for (const p of Object.values(config().providers)) if (p.timeout_ms) p.timeout_ms = Number(o.wait) * 1000; // measuring a slow lane, not the gateway's patience
-  const { handleChat, forSize } = await import('../src/pipeline.js'), { countBody } = await import('../src/tokens.js'), { split } = await import('../src/split.js'), { compressMessages, summarise } = await import('../src/compress.js');
+  const { available, callModel } = await import('../src/upstream.js'), { cost } = await import('../src/ledger.js');
+  const { handleChat, forSize } = await import('../src/pipeline.js'), { countBody } = await import('../src/tokens.js'), { compressMessages, summarise } = await import('../src/compress.js');
   mkdirSync(RESULTS, { recursive: true });
   const until = Date.now() + Number(o.minutes) * 60_000, left = [];
   if (o.agent) {
@@ -271,7 +269,7 @@ async function main() {
   await Promise.all(o.models.split(',').map(s => s.trim().replace(/^\w+\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
     const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id) || (name === 'auto' && !have.get(t.id).lane)), n = todo.length;
     const model = available().find(m => m.id === name);
-    const gateway = name === 'auto' || arm === 'split';
+    const gateway = name === 'auto';
     const off = lanesOff();
     const live = body => { const m = forSize([model], countBody(body), body).models[0]; if (!m) throw Object.assign(new Error('too long for the lanes that are live'), { status: 429, retryAfter: 3600 }); return m; }; // a lane with a limit per minute cannot take every prompt
     if (!gateway && !model) return left.push(`${name}: not live here, ${n} tasks left`);
@@ -287,7 +285,6 @@ async function main() {
       const body = { messages, max_tokens: MAX_TOKENS, temperature: 0, ...(t.json && { response_format: { type: 'json_object' } }) };
       const t0 = Date.now(), base = { id: t.id, task: stamp(t), at: new Date().toISOString().slice(0, 19) + 'Z' }, atts = [];
       const ctx = { team: 'eval', keyId: 'eval', rand: () => 1, collect: r => atts.push(...JSON.parse(r.attempts)) };
-      if (o.wait) base.waited = Number(o.wait);
       const save = r => { appendFileSync(fileOf(name, arm), JSON.stringify({ ...base, ms: Date.now() - t0, ...r }) + '\n'); return true; };
       if (arm === 'repeat') { // the same words twice, on a key that allows the cache: the second answer should cost nothing
         const ask = async () => { const r = await handleChat({ model: 'kif/' + name, ...body }, { ...ctx, dataVersion: 'eval' }); if (r.status !== 200) throw Object.assign(new Error(r.body.error.message), { status: r.status === 504 ? undefined : r.status, retryAfter: r.headers?.['retry-after'] }); return r; };
@@ -297,22 +294,12 @@ async function main() {
       if (gateway) {
         const limits = r => (r.kif?.failures ?? r.body.error?.failures ?? []).filter(f => !['gate_failed', 'too_long', 'client_error'].includes(f.reason));
         const later = r => Object.assign(new Error(limits(r).map(f => `${f.model} ${f.reason} ${f.status ?? ''}`.trim()).join(', ') || r.body.error?.message), { status: 429, retryAfter: r.headers?.['retry-after'] });
-        // split: every call on the one model named, so that it measures the splitting and not the choice of models
-        // A free lane takes a few calls a minute and one split is five, so a refused call waits and is asked again.
-        const chat = async (b, c, x) => {
-          for (let i = 0; ; i++) {
-            let row; const r = await handleChat({ ...b, model: 'kif/' + name }, { ...c, collect: y => { row = y; } }, x);
-            if (name === 'auto' || !limits(r).length) { if (row) { atts.push(...JSON.parse(row.attempts)); c.collect(row); } return r; }
-            if (i === 5) throw Object.assign(later(r), { retryAfter: 60 });
-            await new Promise(d => setTimeout(d, 20_000));
-          }
-        };
-        const r = arm === 'split' ? await split(body, { ...ctx, collect: undefined }, chat) : await handleChat({ model: 'kif/' + name, ...body }, ctx);
+        const r = await handleChat({ model: 'kif/' + name, ...body }, ctx);
         // Auto may answer on any lane it can route to; an answer another lane gave because the first was at its limit is marked
         if (r.status !== 200 && (limits(r).length || r.status === 429 || r.status >= 500)) throw later(r);
         if (r.status !== 200) return save({ error: r.body.error.code });
         const u = r.body.usage;
-        return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, ...servedBy(atts, r.kif.served_by.lane), ...(limits(r).length && { fell: limits(r).map(f => `${f.model} ${f.status ?? f.reason}`) }), ...(r.kif.split && { split: r.kif.split }), rule: r.kif.rule, gate: r.kif.gate, tin: arm === 'split' ? atts.reduce((n, a) => n + a.tokens_in, 0) : u.prompt_tokens, tout: arm === 'split' ? atts.reduce((n, a) => n + a.tokens_out, 0) : u.completion_tokens, // the price of a split is all its calls, so its tokens are too
+        return save({ answer: r.body.choices[0].message.content ?? '', served: r.body.model, ...servedBy(atts, r.kif.served_by.lane), ...(limits(r).length && { fell: limits(r).map(f => `${f.model} ${f.status ?? f.reason}`) }), rule: r.kif.rule, gate: r.kif.gate, tin: u.prompt_tokens, tout: u.completion_tokens, // the price of a split is all its calls, so its tokens are too
           ...(off.length && { off }), usd: r.kif.cost_usd });
       }
       const r = await patient(() => callModel(live(body), body)), u = r.usage ?? {};

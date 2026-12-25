@@ -4,7 +4,8 @@ import { config } from './upstream.js';
 import { textOf } from './router.js';
 import { MODEL_PREFIX } from './brand.js';
 
-// <slug>/split, only when a caller names it: one call plans up to 4 independent parts, each part goes through Auto, and
+// Switched off, 25 December 2026: no file that serves requests loads this, and <slug>/split is refused in handleChat
+// (split_unavailable). What it does when called: one call plans up to 4 independent parts, each part goes through Auto, and
 // a last call joins them. One ledger row holds every call. A plan that cannot be used, or a part that fails, means one
 // normal Auto call instead, and the row still holds what was spent before it.
 const PLAN = `Decide whether the user's last message can be cut into 2 to 4 parts that can be worked on at the same time, none needing the result of another.

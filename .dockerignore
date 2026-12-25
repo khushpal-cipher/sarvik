@@ -1,0 +1,14 @@
+# Allowlist: only what the server and its commands need. Everything else (.env, secrets/, ledgers, notes, captures) stays out.
+*
+!src
+!public
+!scripts
+!package.json
+!package-lock.json
+!models.json
+!task-policy.json
+!router-weights.json
+!BENCH.md
+!EVAL.md
+**/*.db
+**/.env*

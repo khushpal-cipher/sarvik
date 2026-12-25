@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { grade, range, compare, tally, loadTasks, CORE, hosts } from '../scripts/eval.mjs';
+import { grade, range, compare, tally, loadTasks, CORE, hosts, lanesOff, patient } from '../scripts/eval.mjs';
 import { runTests } from '../src/sandbox.js';
 
 test('the checks: a right answer passes in the shapes models write it, a wrong one does not', async () => {
@@ -38,4 +38,17 @@ test('results are counted by the host that answered; an old answer without a lan
   assert.equal(hosts('gpt-oss-20b', [{ lane: 'groq' }, { lane: 'cloudflare' }, { lane: 'groq' }]), 'api.groq.com 2, api.cloudflare.com 1');
   assert.equal(hosts('nemotron-3.5-lightning-30b-a3b', [{}]), 'integrate.api.nvidia.com 1');
   assert.equal(hosts('gpt-oss-20b', [{}]), 'host unknown 1');
+});
+
+test('an answer asked with a lane switched off says which: an empty key counts, a missing one does not', () => {
+  assert.deepEqual(lanesOff({ GROQ_API_KEY: '', NVIDIA_API_KEY: 'x' }), ['groq']);
+  assert.deepEqual(lanesOff({}), []);
+});
+
+test('a call refused for a minute is asked again by itself; one refused for longer is not', async () => {
+  const refuse = (retryAfter, n) => { let i = 0; return async () => { if (i++ < n) throw Object.assign(new Error('busy'), { status: 429, retryAfter }); return i; }; };
+  assert.equal(await patient(refuse(0, 2)), 3);
+  await assert.rejects(patient(refuse(864, 1)), /busy/);
+  await assert.rejects(patient(refuse(undefined, 1)), /busy/);
+  await assert.rejects(patient(refuse(0, 9)), /busy/);
 });

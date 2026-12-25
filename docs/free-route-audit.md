@@ -1,6 +1,6 @@
 # Free-route audit, 2026-12-25
 
-Branch `phase-5-evidence`. Start HEAD `9417b11`. End HEAD: the commit that adds this file, directly after `afecdf7`.
+Branch `phase-5-evidence`. Start HEAD `9417b11`. End HEAD: the last commit to this file (code `afecdf7`, report `8373565` and one wording fix after it).
 
 Tests before: 405, of which 403 passed and 2 failed. The count of 358 belongs to the phase 6 branch. The two failures were SDK connection errors in `test/anthropic.test.js` and `test/chat-stream.test.js`; see "Not proven".
 
@@ -498,7 +498,7 @@ Partial substitute: none. Direct UPI to a personal bank account changes the cost
 Verdict: BLOCKED
 
 Candidates checked:
-- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). Needs an account from you; see item 205.
+- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). FAIL: invite only, not open to an individual; see item 205.
 - Razorpay. https://razorpay.com/docs/payments/business-types-kyc-documents (2026-12-25). Needs an account from you; see item 205.
 - Dodo Payments (reseller of record). https://docs.dodopayments.com/miscellaneous/faq (2026-12-25). Needs an account from you; see item 205.
 - Paddle. https://www.paddle.com/pricing (2026-12-25). Needs an account from you; see item 205.
@@ -519,7 +519,7 @@ Partial substitute: none. Direct UPI does not help: overage is charged afterward
 Verdict: BLOCKED
 
 Candidates checked:
-- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). Needs an account from you; see item 205.
+- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). FAIL: invite only, not open to an individual; see item 205.
 - Razorpay. https://razorpay.com/docs/payments/business-types-kyc-documents (2026-12-25). Needs an account from you; see item 205.
 - Dodo Payments (reseller of record). https://docs.dodopayments.com/miscellaneous/faq (2026-12-25). Needs an account from you; see item 205.
 - Paddle. https://www.paddle.com/pricing (2026-12-25). Needs an account from you; see item 205.
@@ -539,7 +539,7 @@ Partial substitute: none built. Direct UPI (see 205) would be a manual top-up, n
 Verdict: BLOCKED
 
 Candidates checked:
-- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). Needs an account from you; see item 205.
+- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). FAIL: invite only, not open to an individual; see item 205.
 - Razorpay. https://razorpay.com/docs/payments/business-types-kyc-documents (2026-12-25). Needs an account from you; see item 205.
 - Dodo Payments (reseller of record). https://docs.dodopayments.com/miscellaneous/faq (2026-12-25). Needs an account from you; see item 205.
 - Paddle. https://www.paddle.com/pricing (2026-12-25). Needs an account from you; see item 205.
@@ -559,7 +559,7 @@ Partial substitute: none. Direct UPI cannot do this at all: every transfer needs
 Verdict: BLOCKED
 
 Candidates checked:
-- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). Needs an account from you; see item 205.
+- Stripe India. https://docs.stripe.com/india-accept-international-payments (2026-12-25). FAIL: invite only, not open to an individual; see item 205.
 - Razorpay. https://razorpay.com/docs/payments/business-types-kyc-documents (2026-12-25). Needs an account from you; see item 205.
 - Dodo Payments (reseller of record). https://docs.dodopayments.com/miscellaneous/faq (2026-12-25). Needs an account from you; see item 205.
 - Paddle. https://www.paddle.com/pricing (2026-12-25). Needs an account from you; see item 205.

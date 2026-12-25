@@ -2,7 +2,8 @@ import { S3Client, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/clien
 
 // S3, on the source interface (src/sources.js):
 //   connect  an access key with s3:ListBucket and s3:GetObject on one bucket: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
-//            (AWS_SESSION_TOKEN if temporary); refused before any call without them
+//            (AWS_SESSION_TOKEN if temporary); refused before any call without them. "public": true reads a bucket
+//            that is open to everyone: requests go unsigned and no key is needed or sent
 //   list     ListObjectsV2 under the prefix, page by page; text objects up to 1 MB
 //   version  the ETag from the listing: same as the stored current version -> kept, no GetObject
 //   fetch    GetObject
@@ -17,10 +18,12 @@ export default {
   type: 's3',
   connect(src, { env = process.env } = {}) {
     if (!src.bucket) throw new Error(`s3 source "${src.name}" needs "bucket"`);
-    if (!env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) throw new Error(`no ${S3_NEEDS}`);
+    if (src.public !== true && (!env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY)) throw new Error(`no ${S3_NEEDS}`);
     return { src, s3: new S3Client({
       region: src.region ?? env.AWS_REGION ?? 'us-east-1',
-      credentials: { accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY, sessionToken: env.AWS_SESSION_TOKEN },
+      // the SDK insists on a key even when nothing is signed: this placeholder is never sent
+      ...(src.public === true ? { signer: { sign: async r => r }, credentials: { accessKeyId: 'unsigned', secretAccessKey: 'unsigned' } }
+        : { credentials: { accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY, sessionToken: env.AWS_SESSION_TOKEN } }),
       ...(env.KIF_S3_ENDPOINT && { endpoint: env.KIF_S3_ENDPOINT, forcePathStyle: true }),
     }) };
   },

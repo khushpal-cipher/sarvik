@@ -34,9 +34,10 @@ What running it on a server of your own rests on today. Nothing here says where 
 
 | Statement | Evidence |
 |---|---|
-| It installs from the files alone, with no key and no account | Run 2026-12-25: `node scripts/test-fresh.mjs offline`, PASS |
+| It installs from the files alone, with no key and no account | Run 2026-12-26: `node scripts/test-fresh.mjs offline`, PASS |
 | One database file can be copied while requests are written, and a gateway starts on the copy | Run 2026-12-25: `deploy.test.js` |
-| Two gateway processes on one file keep one rate limit and one budget | Run 2026-12-25: `restart.test.js`, `concurrency.test.js` |
+| Two gateway processes on one file keep one rate limit, one budget, one count of running calls and one owner of each Idempotency-Key; a crashed one frees what it held | Run 2026-12-26: `restart.test.js`, `concurrency.test.js`, on one machine |
+| Everything stored about a person or an organisation can be exported, and erased so that it is nowhere in the database file | Run 2026-12-26: `erase.test.js`. Backups and what a model provider kept are not reached |
 | The files the container image gets are enough to start, make a key, answer and back up | Run 2026-12-25: `deploy.test.js`, without Docker |
 | The container image builds and answers | **Not checked**: Docker was not running |
 | It works on a machine with no internet, with a real local model | **Not checked**: only a stand-in that answers like Ollama was used, on a machine with internet |
@@ -49,7 +50,7 @@ Not covered:
 - Offline mode with a real Ollama: no Ollama on this machine, so the local path is proved with a stub that answers like Ollama.
 - Offline blocking of the GitHub and Jira tag lookups: the code returns before any fetch, but no test watches the network for it.
 - Single-flight across several gateway processes: in-process only (marked `shortcut:` in src/pipeline.js).
-- Restart with more than one gateway process on one DB file: startup clears every unfinished Idempotency-Key, which assumes one process.
+- Two gateways in separate containers on one file: they cannot see each other's process, so a crashed one is noticed after a silent minute, not at once.
 
 ## Every test, from the run of 2026-12-15
 

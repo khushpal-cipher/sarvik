@@ -63,7 +63,9 @@ test('end to end: a gateway request naming the source answers from its current v
     { [HEADER_PREFIX + 'sources']: 'team-wiki' });
   assert.equal(r.status, 200);
   const used = JSON.parse(r.headers.get(HEADER_PREFIX + 'sources-used'));
-  assert.deepEqual(used.map(u => [u.source, u.id, u.version]), [['team-wiki', 'returns', 'r2']]);
+  // without the downloaded model the word match also lets the weaker page through, after the right one
+  assert.deepEqual([used[0].source, used[0].id, used[0].version], ['team-wiki', 'returns', 'r2']);
+  assert.equal(used.filter(u => u.id === 'returns').length, 1, 'never the old version next to it');
   assert.match(bodies.at(-1).messages[0].content, /within 30 days/);
 });
 

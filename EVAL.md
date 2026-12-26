@@ -8,19 +8,20 @@ Written by `node scripts/eval.mjs --report --write` from the stored answers in `
 |---|--:|--:|--:|--:|
 | Auto | 150 of 150 | 100.0% | 97.5% to 100.0% | $0.000570 |
 | nemotron-3.5-lightning-30b-a3b | 141 of 143 | 98.6% | 95.0% to 99.6% | $0.000162 |
+| gpt-oss-120b | 147 of 150 | 98.0% | 94.3% to 99.3% | $0.000881 |
 <!-- /bench:passed -->
 
 <!-- bench:graded -->
 
 - 150 tasks in 6 groups of 25: maths, legal reading, code with tests, extraction, support and long documents. A program checks every answer; no model judges another.
-- Last answer stored on 2026-12-25. Costs are the measured tokens at published list prices. The free lanes billed nothing.
+- Last answer stored on 2026-12-26. Costs are the measured tokens at published list prices. The free lanes billed nothing.
 - No top model was run on these tasks, so nothing here says how one would do.
 - Auto's order of models was chosen from other models' answers to these same tasks, so its result is somewhat flattering.
-- Not finished, so not in the first table: gemini-3.5-flash-lite (125 of 150 graded), gpt-oss-120b (125 of 150 graded), gpt-oss-20b (125 of 150 graded), qwen3.8-27b (72 of 150 graded).
+- Not finished, so not in the first table: gemini-3.5-flash-lite (125 of 150 graded), gpt-oss-20b (125 of 150 graded), qwen3.8-27b (72 of 150 graded).
 
 **Same quality** is written only when the lower end of the 95% range of the difference stays above minus 5 points on the same tasks. Otherwise it is **not shown**, which does not mean worse.
 
-Which server answered: Auto: api.groq.com 101, integrate.api.nvidia.com 49; gemini-3.5-flash-lite: generativelanguage.googleapis.com 125; gpt-oss-120b: api.cloudflare.com 66, api.groq.com 59; gpt-oss-20b: api.cloudflare.com 98, api.groq.com 27; nemotron-3.5-lightning-30b-a3b: integrate.api.nvidia.com 143; qwen3.8-27b: api.groq.com 72. The same model can answer a little differently on another host.
+Which server answered: Auto: api.groq.com 101, integrate.api.nvidia.com 49; gemini-3.5-flash-lite: generativelanguage.googleapis.com 125; gpt-oss-120b: api.cloudflare.com 91, api.groq.com 59; gpt-oss-20b: api.cloudflare.com 98, api.groq.com 27; nemotron-3.5-lightning-30b-a3b: integrate.api.nvidia.com 143; qwen3.8-27b: api.groq.com 72. The same model can answer a little differently on another host.
 
 Auto ran on every free lane it may use. 48 of its 150 answers came after a lane it wanted first was at its limit or silent, so another lane or model answered. 63 were asked with one or more lanes switched off (groq, cloudflare, gemini), so Auto chose among the lanes that were left.
 
@@ -28,8 +29,8 @@ Each model against gpt-oss-120b, the largest model Auto uses on the free lanes, 
 
 | Model | Tasks | Right | gpt-oss-120b | Difference in points | 95% range | Pairs on different hosts | Verdict |
 |---|--:|--:|--:|--:|--:|--:|---|
-| Auto | 125 | 125 | 122 | +2.4 | -1.0 to +6.8 | 82 | same quality |
-| nemotron-3.5-lightning-30b-a3b | 118 | 116 | 116 | +0.0 | -4.4 to +4.4 | 118 | same quality |
+| Auto | 150 | 150 | 147 | +2.0 | -0.8 to +5.7 | 107 | same quality |
+| nemotron-3.5-lightning-30b-a3b | 143 | 141 | 141 | +0.0 | -3.7 to +3.7 | 143 | same quality |
 
 Every group, with what was not graded:
 
@@ -48,8 +49,9 @@ Every group, with what was not graded:
 | legal | gemini-3.5-flash-lite | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 7496 / 3454 | $0.01088 | $0.000435 |
 | maths | gemini-3.5-flash-lite | full | 25 | 25 | 24 | 0 | 0 | 96.0% (80.5% to 99.3%) | 0.0% | 1099 / 9522 | $0.02413 | $0.001006 |
 | support | gemini-3.5-flash-lite | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 10703 / 861 | $0.00536 | $0.000215 |
-| **all 150** | gpt-oss-120b | full | 150 | 125 | 122 | 0 | 25 | 97.6% (93.2% to 99.2%) | 16.7% | 35211 / 42841 | $0.04204 | $0.000345 |
+| **all 150** | gpt-oss-120b | full | 150 | 150 | 147 | 0 | 0 | 98.0% (94.3% to 99.3%) | 0.0% | 292274 / 46626 | $0.12955 | $0.000881 |
 | code | gpt-oss-120b | full | 25 | 25 | 24 | 0 | 0 | 96.0% (80.5% to 99.3%) | 0.0% | 3242 / 12859 | $0.01020 | $0.000425 |
+| documents | gpt-oss-120b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 257063 / 3785 | $0.08752 | $0.003501 |
 | extraction | gpt-oss-120b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 8546 / 8876 | $0.00912 | $0.000365 |
 | legal | gpt-oss-120b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 8661 / 5354 | $0.00666 | $0.000266 |
 | maths | gpt-oss-120b | full | 25 | 25 | 25 | 0 | 0 | 100.0% (86.7% to 100.0%) | 0.0% | 2694 / 12345 | $0.00965 | $0.000386 |

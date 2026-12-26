@@ -94,3 +94,55 @@ test('the minute change does not double the limit, and waiting as long as told i
   assert.equal(many('k3', start, 25), 10);
   assert.equal(many('k3', start + 2 * M, 25), 10, 'two minutes later it is a clean start');
 });
+
+// ---- item 215: two processes on one file ----
+test('two processes on one file: one count of running calls, one owner of an Idempotency-Key, one budget; a crash frees what it held', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kif-two-')), dbPath = join(dir, 'ledger.db');
+  const up = await fakeUpstream(undefined, { greedy: true }), env = { KIF_DB: dbPath, FAKE_UPSTREAM_URL: up.url, KIF_CONCURRENCY: '4', KIF_RPM: '0', KIF_TEAM_RPM: '0' };
+  const a = await startGateway({ env, log: join(dir, 'a') }), b = await startGateway({ env, log: join(dir, 'b') });
+  const db = new DatabaseSync(dbPath); db.exec('pragma busy_timeout = 5000');
+  const add = (k, cap = null) => db.prepare('insert into keys (hash, team, created, monthly_cap_usd) values (?,?,?,?)').run(crypto.createHash('sha256').update(k).digest('hex'), 'two', Date.now(), cap);
+  add(KEY); add('capped', 0.001);
+  const ask = (gw, content, h = {}, key = KEY, extra = {}) => fetch(gw.url + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', ...h },
+    body: JSON.stringify({ model: 'kif/gpt-oss-20b', messages: [{ role: 'user', content }], ...extra }) }).then(async r => ({ status: r.status, replayed: r.headers.get('idempotent-replayed'), body: await r.json() }));
+  const running = n => new Promise((ok, no) => { const end = Date.now() + 3000, t = setInterval(() => { const c = db.prepare('select count(*) n from running').get().n; if (c === n) { clearInterval(t); ok(); } else if (Date.now() > end) { clearInterval(t); no(new Error(`${c} running, not ${n}`)); } }, 10); });
+  try {
+    const many = await Promise.all(Array.from({ length: 16 }, (_, i) => ask(i % 2 ? a : b, `SLEEP_600 many ${i}`)));
+    assert.deepEqual([200, 429].map(s => many.filter(r => r.status === s).length), [4, 12], 'four at once over both, not four each');
+    assert.equal(many.find(r => r.status === 429).body.error.code, 'too_many_concurrent');
+    await running(0);
+
+    const calls = up.calls, same = await Promise.all([a, b].map(g => ask(g, 'SLEEP_400 once', { 'idempotency-key': 'one' })));
+    assert.deepEqual(same.map(r => r.status).sort(), [200, 409], 'the second process sees that the first one is on it');
+    assert.equal(up.calls, calls + 1);
+    assert.equal((await ask(b, 'SLEEP_400 once', { 'idempotency-key': 'one' })).replayed, 'true');
+
+    // each call may cost 1000 output tokens of a $0.001 cap: what both processes let through together stays under it
+    const spent = await Promise.all(Array.from({ length: 12 }, (_, i) => ask(i % 2 ? a : b, `SLEEP_50 spend ${i}`, {}, 'capped', { max_tokens: 1000 })));
+    assert.ok(spent.some(r => r.status === 200) && spent.some(r => r.body.error?.code === 'quota_exceeded'), JSON.stringify(spent.map(r => r.status)));
+    const { s } = db.prepare("select sum(actual_usd) s from requests where key_id=?").get(crypto.createHash('sha256').update('capped').digest('hex').slice(0, 8));
+    assert.ok(s > 0 && s <= 0.001, `spent ${s}`);
+
+    // a dies with four calls running: b does not wait a day, or for ever, for any of them
+    await running(0);
+    const lost = Array.from({ length: 4 }, (_, i) => ask(a, `SLEEP_5000 lost ${i}`, { 'idempotency-key': 'lost' + i }).catch(e => e));
+    await running(4);
+    assert.equal((await ask(b, 'no room')).status, 429);
+    await a.stop('SIGKILL'); await Promise.all(lost);
+    assert.equal((await ask(b, 'room again')).status, 200);
+    assert.equal((await ask(b, 'SLEEP_10 lost 0', { 'idempotency-key': 'lost0' })).status, 200);
+    await running(0);
+  } finally { db.close(); if (a.child.signalCode == null) await a.stop('SIGKILL'); await b.stop('SIGTERM'); up.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a process counts as gone when its number is free, when another process has it now, or after a silent minute', async () => {
+  const { alive, ME } = await import('../src/limits.js'), { db } = await import('../src/db.js'), { hostname } = await import('node:os');
+  const seen = (id, ago = 0) => { db.prepare('insert or replace into processes values (?,?)').run(id, Date.now() - ago); return alive(id); };
+  assert.equal(alive(ME), true);
+  assert.equal(alive(null), false, 'a row from before processes were recorded');
+  assert.equal(seen(`${hostname()}:${process.pid}:other`), false, 'a container starts again under the same number');
+  assert.equal(seen(`${hostname()}:${process.ppid}:x`), true);
+  assert.equal(seen(`${hostname()}:${process.ppid}:x`, 61_000), false);
+  assert.equal(seen('another-machine:1:x'), true);
+  assert.equal(seen('another-machine:1:x', 61_000), false);
+});

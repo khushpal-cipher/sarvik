@@ -56,10 +56,11 @@ export const uploads = source({
 });
 
 // { team, chat, name, data: base64 } -> what was stored. Throws a 400/413 the caller sends as it is.
-export async function ingestUpload({ team, chat, name, data }) {
+export async function ingestUpload({ team, chat, name, data, keyId = null }) {
   const file = safe(name, 'the file name'), chatId = safe(chat, 'the chat id'), src = uploadSource(team, chatId, file);
-  const cfg = { name: src, file, data }, n = await sync(uploads, cfg);
+  const cfg = { name: src, file, data, keyId }, n = await sync(uploads, cfg);
   const d = current.get(src, file);
+  if (!d) throw bad(401, 'invalid API key', 'authentication_error'); // the key was erased while the file was read: nothing is kept
   return { source: src, name: file, bytes: cfg.bytes.length, chars: cfg.chars, document: d.id, version: d.version,
     replaced: n.updated === 1, unchanged: n.unchanged === 1 };
 }

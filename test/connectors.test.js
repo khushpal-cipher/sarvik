@@ -26,7 +26,7 @@ test('/api/config has the ladder, task map and live providers, and no value that
     assert.equal(c.providers.find(p => p.name === 'pollinations').keyless, true);
     const s = await (await fetch(base + '/api/settings')).text();
     assert.doesNotMatch(s, /gsk_|sk-or-|ghp_|Bearer|[A-Za-z0-9_-]{32,}/);
-    assert.deepEqual(Object.keys(JSON.parse(s)).sort(), ['cache', 'compression', 'keyless', 'offline', 'rate_limit', 'routing']);
+    assert.deepEqual(Object.keys(JSON.parse(s)).sort(), ['cache', 'compression', 'keyless', 'ledger', 'offline', 'rate_limit', 'routing']);
   } finally { process.env = saved; }
 });
 

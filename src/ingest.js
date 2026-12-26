@@ -17,13 +17,13 @@ const docText = d => `${d.title ?? ''}\n${d.content}`;
 // Ownership: every sync records which source type owns the source name and its access list from the config,
 // so the gateway can ask that source, per person, whether a document may be read. A name with no row has no owner.
 const ACCESS_KEYS = ['teams', 'people'];
-export function claim(name, type, access) {
+export function claim(name, type, access, keyId = null) {
   if (access != null && (typeof access !== 'object' || Array.isArray(access) || Object.keys(access).some(k => !ACCESS_KEYS.includes(k))
     || (access.teams != null && !(Array.isArray(access.teams) && access.teams.every(t => typeof t === 'string')))
     || (access.people != null && !(Array.isArray(access.people) && access.people.every(p => typeof p?.team === 'string' && typeof p?.person === 'string')))))
     throw new Error(`source "${name}": "access" must be { "teams": ["<team>"], "people": [{ "team": "<team>", "person": "<name>" }] }`);
-  db.prepare('insert into sources (name, type, access, updated) values (?,?,?,?) on conflict(name) do update set type=excluded.type, access=excluded.access, updated=excluded.updated')
-    .run(name, type, access == null ? null : JSON.stringify(access), Date.now());
+  db.prepare('insert into sources (name, type, access, updated, key_id) values (?,?,?,?,?) on conflict(name) do update set type=excluded.type, access=excluded.access, updated=excluded.updated, key_id=excluded.key_id')
+    .run(name, type, access == null ? null : JSON.stringify(access), Date.now(), keyId);
 }
 export const ownerRow = name => db.prepare('select name, type, access from sources where name=?').get(name) ?? null;
 

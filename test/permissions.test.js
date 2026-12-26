@@ -140,6 +140,8 @@ const TABLE = {
   'POST /v1/messages/count_tokens': { body: Q, expect: anyKey(200) },
   'GET /v1/models': { expect: anyKey(200) }, 'GET /v1/models/*': { path: '/v1/models/kif%2Fauto', expect: anyKey(200) },
   'GET /v1/me': { expect: [401, 403, 200, 200, 200, 200, 401, 401] },
+  // needs chat and usage:own together; the old key has both and belongs to no person
+  'GET /v1/me/export': { expect: [401, 403, 403, 403, 403, 409, 401, 401] }, 'DELETE /v1/me/data': { expect: [401, 403, 403, 403, 403, 409, 401, 401] },
   'POST /v1/feedback': { body: {}, expect: chatOnly(400) },
   'POST /api/chat/files': { body: {}, expect: chatOnly(400) },
   'GET /api/chats': { expect: chatOnly(200) }, 'GET /api/chats/*': { path: '/api/chats/no-such-chat', expect: chatOnly(404) }, 'PUT /api/chats/*': { path: '/api/chats/x', body: {}, expect: chatOnly(400) },
@@ -190,4 +192,12 @@ test('MCP over HTTP offers each key the tools its rights allow, and refuses the 
   assert.deepEqual(await Promise.all(['chat', 'usage:own', 'usage:team', 'admin', 'old'].map(n => tools(WHO[n]))), [['ask'], [], [], ['status', 'cost_by_tag'], ['ask']]);
   assert.match((await rpc(WHO.admin, 'tools/call', { name: 'ask', arguments: { prompt: 'hi' } })).error.message, /right "chat"/);
   assert.match((await rpc(WHO.chat, 'tools/call', { name: 'status', arguments: {} })).error.message, /needs the admin key/);
+});
+
+test('export and delete of an organisation or a member need the admin right, usage:team is not enough', async () => {
+  for (const [m, p] of [['GET', '/api/orgs/nobody/export'], ['GET', '/api/orgs/nobody/members/x/export'], ['DELETE', '/api/orgs/nobody/data'], ['DELETE', '/api/orgs/nobody/members/x/data']]) {
+    const got = [];
+    for (const h of ASKERS) { const r = await call(m, p, h); await r.text(); got.push(r.status); }
+    assert.deepEqual(got, adminOnly(404), m + ' ' + p);
+  }
 });

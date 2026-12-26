@@ -564,7 +564,7 @@ async function chat(body, ctx, sf) {
   }
   if (!released) named(final.m.id);
   if (final.lowered) kif.max_tokens_lowered = final.lowered; else delete kif.max_tokens_lowered;
-  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion ?? null, Date.now(), teamId(ctx.team), final.g.correct);
+  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion ?? null, Date.now(), teamId(ctx.team), final.g.correct, ctx.keyId);
   Object.assign(kif, { served_by: { model: final.m.id, ...final.resp.lane }, gate: { passed: final.g.ok, correct_checked: !!final.g.correct, ...(final.g.check && { check: final.g.check }), escalations,
     ...(!final.g.ok && { reason: final.g.reason, ...(released && { late: true }) }) }, cost_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved,
     ...(failures.length && { failures }) });

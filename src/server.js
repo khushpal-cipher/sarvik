@@ -1,6 +1,6 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { db } from './db.js';
+import { db, temporary } from './db.js';
 import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS, images, imageTokens } from './pipeline.js';
 import { toOpenAI, toAnthropic, toSse, messagesSink, droppedTools } from './anthropic.js';
 import { checkParams } from './params.js';
@@ -9,9 +9,10 @@ import { available, config, probeOllama, offline, limitsOf } from './upstream.js
 import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
-import { take } from './limits.js';
+import { take, enterCall, leave, alive, ME } from './limits.js';
+import { erase, exportData } from './erase.js';
 import { keysFor, storable, saveProviderKey, dropProviderKey, listProviderKeys } from './secrets.js';
-import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier } from './orgs.js';
+import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier, locked } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
 import { expire, lastUser, semMin } from './semcache.js';
 import { resolveTags } from './tagging.js';
@@ -145,18 +146,18 @@ function limited(a) {
 
 // Calls running at the same moment, per gateway key: KIF_CONCURRENCY (default 64, 0 = off) on the model doors and /mcp.
 // The slot is free again when the answer is out or the client has hung up, whichever comes first.
-// shortcut: in memory, per process, so a crash cannot leave a slot taken; several processes each allow this many
-const running = new Map();
+// Counted in the database (src/limits.js), over every process on it; a process that crashed holds no place.
 const concurrency = () => Number(process.env.KIF_CONCURRENCY ?? 64);
 function enter(a, res, scope) {
-  const max = concurrency(), n = running.get(a?.keyId) ?? 0;
-  const no = badKey(a) ?? (max && n >= max // before the rate limit, so a call refused here does not use up the minute
-    ? [429, `this key already has ${n} calls running, and ${max} is the most: wait for one to end`, 'too_many_concurrent', { 'retry-after': '1' }] : admit(a, scope));
-  if (no) return no;
-  running.set(a.keyId, n + 1);
-  let held = true;
-  const leave = () => { if (!held) return; held = false; const left = running.get(a.keyId) - 1; left ? running.set(a.keyId, left) : running.delete(a.keyId); };
-  res.once('finish', leave); res.once('close', leave);
+  const max = concurrency(), wrong = badKey(a);
+  if (wrong) return wrong;
+  const slot = max ? enterCall(a.keyId, max) : {}; // before the rate limit, so a call refused here does not use up the minute
+  if (slot.n != null) return [429, `this key already has ${slot.n} calls running, and ${max} is the most: wait for one to end`, 'too_many_concurrent', { 'retry-after': '1' }];
+  let held = slot.id != null;
+  const done = () => { if (held) { held = false; leave(slot.id); } };
+  const no = admit(a, scope);
+  if (no) { done(); return no; }
+  res.once('finish', done); res.once('close', done);
   return null;
 }
 
@@ -167,20 +168,25 @@ async function idempotent(req, a, door, body, run) {
   if (a.noStore) throw httpErr(400, 'this key stores no answers (no-store), so an Idempotency-Key has nothing to replay: leave the header out');
   if (key.length > 255) throw httpErr(400, 'Idempotency-Key is over 255 characters');
   const hash = sha(door + JSON.stringify(body));
-  const row = db.prepare('select hash, result from idempotency where team=? and key=? and created>?').get(a.team, key, Date.now() - 864e5);
+  // looked up and taken under one write lock, so two processes cannot both start the call; a key whose process died is free
+  const row = locked(() => {
+    const r = db.prepare('select hash, result, process from idempotency where team=? and key=? and created>?').get(a.team, key, Date.now() - 864e5);
+    if (r && (r.result || alive(r.process))) return r;
+    db.prepare('insert or replace into idempotency (team,key,hash,result,created,key_id,process) values (?,?,?,null,?,?,?)').run(a.team, key, hash, Date.now(), a.keyId, ME);
+    return null;
+  });
   if (row) {
     if (row.hash !== hash) throw httpErr(422, 'Idempotency-Key was already used with a different request body');
     if (!row.result) throw httpErr(409, 'a request with this Idempotency-Key is still running');
     const r = JSON.parse(row.result);
     return { ...r, headers: { ...r.headers, 'idempotent-replayed': 'true' } };
   }
-  db.prepare('insert or replace into idempotency (team,key,hash,result,created) values (?,?,?,null,?)').run(a.team, key, hash, Date.now());
-  const drop = () => db.prepare('delete from idempotency where team=? and key=?').run(a.team, key);
+  const drop = () => db.prepare('delete from idempotency where team=? and key=? and process=?').run(a.team, key, ME);
   try {
     const r = await run();
     // retryable outcomes (429, 5xx) are not pinned: the client should be able to try again under the same key
     if (r.status === 429 || r.status >= 500) drop();
-    else db.prepare('update idempotency set result=? where team=? and key=?').run(JSON.stringify({ ...r, streamed: undefined }), a.team, key); // a replay of a live answer is sent whole
+    else db.prepare('update idempotency set result=? where team=? and key=? and process=?').run(JSON.stringify({ ...r, streamed: undefined }), a.team, key, ME); // a replay of a live answer is sent whole
     return r;
   } catch (e) { drop(); throw e; }
 }
@@ -371,6 +377,7 @@ export function settings() {
     rate_limit: { requests_per_minute_per_key: rpm().own, requests_per_minute_per_team: rpm().team, concurrent_calls_per_key: concurrency() },
     keyless: env.KIF_KEYLESS !== '0' && !offline(),
     offline: offline(),
+    ledger: { temporary },
   };
 }
 
@@ -390,6 +397,16 @@ async function responsesDoor(req, res) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-stream': 'buffered', ...hd });
   res.end(toResponseSse(resp));
 }
+
+// /api/orgs/<name>/export and /data, or the same under /members/<person or id>: whose data, or null for any other path
+const dataOf = (url, end) => { const m = new RegExp(`^/api/orgs/([^/]+)(?:/members/([^/]+))?/${end}$`).exec(url.pathname);
+  return m && { team: decodeURIComponent(m[1]), person: m[2] ? decodeURIComponent(m[2]) : null }; };
+const sendExport = (res, who) => { const text = JSON.stringify(exportData(who), null, 1);
+  res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${SLUG}-export.json"`, 'cache-control': 'no-store' }); res.end(text); };
+// the body is optional: without one, a delete only counts
+const confirmed = async req => Number(req.headers['content-length']) || req.headers['transfer-encoding'] ? (await readJson(req))?.confirm : undefined;
+// both rights: what comes out, or goes, is chats and files as well as usage
+const mine = a => badKey(a) ?? lacks(a, 'chat') ?? lacks(a, 'usage:own') ?? (a.personId ? null : [409, 'this key belongs to no person, so there is no one to export or erase: an admin can do it for the whole organisation', 'invalid_request']);
 
 export const routes = {
   'GET /health': (req, res) => send(res, 200, { ok: true }),
@@ -413,7 +430,7 @@ export const routes = {
   'POST /api/chat/files': async (req, res) => {
     const a = auth(req), no = admit(a) ?? unsaved(a);
     if (no) return fail(res, ...no);
-    const r = await ingestUpload({ ...await readJson(req), team: a.team });
+    const r = await ingestUpload({ ...await readJson(req), team: a.team, keyId: a.keyId });
     send(res, 200, r);
   },
   // Saved chats, per team (src/chats.js): list, open one, save one (created on its first save)
@@ -421,7 +438,7 @@ export const routes = {
   'GET /api/chats/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
     send(res, 200, getChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)))); },
   'PUT /api/chats/*': async (req, res, url) => { const a = auth(req), no = admit(a) ?? unsaved(a); if (no) return fail(res, ...no);
-    send(res, 200, saveChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)), await readJson(req))); },
+    send(res, 200, saveChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)), await readJson(req), a.keyId)); },
   'GET /api/config': (req, res) => send(res, 200, publicConfig()),
   'GET /api/settings': (req, res) => send(res, 200, settings()),
   'GET /api/connectors/github/status': async (req, res) => send(res, 200, await githubStatus(connectorCwd(req))),
@@ -431,7 +448,10 @@ export const routes = {
   // Organisations (src/orgs.js), admin key only: create or re-cap one, add a member with a budget, see spend
   'GET /api/orgs': (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, { data: listOrgs() }); },
   'POST /api/orgs': async (req, res) => { const no = notAdmin(req); if (no) return fail(res, ...no); send(res, 200, saveOrg(await readJson(req))); },
-  'GET /api/orgs/*': (req, res, url) => { const team = decodeURIComponent(url.pathname.slice('/api/orgs/'.length)), no = refused(req, 'usage:team', team);
+  'GET /api/orgs/*': (req, res, url) => {
+    const who = dataOf(url, 'export');
+    if (who) { const no = notAdmin(req); return no ? fail(res, ...no) : sendExport(res, who); }
+    const team = decodeURIComponent(url.pathname.slice('/api/orgs/'.length)), no = refused(req, 'usage:team', team);
     if (no) return fail(res, ...no);
     send(res, 200, { ...getOrg(team), provider_keys: listProviderKeys(team) }); },
   'POST /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
@@ -444,7 +464,9 @@ export const routes = {
     if (!m) return fail(res, 404, 'not found', 'not_found');
     const team = getOrg(decodeURIComponent(m[1])).name; // a key is stored only for an organisation that exists
     send(res, 200, saveProviderKey(team, decodeURIComponent(m[2]), await readJson(req))); },
-  'DELETE /api/orgs/*': (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+  'DELETE /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
+    const who = dataOf(url, 'data');
+    if (who) return send(res, 200, erase(who, await confirmed(req)));
     const m = /^\/api\/orgs\/([^/]+)\/(members|invites|provider-keys)\/([^/]+)$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, ({ members: removeMember, invites: withdrawInvite, 'provider-keys': dropProviderKey })[m[2]](decodeURIComponent(m[1]), decodeURIComponent(m[3]))); },
@@ -462,6 +484,10 @@ export const routes = {
     if (!row) return fail(res, 404, 'no answer with that request_id for this organisation', 'not_found');
     db.prepare('insert or replace into feedback (request, key_id, good, created) values (?,?,?,?)').run(row.id, a.keyId ?? '', +good, Date.now());
     send(res, 200, { request_id, good }); },
+  // Everything this key's person has stored (src/erase.js). DELETE counts first; {"confirm": "<their name>"} erases it, the key included.
+  'GET /v1/me/export': (req, res) => { const a = auth(req), no = mine(a) ?? limited(a); no ? fail(res, ...no) : sendExport(res, { team: a.team, id: a.personId }); },
+  'DELETE /v1/me/data': async (req, res) => { const a = auth(req), no = mine(a); if (no) return fail(res, ...no);
+    send(res, 200, erase({ team: a.team, id: a.personId }, await confirmed(req))); },
   'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
@@ -571,9 +597,6 @@ if (import.meta.main) {
   // localhost by default; set HOST=0.0.0.0 only behind TLS when deploying
   const port = process.env.PORT || 8787, host = process.env.HOST || '127.0.0.1';
   await probeOllama(); setInterval(probeOllama, 60_000).unref(); // Ollama counts only while it answers
-  // a request that was running when the process died can never finish: free its Idempotency-Key instead of a 24 h 409
-  // shortcut: assumes one gateway process per database file; with several, clear only this process's own rows
-  db.prepare('delete from idempotency where result is null').run();
   expire(); setInterval(expire, 3600_000).unref();
   const app = createApp().listen(port, host, () => console.log(`${SLUG} listening on http://${host}:${app.address().port}`)); // real port, also when PORT=0
 }

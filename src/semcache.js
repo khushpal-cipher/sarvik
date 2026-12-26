@@ -13,6 +13,7 @@ const sha = s => createHash('sha256').update(s).digest('hex');
 export function expire(now = Date.now()) {
   db.prepare('delete from answers where created<=?').run(now - TTL);
   db.prepare('delete from idempotency where created<=?').run(now - 864e5);
+  db.prepare('delete from erased where created<=?').run(now - 864e5); // no call runs for a day (erase.js)
 }
 
 const unit = v => { const n = Math.hypot(...v) || 1; return v.map(x => x / n); };
@@ -80,9 +81,9 @@ export async function lookup(key, text, now = Date.now()) {
 }
 
 // Call only after the answer passed its gate.
-export async function store(key, text, response, dataVersion, now = Date.now(), team = null, correct = false) {
+export async function store(key, text, response, dataVersion, now = Date.now(), team = null, correct = false, keyId = null) {
   const e = semMin() ? await embed(text) : { vec: [], embedder: '' };
   db.prepare('delete from answers where key=? and question=?').run(key, sha(text));
-  db.prepare(`insert into answers (key, team, question, numbers, embed, embedder, response, data_version, created, correct)
-    values (?,?,?,?,?,?,?,?,?,?)`).run(key, team, sha(text), sha(key + numbers(text)), JSON.stringify(e.vec), e.embedder, JSON.stringify(response), dataVersion, now, +!!correct);
+  db.prepare(`insert into answers (key, team, question, numbers, embed, embedder, response, data_version, created, correct, key_id)
+    values (?,?,?,?,?,?,?,?,?,?,?)`).run(key, team, sha(text), sha(key + numbers(text)), JSON.stringify(e.vec), e.embedder, JSON.stringify(response), dataVersion, now, +!!correct, keyId);
 }

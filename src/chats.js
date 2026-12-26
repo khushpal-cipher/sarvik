@@ -17,10 +17,11 @@ const cost = (team, id) => {
   const t = costByTag(db, { team: teamId(team), tags: ['feature=' + id] })[0];
   return { requests: t?.requests ?? 0, cost_usd: t?.cost_usd ?? 0 };
 };
-const row = db.prepare('select id, team, title, created, updated, messages, files from chats where id=?');
+const row = db.prepare('select id, team, title, created, updated, messages, files, key_ids from chats where id=?');
 
 // PUT /api/chats/<id>: create the chat on its first save, then update it. Another team's id is a 404, never an overwrite.
-export function saveChat(team, id, { messages, files = [], title } = {}) {
+// key_ids: every key that saved it, the one that started it first (null when that is not known).
+export function saveChat(team, id, { messages, files = [], title } = {}, keyId = null) {
   if (!ID.test(id)) throw bad(400, 'a chat id is "chat-" and up to 40 letters, digits, _ or -');
   if (!Array.isArray(messages)) throw bad(400, '"messages" must be an array');
   if (!Array.isArray(files) || files.some(f => typeof f !== 'string')) throw bad(400, '"files" must be an array of source names');
@@ -29,8 +30,9 @@ export function saveChat(team, id, { messages, files = [], title } = {}) {
   const old = row.get(id), now = Date.now(), t = teamId(team);
   if (old && old.team !== t) throw bad(404, `no chat ${id}`);
   const name = typeof title === 'string' && title.trim() ? title.trim().slice(0, 100) : old?.title && old.title !== 'New chat' ? old.title : titleOf(messages);
-  if (old) db.prepare('update chats set title=?, updated=?, messages=?, files=? where id=?').run(name, now, json, JSON.stringify(files), id);
-  else db.prepare('insert into chats (id, team, title, created, updated, messages, files) values (?,?,?,?,?,?,?)').run(id, t, name, now, now, json, JSON.stringify(files));
+  const keys = JSON.stringify([...new Set([...(old ? JSON.parse(old.key_ids ?? '[null]') : []), keyId])]);
+  if (old) db.prepare('update chats set title=?, updated=?, messages=?, files=?, key_ids=? where id=?').run(name, now, json, JSON.stringify(files), keys, id);
+  else db.prepare('insert into chats (id, team, title, created, updated, messages, files, key_ids) values (?,?,?,?,?,?,?,?)').run(id, t, name, now, now, json, JSON.stringify(files), keys);
   return { id, title: name, created: old?.created ?? now, updated: now, ...cost(team, id) };
 }
 

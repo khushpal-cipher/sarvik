@@ -270,3 +270,24 @@ test("a key without a person counts toward the organisation's cap and is refused
   assert.ok(Math.abs(o.spent_usd - 2 * ONE) < 1e-12 && Math.abs(o.team_keys_spent_usd - ONE) < 1e-12);
   assert.equal(holds(), held, 'a refused call leaves no hold');
 });
+
+// ---- item P6: a host that wipes its database file ----
+test('on a host that wipes /tmp no monthly limit can be set, and the settings say why; anywhere else nothing changes', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs'), { startGateway } = await import('./spawn.js');
+  const dir = mkdtempSync('/tmp/kif-wiped-');
+  const run = async (env, f) => { const gw = await startGateway({ env: { KIF_DB: dir + '/l.db', KIF_ADMIN_KEY: 'adm', ...env }, log: dir + '/log' });
+    const post = async (path, body) => { const r = await fetch(gw.url + path, { method: 'POST', headers: { 'x-admin-key': 'adm', 'content-type': 'application/json' }, body: JSON.stringify(body) }); return [r.status, (await r.json()).error?.code]; };
+    try { await f(post, (await (await fetch(gw.url + '/api/settings')).json()).ledger.temporary); } finally { await gw.stop('SIGTERM'); } };
+  try {
+    await run({ VERCEL: '1' }, async (post, temporary) => {
+      assert.equal(temporary, true);
+      assert.deepEqual(await post('/api/orgs', { name: 'w' }), [200, undefined]);
+      const { spawnSync } = await import('node:child_process'), cli = (...a) => spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/keys.js', ...a], { env: { PATH: process.env.PATH, KIF_DB: dir + '/l.db', VERCEL: '1' }, encoding: 'utf8' });
+      for (const a of [['create', 'w', '--cap', '5'], ['budget', 'w', 'x', '5']]) { const r = cli(...a); assert.equal(r.status, 1); assert.match(r.stderr, /records are temporary/); }
+      assert.equal(cli('create', 'w').status, 0, 'a key without a limit still works');
+      for (const [p, b] of [['/api/orgs', { name: 'w' }], ['/api/orgs/w/members', { person: 'x' }], ['/api/orgs/w/invites', { person: 'y' }], ['/api/keys', { team: 'w' }]])
+        assert.deepEqual(await post(p, { ...b, monthly_cap_usd: 5 }), [409, 'temporary_records'], p);
+    });
+    await run({}, async (post, temporary) => { assert.equal(temporary, false); assert.deepEqual(await post('/api/orgs', { name: 'w', monthly_cap_usd: 5 }), [200, undefined]); });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

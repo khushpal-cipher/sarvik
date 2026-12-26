@@ -32,6 +32,8 @@ ${table(['Route', 'What it does', 'Key'], [
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
   [c('GET /v1/me'), `What this key may do and what it has left this month. See <a href="/docs/keys#me">What a key has left</a>.`, 'gateway key'],
+  [`${c('GET /v1/me/export')}, ${c('DELETE /v1/me/data')}`, `Take out, or erase, everything this key's person has stored. See <a href="/docs/keys#data">Export and erase</a>.`, 'gateway key'],
+  [`${c('GET /api/orgs/{name}/export')}, ${c('DELETE /api/orgs/{name}/data')}`, `The same for an organisation, or for one member under ${c('/members/{person}')}. See <a href="/docs/keys#data">Export and erase</a>.`, 'admin key'],
   [`${c('POST /api/keys')}, ${c('POST /api/keys/{prefix}/revoke')}`, `Make or revoke a key. See <a href="/docs/keys#rights">What a key may do</a>.`, 'admin key'],
   [c('GET /api/stats'), 'The ledger totals behind the dashboard.', 'admin key'],
   [`${c('GET /api/config')}, ${c('GET /api/settings')}`, 'Models, prices, providers and the settings in use. No secret values, only the names of the variables.', 'none'],
@@ -74,7 +76,7 @@ ${table(['Status', 'Code', 'When'], [
   ['429', c('quota_exceeded'), `The monthly cap of the key is reached, or this call's worst case does not fit in what is left of it; no provider was called. See <a href="/docs/organisations#refusals">Refusals</a>. ${c('retry-after')} is the number of seconds to the first of next month, UTC.`],
   ['429', c('rate_limited'), `More than ${c('KIF_RPM')} requests a minute for this person over all their keys, or for a key that belongs to no person, or more than ${c('KIF_TEAM_RPM')} for the whole workspace (each 600 unless set, 0 turns it off). The message says which; ${c('retry-after')} says when a request passes again.`],
 ])}
-<p>At most ${c('KIF_CONCURRENCY')} calls of one key run at the same moment (default 64, 0 turns it off). One more gets a 429 ${c('too_many_concurrent')} with ${c('retry-after: 1')}. The place is free again when the answer is out or the client has hung up. Each gateway process keeps this count for itself.</p>
+<p>At most ${c('KIF_CONCURRENCY')} calls of one key run at the same moment (default 64, 0 turns it off). One more gets a 429 ${c('too_many_concurrent')} with ${c('retry-after: 1')}. The place is free again when the answer is out or the client has hung up. Gateway processes that share one database file share this count, and a process that crashed holds no place.</p>
 <p>The rate limit is counted in the ledger file: a restart does not clear it, and gateway processes on the same file share it. It looks at the last 60 seconds, so a burst around the change of minute does not get twice the number.</p>
 ${h2('rights', 'What a key may do')}
 ${table(['Right', 'Opens'], [
@@ -87,6 +89,10 @@ ${table(['Right', 'Opens'], [
 ${pre(`
 curl -X POST ${BASE}/api/keys -H "x-admin-key: $KIF_ADMIN_KEY" \\
   -H "content-type: application/json" -d '{"team": "acme", "scopes": ["admin"]}'`)}
+${h2('data', 'Export and erase')}
+<p>${c('GET /v1/me/export')} returns one JSON file with what this key's person has stored: the chats they started, their files, cached answers, saved replies, marks, ledger rows and their own record. ${c('DELETE /v1/me/data')} counts the same things and erases nothing; send it again with ${c('{"confirm": "<the exact name>"}')} to erase them in one transaction, their keys included. That cannot be undone. Both need the rights ${c('chat')} and ${c('usage:own')}, and a key that belongs to a person.</p>
+<p>With the admin key, ${c('/api/orgs/{name}/export')} and ${c('/api/orgs/{name}/data')} do it for a whole organisation, and ${c('/api/orgs/{name}/members/{person}/export')} and ${c('.../data')} for one member. When two people have had the same name, the answer is a ${c('409')} with both ids to choose from.</p>
+<p>Ledger rows stay, because spending must still add up: they keep the model, tokens and amounts, and lose the person, key, tags and every field taken from the request. ${c('not_covered')} counts what cannot be tied to the person: chats a colleague started and they wrote in, and records from before the key was kept with them. Those go only with the whole organisation. Erasing does not reach backups, files you exported, what a model provider kept, or names in ${c('sources.json')}.</p>
 ${h2('me', 'What a key has left')}
 <p>${c('GET /v1/me')} returns the key's team, person, rights and ${c('expires_at')}, when the month ends (${c('resets_at')}), and for the key and its person: ${c('monthly_cap_usd')}, ${c('spent_usd')}, ${c('held_usd')} (what running calls could still cost) and ${c('left_usd')}. Left is the cap minus the other two; without a cap it is ${c('null')}. An answer of a key with a cap also carries ${c(H + 'cap-left-usd')}: the smaller of what the key and its person have left. On a live stream it is what was left when the stream began.</p>
 ${h2('admin', 'The admin key')}
@@ -240,6 +246,7 @@ ${table(['Status', 'Code', 'Meaning'], [
   ['401', `${c('authentication_error')}, ${c('key_expired')}`, 'The key.'],
   ['402', c('rate_limited'), 'The keyless tier is over its limit.'],
   ['404', c('model_not_found'), 'No model here has that name. GET /v1/models lists the ids.'],
+  ['409', c('temporary_records'), 'A monthly limit was set on a serverless host that wipes the database file between starts: it would forget what was spent.'],
   ['413', c('payload_too_large'), 'The body is over the size limit; the message says which.'],
   ['415', c('unsupported_media_type'), 'The body is not JSON.'],
   ['422', c('gate_failed'), `No rung produced valid JSON, or no rung passed under ${c('strict')}.`],

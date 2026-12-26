@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { db } from '../src/db.js';
+import { db, temporary } from '../src/db.js';
 import { issueKey, listKeys, revokeKey, personFor, scopesOf } from '../src/orgs.js';
 
 // node scripts/keys.js create <team> [--person <name>] [--cap <usd a month>] [--expires <YYYY-MM-DD or ISO time>] [--scopes chat,usage:own,usage:team,admin] [--min-tier 0|1|2] [--no-store | --cache exact]
@@ -10,7 +10,9 @@ const { positionals: [cmd, team, person, amount], values: o } = parseArgs({ allo
   options: { cap: { type: 'string' }, expires: { type: 'string' }, person: { type: 'string' }, scopes: { type: 'string' }, 'min-tier': { type: 'string' }, 'no-store': { type: 'boolean' }, cache: { type: 'string' } } });
 const orExit = f => { try { return f(); } catch (e) { console.error(e.message); process.exit(1); } };
 const usage = m => { console.error(m + '\nusage: node scripts/keys.js create <team> [--person alice] [--cap 25] [--expires 2027-01-31] [--scopes chat,usage:own] [--min-tier 1] [--no-store | --cache exact]\n       node scripts/keys.js budget <team> <person> <usd a month | none>\n       node scripts/keys.js list [team]\n       node scripts/keys.js revoke <prefix or key id>'); process.exit(1); };
-const money = (v, what) => { const n = Number(v); if (v == null || v === '' || !(n >= 0)) usage(what + ' must be a number of USD, 0 or more'); return n; };
+const money = (v, what) => { const n = Number(v); if (v == null || v === '' || !(n >= 0)) usage(what + ' must be a number of USD, 0 or more');
+  if (temporary) { console.error('records are temporary on this host, so it would forget what was spent: a monthly limit needs a host that keeps the database file'); process.exit(1); }
+  return n; };
 const addPerson = (t, p) => {
   if (!p.trim() || p.length > 100) usage('person must be 1 to 100 characters');
   return personFor(t, p);

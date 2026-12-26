@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { db } from './db.js';
 
 // Requests a minute, counted in the ledger file, so a restart keeps the count and every process on that file shares it.
@@ -31,3 +33,37 @@ export function take(limits, now = Date.now()) {
     return no;
   } catch (e) { db.exec('rollback'); throw e; }
 }
+
+// Which gateway processes work on this file: each says so every 5 seconds. One that is gone (its number on this machine
+// is free, or it has been silent for a minute) holds nothing: not a place among a key's running calls, not an Idempotency-Key.
+// shortcut: a process that was asleep for over a minute counts as gone until its next sign, so one call too many can pass
+db.exec(`create table if not exists processes (id text primary key, seen integer not null);
+create table if not exists running (id integer primary key autoincrement, key_id text not null, process text not null)`);
+export const ME = `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
+const seen = db.prepare('select seen from processes where id=?'), say = db.prepare('insert or replace into processes (id, seen) values (?,?)');
+const beat = () => { try { say.run(ME, Date.now()); } catch { /* the file is locked or gone: the next one tells */ } };
+db.prepare('delete from processes where seen<?').run(Date.now() - 864e5);
+beat(); setInterval(beat, 5000).unref();
+export function alive(id, now = Date.now()) {
+  if (id === ME) return true;
+  if (!id || !((seen.get(id)?.seen ?? 0) > now - 60_000)) return false;
+  const [host, pid] = id.split(':');
+  if (host !== hostname()) return true;
+  if (+pid === process.pid) return false; // this process has its number now, as after every restart of a container
+  try { process.kill(+pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+// A place among the calls this key has running, counted over every process: { id } to give back with leave(), or { n } when
+// all max are taken.
+export function enterCall(keyId, max) {
+  db.exec('begin immediate');
+  try {
+    const rows = db.prepare('select id, process from running where key_id=?').all(keyId), gone = new Set([...new Set(rows.map(r => r.process))].filter(p => !alive(p)));
+    for (const p of gone) db.prepare('delete from running where process=?').run(p);
+    const n = rows.filter(r => !gone.has(r.process)).length;
+    const out = n >= max ? { n } : { id: db.prepare('insert into running (key_id, process) values (?,?)').run(keyId, ME).lastInsertRowid };
+    db.exec('commit');
+    return out;
+  } catch (e) { db.exec('rollback'); throw e; }
+}
+export const leave = id => { db.prepare('delete from running where id=?').run(id); };

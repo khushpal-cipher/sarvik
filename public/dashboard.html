@@ -21,6 +21,7 @@
   </form>
   </header>
 
+  <p id="temporary" class="note" hidden><strong>Records are temporary on this host.</strong> It wipes the database file between starts, so these figures, saved chats and keys do not last, and monthly limits are refused. Run the gateway where its file is kept to rely on them.</p>
   <p id="status" role="status" aria-live="polite"></p>
 
   <section aria-labelledby="h-totals">
@@ -147,6 +148,7 @@ function motion() {
   import('/assets/motion.js').then(m => m.scan());
 }
 
+fetch('/api/settings').then(r => r.json()).then(s => { $('temporary').hidden = !s.ledger.temporary; }).catch(() => {});
 $('login').addEventListener('submit', e => { e.preventDefault(); sessionStorage.setItem('kif_admin', $('key').value); load(); });
 load();
 </script>

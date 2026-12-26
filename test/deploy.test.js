@@ -14,7 +14,7 @@ const root = new URL('..', import.meta.url).pathname, KEY = 'kif_deploy_test_key
 const addKey = file => { const db = new DatabaseSync(file); db.prepare('insert into keys (hash, team, created) values (?,?,?)').run(crypto.createHash('sha256').update(KEY).digest('hex'), 'team', Date.now()); db.close(); };
 const ask = (url, content) => fetch(url + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
   body: JSON.stringify({ model: 'kif/gpt-oss-20b', messages: [{ role: 'user', content }] }) }).then(async r => { await r.text(); return r.status; });
-const totals = file => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare('select count(*) n, max(id) last, sum(actual_usd) usd from requests').get(); } finally { db.close(); } };
+const totals = file => { const db = new DatabaseSync(file, { readOnly: true }); db.exec('pragma busy_timeout = 5000'); try { return db.prepare('select count(*) n, max(id) last, sum(actual_usd) usd from requests').get(); } finally { db.close(); } };
 
 test('backup while the gateway writes: whole, private, equal to the ledger at one moment, and a gateway starts on it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'kif-backup-')), live = join(dir, 'ledger.db'), copy = join(dir, 'copy.db');
@@ -30,7 +30,7 @@ test('backup while the gateway writes: whole, private, equal to the ledger at on
     await new Promise(r => setTimeout(r, 150));
     busy = false;
     assert.ok((await writers).flat().every(s => s === 200), 'no request failed because of the backup');
-    const c = totals(copy), db = new DatabaseSync(live, { readOnly: true });
+    const c = totals(copy), db = new DatabaseSync(live, { readOnly: true }); db.exec('pragma busy_timeout = 5000');
     const then = db.prepare('select count(*) n, max(id) last, sum(actual_usd) usd from requests where id<=?').get(c.last);
     db.close();
     assert.deepEqual(c, then, 'the copy is the ledger as it was at one moment');

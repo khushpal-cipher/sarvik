@@ -63,7 +63,7 @@ export async function readable(names, who) {
 export async function sync(adapter, config, { env = process.env } = {}) {
   const a = source(adapter);
   // ownership and access are recorded first, so a tightened access list holds even if this sync then fails
-  if (adapter.type) { claim(config.name, adapter.type, config.access); synced.set(adapter.type, a); }
+  if (adapter.type) { claim(config.name, adapter.type, config.access, config.keyId); synced.set(adapter.type, a); }
   const conn = await a.connect(config, { env });
   const known = currentVersions(config.name), docs = [];
   for (const item of await a.list(conn)) {

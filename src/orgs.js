@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db } from './db.js';
+import { db, temporary } from './db.js';
 import { personId, monthStart, orgSpent } from './ledger.js';
 import { KEY_PREFIX } from './brand.js';
 
@@ -9,13 +9,14 @@ import { KEY_PREFIX } from './brand.js';
 // together in reserve() under one write lock. Spend shown here is read from the ledger's own rows this month.
 const bad = (status, message, code = status === 404 ? 'not_found' : 'invalid_request') => Object.assign(new Error(message), { status, code });
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const locked = f => { db.exec('begin immediate'); try { const r = f(); db.exec('commit'); return r; } catch (e) { db.exec('rollback'); throw e; } };
+export const locked = f => { db.exec('begin immediate'); try { const r = f(); db.exec('commit'); return r; } catch (e) { db.exec('rollback'); throw e; } };
 const NAME = /^[\w][\w .-]{0,99}$/;
 const name = (v, what) => { const s = String(v ?? '').trim(); if (!NAME.test(s)) throw bad(400, `${what} must be 1 to 100 letters, digits, spaces or . _ -`); return s; };
 const cap = v => {
   if (v == null || v === '') return null;
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) throw bad(400, '"monthly_cap_usd" must be a number of dollars, 0 or more, or null for no cap');
+  if (temporary) throw bad(409, 'records are temporary on this host, so it would forget what was spent: a monthly limit needs a host that keeps the database file', 'temporary_records');
   return n;
 };
 // What a key may do. A key made before rights existed, or without naming any, gets the first two.

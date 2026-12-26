@@ -1,7 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { DB_FILE } from './brand.js';
 
-export const db = new DatabaseSync(process.env.KIF_DB || DB_FILE);
+const file = process.env.KIF_DB || DB_FILE;
+export const db = new DatabaseSync(file);
+// A serverless host wipes /tmp between starts: what is recorded there does not last, so no monthly limit can rest on it.
+export const temporary = !!(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) && /^(\/private)?\/tmp\//.test(file);
 // Another process holding the write lock (a budget hold, a ledger write) is waited for, not an error.
 db.exec('pragma busy_timeout = 5000');
 // Deleted rows are overwritten in the file, so an expired answer is gone, not only unlisted.
@@ -52,7 +55,8 @@ create table if not exists sources (name text primary key, type text not null, a
 if (db.prepare('pragma table_info(requests)').all().some(x => x.name === 'verified')) try { db.exec('alter table requests rename column verified to form_ok'); } catch (e) { if (!/no such column/.test(e.message)) throw e; }
 // Columns added after v1: added in place so an existing ledger file needs no migration step.
 const has = (t, c) => db.prepare(`pragma table_info(${t})`).all().some(x => x.name === c);
-for (const [t, c, type] of [['chats', 'summary', 'text'], ['requests', 'correct_checked', 'integer'], ['answers', 'correct', 'integer'], ['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
+// key_id(s): the key that stored it, so one person's data can be found (erase.js). process: who is working on it (limits.js).
+for (const [t, c, type] of [['chats', 'key_ids', 'text'], ['sources', 'key_id', 'text'], ['answers', 'key_id', 'text'], ['idempotency', 'key_id', 'text'], ['idempotency', 'process', 'text'], ['chats', 'summary', 'text'], ['requests', 'correct_checked', 'integer'], ['answers', 'correct', 'integer'], ['requests', 'correlation_id', 'text'], ['requests', 'attempts', 'text'],
   ['keys', 'monthly_cap_usd', 'real'], ['keys', 'expires_at', 'integer'],
   ['keys', 'person_id', 'text'], ['keys', 'prefix', 'text'], ['keys', 'revoked', 'integer'], ['people', 'removed', 'integer'], ['requests', 'person_id', 'text'], ['requests', 'sources', 'text'], ['keys', 'scopes', 'text'], ['keys', 'min_tier', 'integer'], ['keys', 'no_store', 'integer'], ['keys', 'cache', 'text'], ['reservations', 'key_id', 'text'], ['reservations', 'team', 'text'], ['documents', 'embedder', 'text'], ['requests', 'endpoint', 'text'], ['requests', 'tool_trail', 'text'], ['requests', 'compression', 'text'], ['requests', 'tokens_est', 'integer'], ['requests', 'session_id', 'text']]) {
   // two processes opening a new file together can both see the column missing; the second add is harmless

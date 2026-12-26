@@ -1,5 +1,6 @@
 {
   "default": "auto",
+  "prefer_measured": true,
   "tasks": { "code": "qwen3.8-27b", "json": "gpt-oss-20b", "agent_step": "gpt-oss-120b", "text": "auto" },
   "on_failure": "next_tier",
   "max_rungs": 3

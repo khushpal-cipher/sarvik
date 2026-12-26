@@ -31,7 +31,7 @@
 
   <section aria-labelledby="h-levers">
     <h2 id="h-levers">Savings by lever</h2>
-    <p class="note">Counted on answers that passed their check, at list prices; spend that failed or was not checked is in Totals and saves nothing here. Compression is counted on its own and never added in, so no dollar is counted twice.
+    <p class="note">Counted only on answers that a real check called correct (a sum worked out again, or your own tests), at list prices. Every other answer saves nothing here, however good it may be. Compression is counted on its own and never added in, so no dollar is counted twice.
       Its token counts before compression are estimates; after is the provider's own count.</p>
     <div class="cards" id="levers"></div>
     <div class="wrap"><table id="compressed"></table></div>
@@ -85,7 +85,7 @@ function render(s) {
   const t = s.totals;
   $('cards').replaceChildren(...[
     ['Paid', usd(t.actual_usd), true], [`Same answers at ${t.baseline_models.join(', ') || 'baseline'} list price`, usd(t.baseline_usd)],
-    ['Spend that failed or was not checked', t.unverified_spend_pct + '%'], ['Requests that failed or were not checked', `${int(t.unverified_requests)} of ${int(t.requests)}`], ['Cache hit', t.cache_hit_pct + '%'],
+    ['Spend not checked for correctness', t.unverified_spend_pct + '%'], ['Requests not checked for correctness', `${int(t.unverified_requests)} of ${int(t.requests)}`], ['Requests that failed or had no check', `${int(t.failed_requests)} of ${int(t.requests)}`], ['Cache hit', t.cache_hit_pct + '%'],
     ['Escalation', t.escalation_pct + '%'], ['Latency added', t.avg_overhead_ms + ' ms'],
   ].map(([l, v, main]) => {
     const d = document.createElement('div'); d.className = 'card' + (main ? ' main' : '');
@@ -113,15 +113,15 @@ function render(s) {
   table($('people'), ['Team', 'Person', 'Monthly budget', 'Spent this month', 'Left', 'Requests'], s.people.map(p => [p.team, p.person,
     p.monthly_cap_usd == null ? 'no limit' : usd(p.monthly_cap_usd), usd(p.spent_usd),
     p.monthly_cap_usd == null ? '' : p.spent_usd >= p.monthly_cap_usd ? 'budget reached' : usd(p.monthly_cap_usd - p.spent_usd), Number(p.requests)]), 'People and their monthly budgets');
-  table($('tags'), ['Tag', 'Requests', 'Actual cost', 'Failed or not checked', 'Saved, checked only'], s.by_tag.map(x => [x.tag, Number(x.requests), usd(x.cost_usd), usd(x.unchecked_usd), usd(x.saved_usd)]), 'Cost by tag');
-  table($('models'), ['Model', 'Requests', 'Actual cost', 'Failed or not checked', 'Saved, checked only'], s.by_model.map(x => [x.model ?? '(failed)', ...grp(x)]), 'Cost by model');
+  table($('tags'), ['Tag', 'Requests', 'Actual cost', 'Not checked for correctness', 'Saved, checked correct only'], s.by_tag.map(x => [x.tag, Number(x.requests), usd(x.cost_usd), usd(x.unchecked_usd), usd(x.saved_usd)]), 'Cost by tag');
+  table($('models'), ['Model', 'Requests', 'Actual cost', 'Not checked for correctness', 'Saved, checked correct only'], s.by_model.map(x => [x.model ?? '(failed)', ...grp(x)]), 'Cost by model');
   const src = r => JSON.parse(r.sources || '[]').map(x => `${x.title} (${x.source}, v ${x.version})`).join('; ');
   const API = { openai: 'chat completions', anthropic: 'messages', responses: 'responses', mcp: 'MCP' };
   const tools = r => { const t = r.tool_trail && JSON.parse(r.tool_trail); if (!t) return '';
     return [...t.called.map(c => `asked ${c.name} (${c.id})`), ...t.results.map(c => `result for ${c.name ?? 'a tool'} (${c.id})`)].join('; ') || `offered ${t.offered.join(', ')}`; };
-  table($('recent'), ['Time', 'Team', 'API', 'Served by', 'Tool calls', 'Sources used', 'Why this route', 'Cost', 'Saved, checked only'], s.recent.map(r => [
+  table($('recent'), ['Time', 'Team', 'API', 'Served by', 'Tool calls', 'Sources used', 'Why this route', 'Cost', 'Answer', 'Saved, checked correct only'], s.recent.map(r => [
     new Date(r.ts).toLocaleString(), r.team ?? '', API[r.endpoint] ?? '', r.cache_hit ? 'cache' : (r.served_model ?? 'failed') + (r.gate_failed ? ' (gate failed)' : ''),
-    tools(r), src(r), r.route_reason ?? '', usd(r.actual_usd), usd(r.saved_usd)]), 'Recent requests');
+    tools(r), src(r), r.route_reason ?? '', usd(r.actual_usd), r.correct_checked ? 'checked correct' : r.form_ok ? 'form checked only' : 'failed or no check', usd(r.saved_usd)]), 'Recent requests');
 }
 
 async function load() {

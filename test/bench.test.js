@@ -76,3 +76,20 @@ test('every task type appears, and a failed request is counted, not hidden', () 
   for (const t of Object.keys(a.by_type)) assert.match(md, new RegExp(`\\| ${t.replace('.', '\\.')} \\|`));
   assert.equal(md.match(/<!-- bench:replay -->/g).length, 1, 'a second run replaces its section');
 });
+
+// ---- item 80: the rule for "same quality", fixed before any run ----
+test('the known range for known pass and fail lists; equal rates on 150 tasks do not show the same quality', async () => {
+  const { range, compare } = await import('../scripts/eval.mjs');
+  const list = (k, n) => Array.from({ length: n }, (_, i) => i < k), near = (x, y) => assert.ok(Math.abs(x - y) < 0.0006, `${x} is not ${y}`);
+  // Newcombe 1998, table II: 56/70 against 48/80 -> 0.0524 to 0.3339 (method 10)
+  const c = compare(list(56, 70), list(48, 80));
+  near(c.low, 0.0524); near(c.high, 0.3339);
+  const [lo, hi] = range(81, 263); // his table I: 0.2553 to 0.3662
+  near(lo, 0.2553); near(hi, 0.3662);
+  const same = compare(list(120, 150), list(120, 150));
+  assert.equal(same.verdict, 'not shown');
+  assert.ok(same.low < -0.08 && same.low > -0.11, 'plus or minus 9 points');
+  assert.equal(compare(list(800, 1000), list(800, 1000)).verdict, 'same quality');
+  assert.equal(compare(list(700, 1000), list(800, 1000)).verdict, 'not shown');
+  assert.equal(compare([], []).verdict, 'not shown');
+});

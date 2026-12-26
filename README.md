@@ -1,6 +1,6 @@
 # Sarvik — AI cost gateway
 
-One OpenAI- and Anthropic-compatible endpoint that routes each request to the cheapest free open-weight model that passes a quality check, escalates on failure, caches repeat answers when freshness is provable, and records cost vs a baseline per PR/ticket/feature.
+One OpenAI- and Anthropic-compatible endpoint that routes each request to a cheap open-weight model, checks the form of the answer, tries a stronger model when that fails, caches repeat answers when freshness is provable, and records cost vs a baseline per PR/ticket/feature.
 
 ## Requirements and setup
 
@@ -86,7 +86,7 @@ Add this to `~/.claude/settings.json` (every project) or a project's `.claude/se
 }
 ```
 
-It shows one line such as `sarvik: 33 req · paid $0.013545 · the same answers at claude-sonnet-5-5 list price $0.086706 · failed or unchecked 12 of 33, 85.8% of spend · quality not compared · cache 6.1% · escalation 32.3%`, or `sarvik: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
+It shows one line such as `sarvik: 33 req · paid $0.013545 · the same answers at claude-sonnet-5-5 list price $0.086706 · failed or unchecked 12 of 33, 85.8% of spend · not checked for correctness 33 of 33, 100% · quality not compared · cache 6.1% · escalation 32.3%`, or `sarvik: no requests yet`. What it runs: one read-only query of the ledger file in that folder (about 45 ms on a small ledger); it does not need the gateway to be running and makes no network call. How often: Claude Code runs it at session start and after each new message (debounced to 300 ms), and `refreshInterval` re-runs it every 15 seconds while idle so requests from other tools show up too. Claude Code passes session JSON on stdin; this script ignores it. The totals cover every key and team in that ledger.
 
 ## Use from Codex
 
@@ -167,13 +167,13 @@ With the quality gate on (the default), `"stream": true` is live on all three do
 | Anything, with gate: strict | held | next model | next model |
 | Anything, with gate: off | live | not checked | not checked |
 
-Once a byte is out, no other model can take over. The whole answer is still checked at the end: a failure is reported in the last event (`gate.passed: false`, `gate.late: true`) and recorded with `verified = 0` and a saving of 0. Send `x-sarvik-gate: strict` if you would rather wait than show an answer that fails. The header `x-sarvik-stream` says `live`, or `buffered` when the answer was held whole.
+Once a byte is out, no other model can take over. The whole answer is still checked at the end: a failure is reported in the last event (`gate.passed: false`, `gate.late: true`) and recorded with `form_ok = 0` and a saving of 0. Send `x-sarvik-gate: strict` if you would rather wait than show an answer that fails. The header `x-sarvik-stream` says `live`, or `buffered` when the answer was held whole.
 
 While a stream is quiet the gateway sends a keep-alive every 15 seconds (`KIF_KEEPALIVE_MS`). A stream that breaks ends in an error event, never in `[DONE]`.
 
 For a stream with no checks at all, turn the gate off on `/v1/chat/completions` with `x-sarvik-gate: off` and `"stream": true`. The routed model's own deltas then pass straight through as they arrive (header `x-sarvik-stream: raw`), followed by a last chunk with `usage`, `cost` and `sarvik`. The price of that: no quality gate, so no escalation on a bad answer, no cache, and no saving claimed for the request (the ledger row is marked unverified with a saving of 0). The budget still holds: the model's worst case is reserved before the call, and if the provider sends no usage the row is charged that worst case. `/v1/responses` (and `/responses`) takes the same header and streams the same deltas as Responses events (`response.output_text.delta`, `response.function_call_arguments.delta`, then `response.completed` with `usage` and `cost`). `x-sarvik-gate: off` without `"stream": true`, with an `Idempotency-Key`, or on `/v1/messages` is refused with a 400; that door always runs the gate.
 
-**Auto with the gate off is allowed, and marked.** With `sarvik/auto` and `x-sarvik-gate: off`, the router still picks the model, but nothing checks the answer and nothing can escalate: you get the routed model's first answer, unverified. Every such response carries `x-sarvik-warning` and a `warning` field in its last chunk saying so, and the ledger row keeps `verified = 0` and the route reason. Pin a model or leave the gate on if you need the answer checked.
+**Auto with the gate off is allowed, and marked.** With `sarvik/auto` and `x-sarvik-gate: off`, the router still picks the model, but nothing checks the answer and nothing can escalate: you get the routed model's first answer, unverified. Every such response carries `x-sarvik-warning` and a `warning` field in its last chunk saying so, and the ledger row keeps `form_ok = 0` and the route reason. Pin a model or leave the gate on if you need the answer checked.
 
 ## Models
 
@@ -202,6 +202,17 @@ Model ids from `models.json`:
 
 A response is cached only when the request declares no tools and sends `x-sarvik-data-version`. Otherwise it is always a miss, by design.
 
+For work where the same call should get the same answer, make a key with `--cache exact` (or `"cache": "exact"` on `POST /api/keys`). Then no header is needed: a call with that key that is the same as an earlier one of its team in every field, has no tools and a temperature of 0 or none, gets the stored answer for up to 7 days. The answer says so (`cache.hit: true`, `x-sarvik-cache: hit`) and costs 0.
+
+The ledger holds no text: a row has models, token counts, costs, tags and rule names, never a prompt or an answer. Text is kept in four other places in the same database file, and nowhere else:
+
+- cached answers, for 7 days (the question only as a hash);
+- answers under an `Idempotency-Key`, for 24 hours;
+- chats and files saved from the chat page, until you delete the file;
+- documents you ingest.
+
+Expired rows are deleted at start and every hour, and overwritten in the file. A key made with `--no-store` (or `"no_store": true` on `POST /api/keys`) stores none of the first three: no cache, no replay, no saved chats or files.
+
 ## Context compression
 
 Older passages that don't relate to the current question are dropped, and the ones kept are byte-identical. System messages, tool results, the last message and short constraint lines ("must", "only", "JSON"…) are never touched. The cache still keys on the original messages. Turn it on per request with `x-sarvik-compress: 1`, or for every request with `KIF_COMPRESS=1`.
@@ -214,7 +225,9 @@ Off by default. Turn it on per request with `x-sarvik-tool-search: 1`, or for ev
 
 ## Semantic cache
 
-Cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs cosine ≥ `KIF_SEM_MIN` (0.82) and the same numbers in both questions, so "order 12" never answers "order 45". It is on whenever the request has no tools and sends `x-sarvik-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
+Off by default since 2026-12-24. Without it, only a question in the same words gets the stored answer. On 200 pairs of questions (`eval/tasks/pairs.jsonl`, half the same meaning, half close but different), the built-in embedder gave the wrong stored answer for 3 of 100 at every limit from 0.80 to 0.99 and recognised none of the 100 rewordings; `potion-base-8M` was wrong for 27 of 100 at the old limit of 0.82. `node scripts/eval.mjs --pairs` prints the table. Ollama's embeddings were not measured.
+
+Turn it on with `KIF_SEM_MIN`, a limit between 0 and 1. Then cached answers are matched by meaning, using Ollama embeddings when `KIF_EMBED_URL` (default `http://127.0.0.1:11434`, model `KIF_EMBED_MODEL` or `nomic-embed-text`) answers, otherwise a built-in hashing embedder. A hit needs a similarity of at least `KIF_SEM_MIN` and the same numbers in both questions, so "order 12" never answers "order 45". It is used whenever the request has no tools and sends `x-sarvik-data-version`; set `KIF_EMBED_URL=off` to always use the built-in embedder.
 
 ## Automatic tags
 
@@ -222,11 +235,17 @@ Sarvik reads the branch, last commit and GitHub remote of the directory you name
 
 ## Terminal status
 
+`npm run models:check` compares `models.json` with each provider's own list: ids that are gone, models that are new, prices and limits that changed. It changes nothing; it exits with 1 when something differs and 2 when a list could not be read.
+
 `npm run status` prints requests, what was paid, the same answers at the baseline model's list price, how much failed or was never checked, cache hit, escalation, gate failures, model mix, cost per PR/ticket/feature and the last 12 requests with the rule that picked each model. Flags: `--db`, `--since 1h`, `--tag pr=431`, `--watch 5`, `--oneline`, `--json`, `--no-color`.
 
 ## Per-task model policy
 
 `task-policy.json` maps a task (`code`, `json`, `agent_step`, `text`) to a model before the router runs, and climbs to the next tier (max 3 rungs) on a failed gate or a 429/5xx/timeout. Every `route_reason` starts with the rule, e.g. `policy:code->qwen3.8-27b`, `override:header->gpt-oss-120b`, plus `fallback:rate_limited qwen3.8-27b->gpt-oss-120b` when it moves. Set the task with `x-sarvik-task: code` or `model: "sarvik/task:code"`, and override with `x-sarvik-model: sarvik/<id>` or `model: "sarvik/<id>"`.
+
+Auto ranks models by what was measured. `node scripts/train-router.mjs` reads the graded answers in `eval/results` and writes `router-weights.json`: per kind of work, how often each model was right and what a right answer cost. Auto starts with the cheapest right answer among the models that were right on at least 85% of at least 20 tasks. The script also trains a small model that guesses from the prompt whether the cheapest model will be wrong, prints how often it is right about answers it did not see, and leaves it out when it is no better than a plain guess. Marks from `POST /v1/feedback` (the two buttons under a chat reply) count when you pass `--db <ledger>`, at most three per key, kind and model. Without the file, or with `KIF_ROUTER=tiers`, Auto goes by its hand-set score and the tiers.
+
+A chat over about 6,000 tokens (`KIF_SUMMARY_OVER`) goes to the model as a summary of the older messages plus the newest ones word for word, when the call names a saved chat in `x-sarvik-summary`; the chat page does. A summary with a number, code or name that is not in the chat is refused and the whole chat is sent. It can still leave something out: see the long chats in `EVAL.md`.
 
 ## MCP server
 
@@ -266,11 +285,11 @@ Open http://127.0.0.1:8787/dashboard and enter `KIF_ADMIN_KEY`.
 ```
 
 - **Google Docs and Sheets** need an OAuth client from the Google Cloud console with the Docs and Sheets APIs on and the `documents.readonly` and `spreadsheets.readonly` scopes, plus a refresh token: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`. Or `GOOGLE_APPLICATION_CREDENTIALS` naming a service account key file the documents are shared with. A Doc is refetched only when its `revisionId` changes; Sheets has no revision id without the Drive API, so each row's text is compared instead (one document per row, keyed by the first column).
-- **S3** needs an IAM access key with `s3:ListBucket` and `s3:GetObject` on the one bucket: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. An object is refetched only when its ETag changes. Only text objects (`.md`, `.txt`, `.html`, `.json`, `.csv`) up to 1 MB are read.
+- **S3** needs an IAM access key with `s3:ListBucket` and `s3:GetObject` on the one bucket: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. A bucket that is open to everyone needs no key: add `"public": true` and requests go unsigned. An object is refetched only when its ETag changes. Only text objects (`.md`, `.txt`, `.html`, `.json`, `.csv`) up to 1 MB are read.
 
 **Who may read a source.** A source with no access list is closed to everyone until one is set: no key can retrieve its documents. Add `"access": { "teams": ["<team>"], "people": [{ "team": "<team>", "person": "<name>" }] }` to a source to limit it: a listed team lets every key of that team read it, a listed person only that person's keys. Each sync records which source type owns the source name; at request time the gateway asks that owner, for this person, before any of its documents are retrieved, and a source name with no recorded owner is never retrieved. A ledger made before this check has no owners or access lists recorded: add `access` to each source and run the sync once more. Files attached in the chat keep their own rule: only the team that uploaded them.
 
-Each connector is tested offline against a local stand-in of its API; none has been run against the real Google or AWS service yet. A source with `"fixture"` reads that file instead (Postgres and Mongo are fixture-only until their drivers are approved).
+Each connector is tested offline against a local stand-in of its API. On 2026-12-25 all three also read the real services: the public sample Doc and Sheet from Google's quickstarts, with a service account, and an open Amazon S3 bucket, unsigned (`KIF_LIVE=1 node --env-file=.env --test test/live-sources.test.js`). Not yet run against the real services: a Doc changing between syncs, and an S3 bucket that needs a key. A source with `"fixture"` reads that file instead (Postgres and Mongo are fixture-only until their drivers are approved).
 
 ## Compatibility after the rename
 
@@ -292,5 +311,5 @@ The `KIF_` environment variables, the `scripts/kif-*.mjs` file names and the def
 - No page shows a saving percentage. The figures are what was paid, the list price of the same answers on the model you name, and how much of the spend failed its check or was never checked. The quality of the answers has not been compared with that model's.
 - Costs are priced from the paid-tier list prices in `models.json`. These are approximate; verify them before billing anyone.
 - Free-tier cash cost is $0.
-- Quality gates catch broken answers (bad JSON, bad code, empty or truncated text), not subtly wrong ones.
+- The quality gate has two levels. `gate.passed` says the form is right: complete, not a refusal, JSON that fits its whole schema, code that compiles, no wrong sum in the text, and no number or code in an extraction that is not in the source. `gate.correct_checked` says the answer itself was checked: only a sum that was worked out again, or your own tests, can say so. A confident wrong answer in any other request passes, and is marked "not checked for correctness". No saving is counted on it.
 - No fine-tuning yet. Compression only selects passages; it never rewrites them.

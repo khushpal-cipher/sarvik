@@ -140,6 +140,7 @@ const TABLE = {
   'POST /v1/messages/count_tokens': { body: Q, expect: anyKey(200) },
   'GET /v1/models': { expect: anyKey(200) }, 'GET /v1/models/*': { path: '/v1/models/kif%2Fauto', expect: anyKey(200) },
   'GET /v1/me': { expect: [401, 403, 200, 200, 200, 200, 401, 401] },
+  'POST /v1/feedback': { body: {}, expect: chatOnly(400) },
   'POST /api/chat/files': { body: {}, expect: chatOnly(400) },
   'GET /api/chats': { expect: chatOnly(200) }, 'GET /api/chats/*': { path: '/api/chats/no-such-chat', expect: chatOnly(404) }, 'PUT /api/chats/*': { path: '/api/chats/x', body: {}, expect: chatOnly(400) },
   'GET /api/stats': { expect: adminOnly(200) }, 'GET /api/orgs': { expect: adminOnly(200) }, 'POST /api/orgs': { body: { name: '../x' }, expect: adminOnly(400) },

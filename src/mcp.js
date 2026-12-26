@@ -57,7 +57,7 @@ async function call(name, a = {}, ctx = {}) {
       try { rows = costByTag(db, { since: s }); } finally { db.close(); }
     } catch { return text('No ledger yet: no requests recorded.'); }
     if (!rows.length) return text('No pr, ticket, feature or task tags in this window.');
-    return text(rows.map(r => `${r.tag}  ${r.requests} req  cost $${r.cost_usd.toFixed(6)}  unchecked $${r.unchecked_usd.toFixed(6)}  saved on checked answers $${r.saved_usd.toFixed(6)}`).join('\n'));
+    return text(rows.map(r => `${r.tag}  ${r.requests} req  cost $${r.cost_usd.toFixed(6)}  unchecked $${r.unchecked_usd.toFixed(6)}  saved on answers checked correct $${r.saved_usd.toFixed(6)}`).join('\n'));
   }
   throw Object.assign(new Error(`unknown tool "${name}"`), { rpc: -32602 });
 }

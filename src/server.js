@@ -13,7 +13,7 @@ import { take } from './limits.js';
 import { keysFor, storable, saveProviderKey, dropProviderKey, listProviderKeys } from './secrets.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
-import { lastUser } from './cache.js';
+import { expire, lastUser, semMin } from './semcache.js';
 import { resolveTags } from './tagging.js';
 import { POLICY, bareModel } from './taskpolicy.js';
 import { githubStatus } from './connectors/github.js';
@@ -58,9 +58,9 @@ const aerr = (res, status, message, code, headers, param) =>
 export function auth(req, key = req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1]) {
   if (!key) return null;
   const hash = sha(key);
-  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.scopes, k.min_tier, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
+  const row = db.prepare(`select k.team, k.monthly_cap_usd, k.expires_at, k.revoked, k.scopes, k.min_tier, k.no_store, k.cache, k.person_id, p.person, p.monthly_cap_usd person_cap, o.monthly_cap_usd org_cap
     from keys k left join people p on p.id = k.person_id left join orgs o on o.team = k.team where k.hash=?`).get(hash);
-  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), minTier: row.min_tier, expires: row.expires_at,
+  return row && { team: row.team, keyId: hash.slice(0, 8), monthlyCap: row.monthly_cap_usd, scopes: scopesOf(row.scopes), minTier: row.min_tier, noStore: !!row.no_store, cache: row.cache, expires: row.expires_at,
     personId: row.person_id ?? null, person: row.person ?? null, personCap: row.person_cap ?? null,
     orgCap: row.org_cap ?? null, // on every call of the team, with or without a person
     revoked: row.revoked != null, expired: row.expires_at != null && row.expires_at <= Date.now() };
@@ -115,8 +115,9 @@ const h = (req, k) => req.headers[k] || undefined;
 export const ctxFrom = async (req, a) => ({ ...a,
   tags: await resolveTags({ headers: req.headers, cwd: h(req, 'x-kif-cwd') }),
   dataVersion: h(req, 'x-kif-data-version'), task: h(req, 'x-kif-task'), modelHeader: h(req, 'x-kif-model'),
-  compress: req.headers['x-kif-compress'] === '1', toolSearch: req.headers['x-kif-tool-search'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
-  minTier: Math.max(a.minTier ?? 0, tier(h(req, 'x-kif-min-tier'), 'x-kif-min-tier') ?? 0), baseline: h(req, 'x-kif-baseline'), correlationId: req.cid });
+  compress: req.headers['x-kif-compress'] === '1', summary: h(req, 'x-kif-summary'), toolSearch: req.headers['x-kif-tool-search'] === '1', gateStrict: req.headers['x-kif-gate'] === 'strict',
+  minTier: Math.max(a.minTier ?? 0, tier(h(req, 'x-kif-min-tier'), 'x-kif-min-tier') ?? 0), baseline: h(req, 'x-kif-baseline'), correlationId: req.cid,
+  session: h(req, 'x-kif-session') ?? h(req, 'x-claude-code-session-id') }); // the second is what Claude Code sends (seen from 2.1.353)
 
 // The kif block, flattened into headers so a client that never parses the body still sees it.
 const hv = v => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, 4000);
@@ -130,7 +131,7 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
   'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
   'x-kif-max-tokens-lowered': k.max_tokens_lowered && `${k.max_tokens_lowered.from}->${k.max_tokens_lowered.to}`,
-  'x-kif-warning': k.warning,
+  'x-kif-summary': k.summary?.used ? k.summary.messages_summarised : undefined, 'x-kif-warning': k.warning,
 }).filter(([, v]) => v != null).map(([n, v]) => [n, hv(v)]));
 
 // Requests a minute, two counts (src/limits.js): KIF_RPM for a person over all their keys, or for a key that belongs to
@@ -163,6 +164,7 @@ function enter(a, res, scope) {
 async function idempotent(req, a, door, body, run) {
   const key = req.headers['idempotency-key'];
   if (!key || offline()) return run(); // offline stores no answers, so no replays either
+  if (a.noStore) throw httpErr(400, 'this key stores no answers (no-store), so an Idempotency-Key has nothing to replay: leave the header out');
   if (key.length > 255) throw httpErr(400, 'Idempotency-Key is over 255 characters');
   const hash = sha(door + JSON.stringify(body));
   const row = db.prepare('select hash, result from idempotency where team=? and key=? and created>?').get(a.team, key, Date.now() - 864e5);
@@ -205,6 +207,7 @@ function badKey(a) {
   if (a.expired) return [401, 'this gateway key has expired', 'key_expired'];
   return null;
 }
+const unsaved = a => a.noStore ? [403, 'this key stores nothing (no-store): chats and files are not saved', 'permission_denied'] : null;
 function admit(a, scope = 'chat') {
   const no = badKey(a) ?? (scope && lacks(a, scope));
   if (no) return no;
@@ -360,9 +363,9 @@ export function publicConfig() {
 export function settings() {
   const env = process.env;
   return {
-    cache: { kind: 'semantic', enabled: !offline(), on_when: 'no tools and x-kif-data-version set', ttl_days: 7,
-      min_similarity: Number(env.KIF_SEM_MIN ?? 0.82),
-      embedder: env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
+    cache: { kind: semMin() ? 'semantic' : 'exact', enabled: !offline(), on_when: 'no tools and x-kif-data-version set, or a key made with the exact cache', ttl_days: 7,
+      min_similarity: semMin(),
+      embedder: !semMin() ? null : env.KIF_EMBED_URL === 'off' ? 'hash512' : `ollama ${env.KIF_EMBED_MODEL || 'nomic-embed-text'}, hash512 fallback` },
     compression: { default_on: env.KIF_COMPRESS === '1', per_request_header: 'x-kif-compress: 1', budget: 0.55 },
     routing: { min_tier: Number(env.KIF_MIN_TIER) || 0, per_request_header: 'x-kif-min-tier: 0, 1 or 2', task_policy: POLICY, reasoning_effort: Object.keys(EFFORT) },
     rate_limit: { requests_per_minute_per_key: rpm().own, requests_per_minute_per_team: rpm().team, concurrent_calls_per_key: concurrency() },
@@ -408,7 +411,7 @@ export const routes = {
   },
   // A file attached in the chat: { chat, name, data (base64) } -> ingested as its own source, see src/uploads.js
   'POST /api/chat/files': async (req, res) => {
-    const a = auth(req), no = admit(a);
+    const a = auth(req), no = admit(a) ?? unsaved(a);
     if (no) return fail(res, ...no);
     const r = await ingestUpload({ ...await readJson(req), team: a.team });
     send(res, 200, r);
@@ -417,7 +420,7 @@ export const routes = {
   'GET /api/chats': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no); send(res, 200, { data: listChats(a.team) }); },
   'GET /api/chats/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
     send(res, 200, getChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)))); },
-  'PUT /api/chats/*': async (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+  'PUT /api/chats/*': async (req, res, url) => { const a = auth(req), no = admit(a) ?? unsaved(a); if (no) return fail(res, ...no);
     send(res, 200, saveChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)), await readJson(req))); },
   'GET /api/config': (req, res) => send(res, 200, publicConfig()),
   'GET /api/settings': (req, res) => send(res, 200, settings()),
@@ -451,6 +454,14 @@ export const routes = {
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, revokeKey(decodeURIComponent(m[1]))); },
 
+  // A mark on an answer of the caller's own team: { request_id: its x-request-id, good: true or false }. A second mark replaces the first.
+  'POST /v1/feedback': async (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'chat'); if (no) return fail(res, ...no);
+    const { request_id, good } = await readJson(req);
+    if (typeof request_id !== 'string' || typeof good !== 'boolean') return fail(res, 400, 'send request_id (the x-request-id of the answer) and good (true or false)', 'invalid_request');
+    const row = db.prepare('select id from requests where correlation_id = ? and team = ? order by id desc limit 1').get(request_id, teamId(a.team));
+    if (!row) return fail(res, 404, 'no answer with that request_id for this organisation', 'not_found');
+    db.prepare('insert or replace into feedback (request, key_id, good, created) values (?,?,?,?)').run(row.id, a.keyId ?? '', +good, Date.now());
+    send(res, 200, { request_id, good }); },
   'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
@@ -563,5 +574,6 @@ if (import.meta.main) {
   // a request that was running when the process died can never finish: free its Idempotency-Key instead of a 24 h 409
   // shortcut: assumes one gateway process per database file; with several, clear only this process's own rows
   db.prepare('delete from idempotency where result is null').run();
+  expire(); setInterval(expire, 3600_000).unref();
   const app = createApp().listen(port, host, () => console.log(`${SLUG} listening on http://${host}:${app.address().port}`)); // real port, also when PORT=0
 }

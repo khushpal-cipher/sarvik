@@ -4,6 +4,7 @@ process.env.KIF_DB = ':memory:';
 process.env.KIF_ADMIN_KEY = 'admin-secret';
 process.env.KIF_BACKOFF_MS = '1';
 process.env.KIF_EMBED_URL = 'off';
+process.env.KIF_ROUTER ??= 'tiers'; // the measured scores change with every eval run; the tests that need them name a file of their own
 process.env.KIF_JUDGE_RATE = '0'; // the 10% sampled judge adds an upstream call at random; tests must not depend on it
 import http from 'node:http';
 import crypto from 'node:crypto';

@@ -56,7 +56,7 @@ test('offline with a local provider: answers, but writes no cache and replays no
   } finally { await gw.stop('SIGTERM'); up.close(); }
   const db = new DatabaseSync(dbPath, { readOnly: true });
   const count = t => db.prepare(`select count(*) n from ${t}`).get().n;
-  assert.deepEqual([count('sem_cache'), count('cache'), count('idempotency')], [0, 0, 0], 'no prompt or answer stored');
+  assert.deepEqual([count('answers'), count('idempotency')], [0, 0], 'no prompt or answer stored');
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });

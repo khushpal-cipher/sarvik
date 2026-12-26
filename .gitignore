@@ -44,3 +44,6 @@ Desktop.ini
 
 # Credentials (service-account keys): never committed
 secrets/
+
+# public texts the graded set asks about: fetched on first use
+eval/docs/

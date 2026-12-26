@@ -2,7 +2,9 @@
 import { base, close } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { NAME } from '../src/brand.js';
+import { evalPage, loadTasks } from '../scripts/eval.mjs';
 import { benchFacts, renderPage, group } from '../src/site.js';
 
 test.after(close);
@@ -40,9 +42,13 @@ test('the homepage shows only figures measured in BENCH.md, and labels the examp
   assert.ok(html.includes(`>${b.rows.support_answer.cache}<`));
   assert.ok(html.includes(`>${b.rows.dev_review.escalation}<`));
   assert.doesNotMatch(html, /not measured/);
+  const graded = passedRows();
+  assert.ok(graded.length, 'EVAL.md has a finished model');
+  for (const c of graded.flat()) assert.ok(html.includes(`>${c}<`), `${c} from EVAL.md is on the page`);
   // every number on the page outside the example block, the code samples and the measured set is a red flag
-  const allowed = new Set(Object.values(b.rows).flatMap(r => Object.values(r)).concat([b.date]));
-  const visible = html.replace(/<script[\s\S]*?<\/script>|<head>[\s\S]*?<\/head>|<pre>[\s\S]*?<\/pre>|<[^>]+>/g, ' ').replaceAll(b.date, ' ');
+  const allowed = new Set(Object.values(b.rows).flatMap(r => Object.values(r)).concat([b.date], graded.flat().flatMap(c => c.split(/ (?:of|to) /))));
+  let visible = html.replace(/<script[\s\S]*?<\/script>|<head>[\s\S]*?<\/head>|<pre>[\s\S]*?<\/pre>|<[^>]+>/g, ' ').replaceAll(b.date, ' ').replace(/95% range/g, ' ');
+  for (const [m] of graded) visible = visible.replaceAll(m, ' '); // a model's name has figures of its own
   // allowed besides the measured set: Node 24 (the requirement), tier numbers, and the cache's seven-day TTL in words
   const stray = [...visible.matchAll(/\$?\d[\d,.]*%?/g)].map(m => m[0].replace(/[.,]$/, '')).filter(n => !allowed.has(n) && n !== '24');
   assert.deepEqual(stray.filter(n => !/^\d$/.test(n)), [], 'no number that was not measured');
@@ -50,6 +56,15 @@ test('the homepage shows only figures measured in BENCH.md, and labels the examp
   assert.match(html, /\(example\)/);
   const fetched = [...html.matchAll(/fetch\(['"]([^'"]+)/g)].map(m => m[1]);
   assert.deepEqual(fetched, ['/api/config']);
+});
+
+// item 79: the pages show the figures of EVAL.md, and EVAL.md is what the stored answers give
+const EVAL = readFileSync(new URL('../EVAL.md', import.meta.url), 'utf8');
+const passedRows = () => /<!-- bench:passed -->([\s\S]*?)<!-- \/bench:passed -->/.exec(EVAL)[1].trim().split('\n').slice(2).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
+test('EVAL.md is what the stored answers give today, and the benchmark page shows each of its figures', async () => {
+  assert.equal(await evalPage(loadTasks()), EVAL, 'run node scripts/eval.mjs --report --write');
+  const { html } = await get('/benchmark'), text = html.replace(/<[^>]+>/g, ' ').replaceAll(',', '');
+  for (const l of EVAL.split('\n').filter(l => /^\| /.test(l))) for (const c of l.split('|').slice(1, -1)) assert.ok(text.includes(c.trim().replace(/[*,]/g, '')), `${c} is on the page`);
 });
 
 test('assets: the stylesheet and fonts are served locally; nothing outside public/assets', async () => {
@@ -68,7 +83,8 @@ test('no page prints a saving percentage, and the dashboard shows the unchecked 
   const measured = new Set(Object.values(b.rows).map(r => r.savings).filter(s => s !== '0.0%'));
   for (const p of ['/', '/benchmark']) {
     const { html } = await get(p);
-    for (const s of measured) assert.ok(!html.includes(`>${s}<`), `${p} shows the saving ${s}`);
+    const day = html.slice(Math.max(0, html.indexOf('id="h-read"'))); // the graded tables above it have pass rates that can be the same figure
+    for (const s of measured) assert.ok(!day.includes(`>${s}<`), `${p} shows the saving ${s}`);
     assert.doesNotMatch(html, /<th[^>]*>(Savings|saving)/i, p);
     assert.match(html, /not compared|no answer was compared/, p);
   }
@@ -79,7 +95,6 @@ test('no page prints a saving percentage, and the dashboard shows the unchecked 
 });
 
 test('README and setup give the Claude Code and Codex settings that were run', async () => {
-  const { readFileSync } = await import('node:fs');
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8'), { html } = await get('/setup');
   for (const s of [readme, html]) {
     assert.match(s, /ANTHROPIC_CUSTOM_HEADERS=("|&quot;)x-\w+-tool-search: 1/);
@@ -115,4 +130,12 @@ test('counts and dollar amounts get thousands separators; dates, decimals and pe
   assert.equal(group('2026-12-15'), '2026-12-15');
   assert.equal(group('78.7%'), '78.7%');
   assert.equal(group('300'), '300');
+});
+
+test('P2 and P4: no page says a form check proves quality, and no example shows a saving on an unchecked answer', async () => {
+  const pages = await Promise.all(['/', '/models', '/benchmark', '/setup', '/docs', '/docs/chat-completions'].map(async p => [p, (await get(p)).html.replace(/<[^>]+>/g, '').replace(/&(quot|#34);/g, '"')]));
+  for (const [p, text] of [...pages, ['README', readFileSync(new URL('../README.md', import.meta.url), 'utf8')]]) {
+    assert.doesNotMatch(text, /that passes (a|the) quality check/, p);
+    for (const [block] of text.matchAll(/"gate": \{[\s\S]{0,300}?"saved_usd": [\d.]+/g)) if (!/"correct_checked": true/.test(block)) assert.match(block, /"saved_usd": 0$/, p);
+  }
 });

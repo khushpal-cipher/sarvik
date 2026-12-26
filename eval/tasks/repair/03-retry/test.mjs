@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { retry } from './retry.mjs';
+const waits = [], sleep = async ms => { waits.push(ms); };
+let n = 0;
+assert.equal(await retry(async () => { if (++n < 3) throw new Error('no ' + n); return 'ok'; }, { sleep }), 'ok');
+assert.deepEqual(waits, [10, 20]);
+let m = 0; waits.length = 0;
+await assert.rejects(retry(async () => { throw new Error('no ' + ++m); }, { sleep, times: 2 }), /no 2/);
+assert.deepEqual(waits, [10], 'no wait after the last try');
+console.log('PASS');

@@ -1,5 +1,5 @@
 {
- "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
+ "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, price_from is the entry npm run models:check compares it with, baselines[].long is a second price for prompts over that many tokens, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
  "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. tpm: the tokens a minute a free account gets, read from Groq's x-ratelimit-limit-tokens header on 2026-12-24 (for qwen3.8-27b the header says 8,000 but its refusals say 7,000, which is what counts); the variable named in tpm_env overrides it for a paid plan. Cloudflare: the context window on its model pages; it publishes no output limit, 65,536 is our own ceiling, and default_output is sent because it cuts answers at 256 tokens otherwise. Gemini: its own model entry. NVIDIA: the context window on its model cards, not tried at that length; its API takes max_tokens up to 1,048,576, 65,536 is our own ceiling. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
  "providers": {
   "groq": {
@@ -46,7 +46,8 @@
     "in": 0.17,
     "out": 0.36
    },
-   "price_source": "Groq list price for openai/gpt-oss-20b, groq.com/pricing, checked 2026-12-15",
+   "price_from": ["groq", "openai/gpt-oss-20b"],
+   "price_source": "Groq list price for openai/gpt-oss-20b, the price in its /v1/models list, checked 2026-12-24",
    "upstream": {
     "groq": "openai/gpt-oss-20b",
     "cloudflare": "@cf/openai/gpt-oss-20b",
@@ -67,7 +68,8 @@
     "in": 0.8,
     "out": 4.0
    },
-   "price_source": "Groq list price for qwen/qwen3.8-27b, the model Groq serves for this rung, groq.com/pricing, checked 2026-12-15",
+   "price_from": ["groq", "qwen/qwen3.8-27b"],
+   "price_source": "Groq list price for qwen/qwen3.8-27b, the model Groq serves for this rung, the price in its /v1/models list, checked 2026-12-24",
    "upstream": {
     "groq": "qwen/qwen3.8-27b"
    },
@@ -85,7 +87,8 @@
     "in": 0.33,
     "out": 0.71
    },
-   "price_source": "Groq list price for openai/gpt-oss-120b, groq.com/pricing, checked 2026-12-15",
+   "price_from": ["groq", "openai/gpt-oss-120b"],
+   "price_source": "Groq list price for openai/gpt-oss-120b, the price in its /v1/models list, checked 2026-12-24",
    "upstream": {
     "groq": "openai/gpt-oss-120b",
     "cloudflare": "@cf/openai/gpt-oss-120b"
@@ -103,6 +106,7 @@
     "in": 0.0605,
     "out": 0.4
    },
+   "price_from": ["cloudflare", "@cf/zai-org/glm-4.7-flash"],
    "price_source": "Cloudflare list price for @cf/zai-org/glm-4.7-flash, its Workers AI model page, checked 2026-12-24",
    "_note": "stands behind qwen3.8-27b in tier 1: Auto takes it when that one is not live or the prompt is too long for it",
    "upstream": {
@@ -120,6 +124,7 @@
     "in": 0.1,
     "out": 0.3
    },
+   "price_from": ["cloudflare", "@cf/google/gemma-4-26b-a4b-it"],
    "price_source": "Cloudflare list price for @cf/google/gemma-4-26b-a4b-it, its Workers AI model page, checked 2026-12-24",
    "named_only": true,
    "_note": "answers only when a caller names it. It reads images at the provider; that is not offered here, because no page says how many tokens an image can cost",
@@ -140,6 +145,7 @@
     "in": 0.025,
     "out": 0.1
    },
+   "price_from": ["openrouter", "nvidia/nemotron-3.5-lightning"],
    "price_source": "OpenRouter list price for nvidia/nemotron-3.5-lightning, openrouter.ai/api/v1/models, checked 2026-12-24",
    "named_only": true,
    "_note": "answers only when a caller names it: its free pool is shared and slow. It thinks first, so a small max_tokens leaves no answer",
@@ -158,6 +164,7 @@
     "in": 0.3,
     "out": 2.5
    },
+   "price_from": ["openrouter", "google/gemini-3.5-flash-lite"],
    "price_source": "0.30 / 2.50 as listed for google/gemini-3.5-flash-lite by OpenRouter's model list, checked 2026-12-24; Google's own price page was not read",
    "named_only": true,
    "_note": "answers only when a caller names it: Auto never sends a prompt to this closed model",
@@ -176,6 +183,7 @@
     "in": 0.08,
     "out": 0.2
    },
+   "price_from": ["openrouter", "liquid/lfm-3-1.7b"],
    "price_source": "OpenRouter list price for liquid/lfm-3-1.7b, openrouter.ai/api/v1/models, checked 2026-12-24",
    "named_only": true,
    "_note": "a very small model that proves an OpenRouter key works; answers only when a caller names it. Its free pool is shared and often answers 429",
@@ -194,6 +202,7 @@
     "in": 0.02,
     "out": 0.15
    },
+   "price_from": ["openrouter", "qwen/qwen4-35b-a3b"],
    "price_source": "OpenRouter list price for qwen/qwen4-35b-a3b, openrouter.ai/api/v1/models, checked 2026-12-24",
    "_note": "the strong NVIDIA model. Stands last in tier 1: Auto takes it when the others are not live or the prompt is too long for them",
    "upstream": {
@@ -211,6 +220,7 @@
     "in": 0.15,
     "out": 0.5
    },
+   "price_from": ["openrouter", "thinkingmachines/inkling-2-small"],
    "price_source": "OpenRouter list price for thinkingmachines/inkling-2-small, openrouter.ai/api/v1/models, checked 2026-12-24",
    "named_only": true,
    "min_output": 200,
@@ -230,6 +240,7 @@
     "in": 0.025,
     "out": 0.1
    },
+   "price_from": ["openrouter", "nvidia/nemotron-3.5-lightning"],
    "price_source": "OpenRouter list price for nvidia/nemotron-3.5-lightning, openrouter.ai/api/v1/models, checked 2026-12-24",
    "named_only": true,
    "min_output": 200,
@@ -267,8 +278,8 @@
     "out": 0.36
    },
    "price_public": false,
-   "price_source": "no public price for the keyless tier; priced at the tier-0 reference (gpt-oss-20b on Groq, checked 2026-12-15)",
-   "_note": "listed last so keyed tier-0 models win when present; price = the tier-0 reference price, the keyless model's own list price is not published",
+   "price_source": "no public price for the keyless tier; priced at the tier-0 reference (gpt-oss-20b on Groq, checked 2026-12-24)",
+   "_note": "listed last so keyed tier-0 models win when present; price = the tier-0 reference price, the keyless model's own list price is not published. On 2026-12-24 its own list calls it Nemotron 3.5 Lightning, which costs less elsewhere, so its cost here is on the high side",
    "upstream": {
     "pollinations": "openai-fast"
    },
@@ -305,7 +316,8 @@
   },
   "claude-haiku-5-5": {
    "in": 0.1,
-   "out": 0.5
+   "out": 0.5,
+   "long": { "over": 100000, "in": 0.5, "out": 2.5 }
   },
   "claude-fable-5-2": {
    "in": 8,

@@ -44,3 +44,7 @@ export function getChat(team, id) {
   if (!c || c.team !== teamId(team)) throw bad(404, `no chat ${id}`);
   return { id: c.id, title: c.title, created: c.created, updated: c.updated, messages: JSON.parse(c.messages), files: JSON.parse(c.files), ...cost(team, id) };
 }
+
+// The summary of a long chat's old turns, kept with the chat (compress.js). Nothing is kept for a chat that was never saved.
+export const getSummary = (team, id) => { const r = db.prepare('select summary from chats where id=? and team=?').get(id, teamId(team)); return r?.summary ? JSON.parse(r.summary) : null; };
+export const keepSummary = (team, id, summary) => { db.prepare('update chats set summary=? where id=? and team=?').run(JSON.stringify(summary), id, teamId(team)); };

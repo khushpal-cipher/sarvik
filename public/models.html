@@ -14,7 +14,7 @@
 <main id="main" class="container">
   <header class="page-head">
     <h1>{{NAME}} models, prices and routing</h1>
-    <p class="lede">The cheapest model that passes the quality check answers. A failed check climbs the ladder, and a repeated question is answered from the cache without a model call. Everything below is read live from this gateway.</p>
+    <p class="lede">Auto starts at the cheapest model that did well on graded tasks of that kind. An answer with a broken form climbs the ladder, and a repeated question is answered from the cache without a model call. Everything below is read live from this gateway.</p>
     <p id="status" class="status" role="status" aria-live="polite">Loading the live configuration.</p>
   </header>
 
@@ -61,7 +61,7 @@ Promise.all(['/api/config', '/api/settings'].map(u => fetch(u).then(r => { if (!
     table($('providers'), ['Provider', 'Live', 'How it is enabled'], c.providers.map(p =>
       [p.name, p.live ? 'yes' : 'no', p.keyless ? 'keyless, always on, tried last' : 'set ' + p.enabled_by]));
     table($('settings'), ['Setting', 'Value'], [
-      ['Cache', `${s.cache.kind}, on when ${s.cache.on_when}, similarity at least ${s.cache.min_similarity}, kept ${s.cache.ttl_days} days`],
+      ['Cache', `${s.cache.kind}, on when ${s.cache.on_when}, ${s.cache.min_similarity ? `similarity at least ${s.cache.min_similarity}` : 'same words only'}, kept ${s.cache.ttl_days} days`],
       ['Compression', s.compression.default_on ? 'on for every request' : `off; per request: ${s.compression.per_request_header}`],
       ['Minimum tier', String(s.routing.min_tier)],
       ['Rate limit', `${s.rate_limit.requests_per_minute_per_key} requests a minute per person or key, ${s.rate_limit.requests_per_minute_per_team} per workspace`],

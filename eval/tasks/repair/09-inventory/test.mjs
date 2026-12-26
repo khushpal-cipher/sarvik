@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { createStore } from './store.mjs';
+import { low } from './report.mjs';
+const s = createStore();
+s.add('nut', 5); s.add('nut', 5); s.add('bolt', 2); s.add('axle', 2); s.add('gear', 3);
+assert.equal(s.count('nut'), 10);
+assert.equal(s.count('unknown'), 0);
+assert.throws(() => s.remove('bolt', 3), /not enough bolt/);
+assert.equal(s.count('bolt'), 2, 'a refused removal changes nothing');
+s.remove('gear', 2);
+assert.deepEqual(low(s, 10), ['gear', 'axle', 'bolt']);
+s.list().nut = 0;
+assert.equal(s.count('nut'), 10, 'the list is a copy');
+console.log('PASS');

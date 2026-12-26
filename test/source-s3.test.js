@@ -14,7 +14,7 @@ const put = (k, body) => bucket.set(k, body);
 const xml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x'), [, b, ...rest] = url.pathname.split('/'), key = decodeURIComponent(rest.join('/'));
-  calls.push({ method: req.method, b, key, list: url.searchParams.get('list-type') });
+  calls.push({ method: req.method, b, key, list: url.searchParams.get('list-type'), auth: req.headers.authorization });
   if (!String(req.headers.authorization).includes(`Credential=${KEY}/`)) { res.writeHead(403, { 'content-type': 'application/xml' }); return res.end('<Error><Code>InvalidAccessKeyId</Code></Error>'); }
   if (b !== 'example-kb') { res.writeHead(404, { 'content-type': 'application/xml' }); return res.end('<Error><Code>NoSuchBucket</Code></Error>'); }
   if (url.searchParams.get('list-type') === '2') {
@@ -81,4 +81,13 @@ test('a bucket the key cannot see fails by name and status, and changes nothing'
   const before = history('kb-bucket', 'example-kb/kb/gift-cards.md').length;
   await assert.rejects(syncSource({ ...SRC, bucket: 'someone-else' }, { env: ENV }), /s3 list someone-else: AWS returned 404 NoSuchBucket/);
   assert.equal(history('kb-bucket', 'example-kb/kb/gift-cards.md').length, before);
+});
+
+test('"public": true reads an open bucket unsigned: no key is needed, and one that is set is not sent', async () => {
+  const src = { ...SRC, name: 'open-bucket', public: true }, n = calls.length;
+  // the stand-in has no open bucket, so it answers 403; what matters is that nothing was signed
+  for (const env of [{ KIF_S3_ENDPOINT: ENV.KIF_S3_ENDPOINT }, ENV]) await assert.rejects(syncSource(src, { env }), /AWS returned 403/);
+  assert.equal(calls.length, n + 2);
+  assert.ok(calls.slice(n).every(c => c.auth === undefined));
+  await assert.rejects(syncSource({ ...src, public: 'true' }, { env: {} }), /no AWS credentials/); // only a real true
 });

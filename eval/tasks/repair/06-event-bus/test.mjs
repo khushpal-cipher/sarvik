@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { Bus } from './bus.mjs';
+const b = new Bus(), log = [];
+b.emit('nobody listens');
+b.once('a', x => log.push('once ' + x));
+b.on('a', x => log.push('on ' + x));
+b.emit('a', 1); b.emit('a', 2);
+assert.deepEqual(log, ['once 1', 'on 1', 'on 2']);
+const stop = b.on('b', () => log.push('b'));
+stop(); stop();
+b.on('b', () => log.push('second'));
+b.off('b', () => {});
+b.emit('b');
+assert.deepEqual(log.slice(3), ['second']);
+console.log('PASS');

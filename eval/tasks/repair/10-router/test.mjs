@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { Router } from './router.mjs';
+const r = new Router();
+r.add('GET', '/users/:id', 'user'); r.add('GET', '/users/:id/posts/:post', 'post'); r.add('POST', '/users', 'create'); r.add('GET', '/a.b', 'dot');
+assert.deepEqual(r.match('GET', '/users/7'), { handler: 'user', params: { id: '7' } });
+assert.deepEqual(r.match('GET', '/users/7/posts/9'), { handler: 'post', params: { id: '7', post: '9' } });
+assert.deepEqual(r.match('GET', '/users/7?tab=1').params, { id: '7' });
+assert.equal(r.match('GET', '/users'), null, 'another method');
+assert.equal(r.match('POST', '/users/x'), null);
+assert.deepEqual(r.match('GET', '/users/J%C3%BCrgen').params, { id: 'Jürgen' });
+assert.equal(r.match('GET', '/aXb'), null);
+console.log('PASS');

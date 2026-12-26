@@ -137,10 +137,13 @@ test('a person and an organisation, 40 calls over two processes, one killed half
   file.prepare('insert into orgs (team, monthly_cap_usd, created) values (?,?,?)').run('crash', ORG, Date.now());
   file.prepare('insert into people (id, team, person, monthly_cap_usd, created) values (?,?,?,?,?)').run('p_crash', 'crash', 'pat', PERSON, Date.now());
   newKey('kif_pat', 'crash', { person: 'p_crash' }); newKey('kif_service', 'crash');
-  const wave = (n, ms, at = 0) => Array.from({ length: n }, (_, i) => send(gws[i % 2], i % 4 < 2 ? 'kif_pat' : 'kif_service', `SLEEP_${ms} w${10 + at + i}`));
+  const one = (i, ms) => send(gws[i % 2], i % 4 < 2 ? 'kif_pat' : 'kif_service', `SLEEP_${ms} w${10 + i}`);
+  const wave = (n, ms, at = 0) => Array.from({ length: n }, (_, i) => one(at + i, ms));
   const first = await Promise.all(wave(8, 100)); // some finished spend first
   assert.deepEqual(count(first), { 200: 8 });
-  const second = Promise.all(wave(32, 1500, 8));
+  const early = [10, 11, 14, 15].map(i => one(i, 1500)); // two on each process get in for certain, however busy the machine is
+  await new Promise(r => setTimeout(r, 200));
+  const second = Promise.all([...early, ...Array.from({ length: 32 }, (_, i) => 8 + i).filter(i => ![10, 11, 14, 15].includes(i)).map(i => one(i, 1500))]);
   await new Promise(r => setTimeout(r, 700)); // every one of them is now running or refused
   await b.stop('SIGKILL');
   const rs = await second, c = count(rs);

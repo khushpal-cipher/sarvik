@@ -5,29 +5,40 @@ import { createHash } from 'node:crypto';
 export const personId = (team, person) => 'p_' + createHash('sha256').update(team + '\0' + person).digest('hex').slice(0, 12);
 export const teamId = team => team == null ? null : 't_' + createHash('sha256').update(String(team)).digest('hex').slice(0, 12);
 
+// Which conversation a call belongs to: the id the client sent, else its first user message, which stays the same from
+// turn to turn. The gateway key is part of it, and only the hash is kept. null = nothing to go by.
+// shortcut: two chats of one key that open with the same words and send no id count as one session
+export function sessionId(body, ctx) {
+  const by = ctx.session ? 'id:' + ctx.session : JSON.stringify(body.messages?.find(m => m.role === 'user')?.content);
+  return by ? 's_' + createHash('sha256').update((ctx.keyId ?? '') + '\0' + by).digest('hex').slice(0, 12) : null;
+}
+
 // Tokens times published price (USD per 1M), nothing modelled. Rounded to 8 decimals where it is summed.
 export const cost = (price, tin, tout) => tin * price.in / 1e6 + tout * price.out / 1e6;
 export const r8 = x => Math.round(x * 1e8) / 1e8;
 
 // attempts: every model call made for this request (classifier, failed tries, judge), each {price, tin, tout}.
 // final: tokens of the answer actually returned. Baseline prices the final answer only.
-export function settle({ attempts, final, baseline, factor = 1, verified, cacheHit }) {
+// correct: a real check said the answer is right (gates.js). Only then is the difference a proven saving.
+export function settle({ attempts, final, baseline, factor = 1, correct, cacheHit }) {
   const actual = cacheHit ? 0 : r8(attempts.reduce((s, a) => s + cost(a.price, a.tin, a.tout), 0));
-  const base = r8(cost(baseline, final.tin * factor, final.tout * factor));
-  return { actual, baseline: base, saved: verified ? r8(base - actual) : 0, verified: !!verified };
+  const { long } = baseline, list = long && final.tin * factor > long.over ? long : baseline; // a second price for long prompts, for the whole call
+  const base = r8(cost(list, final.tin * factor, final.tout * factor));
+  return { actual, baseline: base, saved: correct ? r8(base - actual) : 0 };
 }
 
 export function record(r) {
   db.prepare(`insert into requests (ts,team,key_id,tags,requested_model,baseline_model,tier_path,served_model,gates,
-    tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,verified,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression,tokens_est)
+    tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,form_ok,correct_checked,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression,tokens_est,session_id)
     values (:ts,:team,:key_id,:tags,:requested_model,:baseline_model,:tier_path,:served_model,:gates,
-    :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:verified,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression,:tokens_est)`)
-    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, tokens_est: null, ...r });
+    :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:form_ok,:correct_checked,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression,:tokens_est,:session_id)`)
+    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, tokens_est: null, session_id: null, correct_checked: 0, ...r });
 }
 
-const SAVED = 'sum(case when verified then baseline_usd-actual_usd else 0 end)';
+// Two levels: form_ok (complete, valid, compiles) and correct_checked (a real check says the answer is right). A saving
+// counts the second only; what was spent on the rest is reported next to it, never hidden.
+const SAVED = 'sum(case when correct_checked then baseline_usd-actual_usd else 0 end)';
 
-// Saving counts verified rows only (gate passed or cache hit); unverified spend is reported, never hidden.
 // Calendar month in UTC, the window every monthly limit uses.
 export const monthStart = (now = new Date()) => Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
 export const personSpent = (id, since = monthStart()) =>
@@ -73,20 +84,21 @@ export const release = id => db.prepare('delete from reservations where id=?').r
 
 export function stats() {
   const t = db.prepare(`select count(*) n, sum(actual_usd) actual, sum(baseline_usd) baseline, ${SAVED} saved,
-    sum(case when verified then baseline_usd else 0 end) vbase, sum(cache_hit) hits,
+    sum(case when correct_checked then baseline_usd else 0 end) vbase, sum(cache_hit) hits,
     sum(case when escalations>0 then 1 else 0 end) esc, sum(case when cache_hit=0 then 1 else 0 end) live,
-    sum(case when verified=0 then actual_usd else 0 end) unverified_cost, sum(verified=0) unverified, group_concat(distinct baseline_model) baselines,
+    sum(case when correct_checked is not 1 then actual_usd else 0 end) unverified_cost, sum(correct_checked is not 1) unverified, sum(form_ok=0) form_failed, sum(case when form_ok=0 then actual_usd else 0 end) form_failed_cost, group_concat(distinct baseline_model) baselines,
     avg(case when cache_hit=0 then latency_ms-upstream_ms end) overhead,
-    sum(case when verified and cache_hit=0 then baseline_usd-actual_usd else 0 end) by_routing,
-    sum(case when cache_hit=1 then baseline_usd-actual_usd else 0 end) by_cache,
+    sum(case when correct_checked and cache_hit=0 then baseline_usd-actual_usd else 0 end) by_routing,
+    sum(case when correct_checked and cache_hit=1 then baseline_usd-actual_usd else 0 end) by_cache,
     sum(json_extract(compression,'$.net_usd')) comp_net, count(compression) comp_n,
     sum(case when json_extract(compression,'$.outcome')='loss' then 1 else 0 end) comp_loss from requests`).get();
   const pct = (a, b) => b ? +(100 * a / b).toFixed(1) : 0;
-  const group = `count(*) n, sum(actual_usd) actual, sum(case when verified=0 then actual_usd else 0 end) unchecked, ${SAVED} saved`;
+  const group = `count(*) n, sum(actual_usd) actual, sum(case when correct_checked is not 1 then actual_usd else 0 end) unchecked, ${SAVED} saved`;
   return {
     totals: { requests: t.n, actual_usd: t.actual ?? 0, baseline_usd: t.baseline ?? 0, saved_usd: t.saved ?? 0,
       avg_overhead_ms: Math.round(t.overhead ?? 0), unverified_cost_usd: t.unverified_cost ?? 0,
-      // failed or not checked: never shown apart from the figures it qualifies
+      failed_requests: t.form_failed ?? 0, failed_spend_pct: pct(t.form_failed_cost, t.actual),
+      // failed, or not checked for correctness: never shown apart from the figures it qualifies
       unverified_requests: t.unverified ?? 0, unverified_spend_pct: pct(t.unverified_cost, t.actual), baseline_models: t.baselines?.split(',') ?? [],
       saving_pct: pct(t.saved, t.vbase), cache_hit_pct: pct(t.hits, t.n), escalation_pct: pct(t.esc, t.live) },
     // Three levers. Routing and cache make up saved_usd; compression is separate (its tokens never reach the routing
@@ -99,7 +111,7 @@ export function stats() {
     people: db.prepare(`select p.team, p.person, p.monthly_cap_usd, count(r.id) requests, coalesce(sum(r.actual_usd),0) spent_usd
       from people p left join requests r on r.person_id = p.id and r.ts >= ? group by p.id order by p.team, p.person`).all(monthStart()),
     recent: db.prepare(`select id,ts,correlation_id,team,tags,sources,endpoint,tool_trail,served_model,route_reason,tier_path,actual_usd,baseline_usd,
-      case when verified then baseline_usd-actual_usd else 0 end saved_usd,cache_hit,gate_failed,escalations,latency_ms,upstream_ms
+      case when correct_checked then baseline_usd-actual_usd else 0 end saved_usd,form_ok,correct_checked,cache_hit,gate_failed,escalations,latency_ms,upstream_ms
       from requests order by id desc limit 50`).all(),
   };
 }

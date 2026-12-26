@@ -130,6 +130,7 @@ test('two processes on one ledger file cannot both take the same budget', async 
   const dir = mkdtempSync(join(tmpdir(), 'kif-race-')), file = join(dir, 'l.db'), script = join(dir, 'race.mjs');
   writeFileSync(script, `
     const { reserve } = await import(${JSON.stringify('file://' + resolve('src/ledger.js'))});
+    while (Date.now() < ${Date.now() + 600}); // both begin at the same moment, however long each took to start
     // ~2 ms of other work per try, so the two processes really interleave
     let n = 0; for (let i = 0; i < 150; i++) { for (let j = 0; j < 2e6; j++); if (reserve('p_race', 100, 1, 6e5).id) n++; }
     console.log(n);`);

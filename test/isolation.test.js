@@ -84,7 +84,7 @@ test("team A's provider key goes out on team A's calls only, and is in no answer
     assert.notEqual((await ask(keys['team-a'], 'REFUSE')).status, 200);
 
     // moved to another team's row, or read with another secret, it does not open; the server's own key does not step in
-    const db = new DatabaseSync(env.KIF_DB);
+    const db = new DatabaseSync(env.KIF_DB, { timeout: 5000 });
     const row = db.prepare('select sealed from provider_keys').get();
     db.prepare('insert into provider_keys (team, provider, sealed, created) values (?,?,?,?)').run('team-b', 'nvidia', row.sealed, 1);
     db.close(); seen.length = 0;

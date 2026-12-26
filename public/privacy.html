@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} privacy: what is stored, how to delete it</title>
+<meta name="description" content="What this gateway stores when you use it: saved chats, answers, files and costs, for how long, who can read them, and how to get a copy or have them deleted.">
+<link rel="preload" href="/assets/fonts/inter-tight-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main" class="container">
+  <header class="page-head">
+    <h1>{{NAME}} privacy: what is stored and how to delete it</h1>
+    <p class="lede">This page describes what the software does. Whoever runs this gateway decides who gets a key and answers for the data in it.</p>
+  </header>
+
+  <section class="block" aria-labelledby="h-stored">
+    <h2 id="h-stored">What is stored when you use it</h2>
+    <ul class="points">
+      <li><strong>Chats on the chat page</strong><span>Your questions and the answers, in full. Everyone with a chat key of your organisation can open them. <b>Kept until deleted.</b></span></li>
+      <li><strong>Files you attach</strong><span>Their text, for your organisation. <b>Kept until deleted.</b></span></li>
+      <li><strong>Answers kept for reuse</strong><span>The answer. The question is not kept as text. Only when the request or the key asks for it. <b>Kept for 7 days.</b></span></li>
+      <li><strong>Answers kept for a safe retry</strong><span>The answer to a request sent with an <code>Idempotency-Key</code>. <b>Kept for 24 hours.</b></span></li>
+      <li><strong>One cost record per request</strong><span>Time, model, tokens, cost, your key's id, the labels sent with the request, and the names of the tools and documents it used. Never the question or the answer. <b>Kept for good; deleting your data takes your name off it.</b></span></li>
+      <li><strong>You</strong><span>Your name, your organisation, your limits, and the answers you marked right or wrong. Your gateway key only as a hash. <b>Kept until deleted.</b></span></li>
+    </ul>
+    <div class="prose">
+      <p>A question sent through the API, not the chat page, is not stored. With a no-store key, chats, files and answers are not stored either.</p>
+      <p>An admin can also add documents for the gateway to answer from. Those stay until the admin removes them.</p>
+      <p>This site sets no cookies. The key you type is kept in the browser tab and is gone when you close it.</p>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-keys">
+    <h2 id="h-keys">Provider keys: never stored with your use</h2>
+    <div class="prose">
+      <p>A provider key is what the gateway uses to pay a model provider. It is never written into a chat, a cost record or an exported file. If you paste one into a chat yourself, it is stored like any other text.</p>
+      <p>There is one case where the gateway keeps one: an admin saves the organisation's own provider key on the organisations page. It is encrypted, used only to make that organisation's calls, and never shown again. The admin can remove it there at any time.</p>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-sent">
+    <h2 id="h-sent">Who else sees your question</h2>
+    <div class="prose">
+      <p>To get an answer, your question, and any part of a file it needs, goes to a model provider. <a href="/models">Models and prices</a> lists the providers switched on here. What they keep is up to them, and deleting your data here does not reach it.</p>
+      <p>In local-only mode no outside model provider is used.</p>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-delete">
+    <h2 id="h-delete">Get a copy, or have it deleted</h2>
+    <div class="split">
+      <div class="text prose">
+        <p><strong>The easy way:</strong> ask the person who gave you your key. An admin can export or delete everything stored about you, or about the whole organisation.</p>
+        <p><strong>Yourself:</strong> run these with your own key. The second command only counts. The third deletes, at once and for good, and your keys stop working.</p>
+        <p>It needs your exact name, which the second command shows you. If it says your key belongs to no person, ask the admin.</p>
+      </div>
+      <div class="show term"><pre><span class="prompt"># the address of this site, and your key</span>
+GATEWAY=&lt;address&gt;
+KEY={{SLUG}}_...
+
+<span class="prompt"># 1. a copy of everything</span>
+curl "$GATEWAY/v1/me/export" \
+  -H "Authorization: Bearer $KEY" -o my-data.json
+
+<span class="prompt"># 2. count what would be deleted</span>
+curl -X DELETE "$GATEWAY/v1/me/data" \
+  -H "Authorization: Bearer $KEY"
+
+<span class="prompt"># 3. delete it</span>
+curl -X DELETE "$GATEWAY/v1/me/data" \
+  -H "Authorization: Bearer $KEY" \
+  -H "content-type: application/json" \
+  -d '{"confirm": "&lt;your exact name&gt;"}'</pre></div>
+    </div>
+    <div class="prose">
+      <p><strong>What stays:</strong></p>
+      <ul>
+        <li>The cost records, without your name, key or labels, so that the bill still adds up.</li>
+        <li>Chats a colleague started and you wrote in, and older records with no key on them. The count in step 2 shows how many. They go when the whole organisation is deleted.</li>
+        <li>Backups and exported files that someone made earlier.</li>
+      </ul>
+      <p>A single chat cannot be deleted on its own yet.</p>
+    </div>
+  </section>
+</main>
+{{FOOTER}}
+</body>
+</html>

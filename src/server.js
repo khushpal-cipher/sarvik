@@ -414,6 +414,7 @@ export const routes = {
   'GET /models': (req, res) => page(res, 'models.html'),
   'GET /setup': (req, res) => page(res, 'setup.html'),
   'GET /benchmark': (req, res) => page(res, 'benchmark.html'),
+  'GET /privacy': (req, res) => page(res, 'privacy.html'),
   'GET /dashboard': (req, res) => page(res, 'dashboard.html'),
   'GET /chat': (req, res) => page(res, 'chat.html'),
   'GET /orgs': (req, res) => page(res, 'orgs.html'),

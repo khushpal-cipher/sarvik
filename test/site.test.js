@@ -8,7 +8,7 @@ import { evalPage, loadTasks } from '../scripts/eval.mjs';
 import { benchFacts, renderPage, group } from '../src/site.js';
 
 test.after(close);
-const PAGES = ['/', '/models', '/setup', '/benchmark', '/dashboard', '/chat', '/orgs', '/join'];
+const PAGES = ['/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/chat', '/orgs', '/join'];
 const get = async p => { const r = await fetch(base + p); return { r, html: await r.text() }; };
 
 test('every page: 200, the name in title and H1, one H1, nothing left unfilled, no external request', async () => {
@@ -25,7 +25,7 @@ test('every page: 200, the name in title and H1, one H1, nothing left unfilled, 
 });
 
 test('site pages: title under 60 characters, description 150 to 160', async () => {
-  for (const p of ['/', '/models', '/setup', '/benchmark']) {
+  for (const p of ['/', '/models', '/setup', '/benchmark', '/privacy']) {
     const { html } = await get(p);
     assert.ok(/<title>([^<]*)</.exec(html)[1].length <= 60, `${p}: title length`);
     const d = /name="description" content="([^"]*)"/.exec(html)[1].length;
@@ -138,4 +138,15 @@ test('P2 and P4: no page says a form check proves quality, and no example shows 
     assert.doesNotMatch(text, /that passes (a|the) quality check/, p);
     for (const [block] of text.matchAll(/"gate": \{[\s\S]{0,300}?"saved_usd": [\d.]+/g)) if (!/"correct_checked": true/.test(block)) assert.match(block, /"saved_usd": 0$/, p);
   }
+});
+
+// item 112. That the delete and the export do what the page says is in erase.test.js.
+test('the privacy page: linked from every page, the times the code keeps, how to delete, and nothing about where it is hosted', async () => {
+  const text = (await get('/privacy')).html.replace(/<head>[\s\S]*?<\/head>|<footer[\s\S]*?<\/footer>|<[^>]+>/g, ' ');
+  assert.match((await get('/')).html, /href="\/privacy"/);
+  const kept = readFileSync(new URL('../src/semcache.js', import.meta.url), 'utf8');
+  assert.match(kept, /TTL = 7 \* 24 \* 3600 \* 1000/); assert.match(text, /7 days/);
+  assert.match(kept, /idempotency where created<=\?'\)\.run\(now - 864e5\)/); assert.match(text, /24 hours/);
+  for (const s of ['/v1/me/export', '/v1/me/data', '"confirm"']) assert.ok(text.includes(s), s);
+  assert.doesNotMatch(text, /\bEU\b|Europe|GDPR|region|data cent|hosted|located|\bservers?\b|\bcountry\b/i);
 });

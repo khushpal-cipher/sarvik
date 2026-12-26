@@ -213,7 +213,7 @@ The ledger holds no text: a row has models, token counts, costs, tags and rule n
 
 Expired rows are deleted at start and every hour, and overwritten in the file. A key made with `--no-store` (or `"no_store": true` on `POST /api/keys`) stores none of the first three: no cache, no replay, no saved chats or files.
 
-`GET /v1/me/export` returns everything a person has stored as one JSON file. `DELETE /v1/me/data` counts it, and erases it when you send `{"confirm": "<their exact name>"}`. An admin can do both for a member or a whole organisation under `/api/orgs/<name>`. Ledger rows keep their amounts and lose the person, key and tags. Backups and what a model provider kept are not reached.
+`GET /v1/me/export` returns everything a person has stored as one JSON file. `DELETE /v1/me/data` counts it, and erases it when you send `{"confirm": "<their exact name>"}`. An admin can do both for a member or a whole organisation under `/api/orgs/<name>`. Ledger rows keep their amounts and lose the person, key and tags. Backups and what a model provider kept are not reached. The gateway says all this to its users in plain words at `/privacy`.
 
 ## Context compression
 

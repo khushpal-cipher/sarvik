@@ -41,7 +41,7 @@ test('the surfaces read the constant: MCP server, terminal view, pages, response
   assert.equal(init.result.serverInfo.title, NAME);
   const d = { requests: 0, saved_pct: 0, saved_usd: 0, paid_usd: 0, list_usd: 0, baseline_models: [], unchecked: 0, unchecked_spend_pct: 0, cache_hit_pct: 0, escalation_pct: 0, top: [], tags: [], models: [] };
   assert.ok(renderStatus(d, { oneline: true }).startsWith(SLUG + ':'));
-  for (const f of ['home.html', 'models.html', 'setup.html', 'benchmark.html', 'dashboard.html', 'chat.html']) {
+  for (const f of ['home.html', 'models.html', 'setup.html', 'benchmark.html', 'privacy.html', 'dashboard.html', 'chat.html']) {
     const html = readFileSync(join(root, 'public', f), 'utf8');
     assert.match(html, /<h1[^>]*>\{\{NAME\}\}/, `${f}: the H1 takes the name from the server`);
     assert.match(html, /<title>[^<]*\{\{NAME\}\}/, `${f}: the title takes the name from the server`);

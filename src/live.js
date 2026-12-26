@@ -22,9 +22,11 @@ export const RULE = [
 // One checked try at a model. check(text) is the reason the opening is bad, or null. onRelease() runs once, right
 // before the first write. said: all the model produced, for a provider that sends no usage; cut: we ended the call at a
 // stop sequence. An error carries released, and partial: what the model had said, which the provider may bill.
-export async function liveAttempt({ m, sent, timer, stops, check, onRelease, write }) {
-  const sm = stops.length ? matcher(stops) : null, calls = [];
-  let text = '', held = '', said = '', released = false, bad = false, clock = null, finish = null, lane, base = {};
+// hold: nothing is released, the answer is only read as it comes, with the limits of a call that is not streamed.
+export async function liveAttempt({ m, sent, timer, stops, check, onRelease, write, hold = false }) {
+  const calls = [];
+  let sm = null;
+  let text = '', held = '', said = '', released = false, bad = hold, clock = null, finish = null, lane, base = {};
   const release = () => {
     clearTimeout(clock);
     released = true;
@@ -42,7 +44,9 @@ export async function liveAttempt({ m, sent, timer, stops, check, onRelease, wri
     if (text.length >= OPENING_CHARS) look();
   };
   try {
-    const got = await streamModel(m, sent, timer, l => { lane = l; }, c => {
+    const got = await streamModel(m, sent, timer, l => { // a held call can be made again: it starts from nothing
+      lane = l; sm = stops.length ? matcher(stops) : null; text = held = said = ''; finish = null; calls.length = 0;
+    }, c => {
       base = { id: c.id, object: 'chat.completion.chunk', created: c.created, model: m.id };
       const ch = c.choices[0], d = ch.delta ?? {};
       said += (d.reasoning ?? d.reasoning_content ?? '') + (d.content ?? '');
@@ -55,7 +59,7 @@ export async function liveAttempt({ m, sent, timer, stops, check, onRelease, wri
         said += (t.function?.name ?? '') + (t.function?.arguments ?? '');
       }
       if (ch.finish_reason) finish = ch.finish_reason;
-    }, 3);
+    }, 3, hold);
     add(sm && !sm.hit ? sm.end() : '');
     const tools = sm?.hit ? [] : calls.filter(Boolean); // they would have come after the stop
     const resp = { id: got.id, object: 'chat.completion', created: got.created, model: m.id, usage: got.usage ?? undefined, choices: [{ index: 0,

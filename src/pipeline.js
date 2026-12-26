@@ -117,7 +117,14 @@ export async function handleChat(body, ctx = {}) {
 }
 
 async function chat(body, ctx, sf) {
-  const t0 = Date.now(), timer = { ms: 0 }, cfg = config(), rand = ctx.rand ?? Math.random;
+  // step: tells whoever watches this request (x-kif-steps) what is happening, at the moment it starts
+  let said = '', tell = null;
+  const step = !ctx.step ? () => {} : (name, data) => { clearTimeout(tell); tell = null; said = ''; ctx.step(name, data); };
+  const timer = { ms: 0, ...(ctx.step && { step, heard: piece => { // our own count of what has arrived: the provider's comes only with its last chunk
+    said += piece;
+    tell ??= setTimeout(() => { tell = null; ctx.step('tokens', { tokens: countText(said) }); }, 200);
+  } }) };
+  const t0 = Date.now(), cfg = config(), rand = ctx.rand ?? Math.random;
   const cid = ctx.correlationId ?? randomUUID();
   const requested = canonModel(body?.model ?? MODEL_PREFIX + 'auto');
   if (typeof requested !== 'string') return err(400, '"model" must be a string', 'invalid_request', { param: 'model' });
@@ -229,6 +236,7 @@ async function chat(body, ctx, sf) {
   // 1. cache: answers without a model call
   // offline: no cache read or write, so no prompt or answer is stored
   const ck = !ctx.sink && !offline() && cacheable(body, ctx) ? fileUnder(body, ctx, floor) : null;
+  if (ck) step('cache');
   let hit = ck && await lookup(ck, lastUser(body));
   for (const k = ck && ck + '\0' + lastUser(body); ck && !hit;) {
     const leader = inflight.get(k);
@@ -237,6 +245,7 @@ async function chat(body, ctx, sf) {
       sf.release = () => { inflight.delete(k); done(); };
       break;
     }
+    step('same');
     await leader;
     hit = await lookup(ck, lastUser(body)); // the leader's answer, if it passed its gate; else try to lead
   }
@@ -264,6 +273,7 @@ async function chat(body, ctx, sf) {
       b.max_tokens = Math.max(b.max_tokens, m.min_output ?? 0);
       const no = hold(ctx, m, b);
       if (no) throw new Error(no);
+      step('summary', { model: m.id });
       const resp = await callModel(m, b, timer);
       attempts.push(att(m, resp));
       if (resp.choices?.[0]?.finish_reason === 'length') throw new Error('it was cut off');
@@ -296,6 +306,8 @@ async function chat(body, ctx, sf) {
   let reason = d.rule + (floor ? `; minimum tier ${floor}` : ''), first, then = [];
   const kind = kindOf(f), wrong = chanceWrong(body, f), up = f.care.length ? f.care.join(', ') : wrong > HARD_FROM ? `the smallest model is wrong here ${Math.round(100 * wrong)}% of the time` : effort === 'high' ? 'high effort' : null;
   const good = rank(kind, models).filter(m => m.tier > 0 || !up);
+  const byName = d.rule.startsWith('override:'); // the caller named the model, so nothing is judged
+  if (!byName) step('judge');
   const byScore = good.length && (d.pick === 'auto' || (d.inferred && POLICY.prefer_measured));
   if (d.pick !== 'auto' && !byScore) {
     first = models.find(m => m.id === d.pick);
@@ -335,6 +347,7 @@ async function chat(body, ctx, sf) {
       const m0 = byTier[0], no = hold(ctx, m0, body, 128, 3);
       if (no) { want = 1; reason += `; score ${sc} ambiguous, classifier skipped (budget), tier 1 because it is unclear`; }
       else try {
+        step('classify', { model: m0.id });
         const a = await askTier(body, m0, timer);
         attempts.push(att(m0, a.resp));
         want = a.tier; reason += `; score ${sc} ambiguous, classifier said ${a.word}`;
@@ -345,6 +358,7 @@ async function chat(body, ctx, sf) {
     first ??= byTier.find(m => m.tier >= want && !poor(kind, m)) ?? byTier.find(m => m.tier >= want) ?? byTier.at(-1); // snap to a tier we actually have
   }
   const rungs = POLICY.on_failure === 'next_tier' ? ladder(byTier, first, POLICY.max_rungs, then) : [first];
+  step('route', { model: first.id, picked: byName && d.pick === first.id, reason });
   if (ctx.sink) return rawStream(first);
 
   // Gate off (x-kif-gate: off with stream: true): the routed model's own deltas go to the client as they arrive.
@@ -434,6 +448,8 @@ async function chat(body, ctx, sf) {
   // the first released byte (live.js has the rule). JSON is held whole, so it is fetched whole.
   // shortcut: with tool search on the answer is held whole too, because text could come before a search; stream it when someone needs both
   const liveSink = f.type === 'json' || search || body.tests ? null : ctx.live;
+  // someone watches a whole answer: it is streamed from the provider so that its tokens can be counted, and still held to its end
+  const watched = ctx.step && !liveSink && !(f.type === 'json' || search || body.tests);
   if (search) {
     reason += `; tool search: ${search.count} of ${search.of} tools sent`;
     kif.tool_search = { sent: search.count, of: search.of, searched: search.searched };
@@ -448,7 +464,7 @@ async function chat(body, ctx, sf) {
     budgetStop = hold(ctx, m, sent);
     const once = async b => liveSink ? liveAttempt({ m, sent: b, timer, stops, check: text => opening(body, text, f), write: liveSink.write,
       onRelease: lane => { released = true; named(m.id); Object.assign(kif, { served_by: { model: m.id, ...lane }, fallback, rule: reason, stream: LIVE }); } })
-      : { resp: await callModel(m, b, timer) };
+      : watched ? liveAttempt({ m, sent: b, timer, stops, hold: true }) : { resp: await callModel(m, b, timer) };
     const call = b => search ? search.run(once, b, (resp, next) => { // a round that only searched is paid for like any other
       attempts.push(att(m, resp));
       const no = hold(ctx, m, next);
@@ -475,6 +491,7 @@ async function chat(body, ctx, sf) {
       declined(e);
       failures.push({ model: m.id, reason: why, ...(e.status && { status: e.status }) });
       stopErr = e;
+      step('failed', { model: m.id, reason: e.message });
       if (e.partial) unmetered(m, sent, e.partial);
       if (e.released) { broken = m; final = null; break; }
       if (why === 'client_error') break;
@@ -487,11 +504,13 @@ async function chat(body, ctx, sf) {
 
     const { resp } = got;
     if (resp.usage) attempts.push(att(m, resp));
-    else if (liveSink) { resp.usage = unmetered(m, sent, got.said, got.cut); reason += `; ${got.cut ? 'ended at a stop sequence, so' : 'the'} provider sent no usage: the cost is an estimate`; }
+    else if (got.said != null) { resp.usage = unmetered(m, sent, got.said, got.cut); reason += `; ${got.cut ? 'ended at a stop sequence, so' : 'the'} provider sent no usage: the cost is an estimate`; }
     else attempts.push(att(m, resp));
     rungAtts.push(attempts.at(-1));
     if (!liveSink) cutAtStop(resp);
+    step('check', { model: m.id });
     const g = await runGate(body, resp, f);
+    if (!g.ok) step('failed', { model: m.id, reason: g.reason, checked: true });
     path.push({ tier: m.tier, model: m.id, ok: g.ok, reason: g.reason, lane: resp.lane?.lane, tried: resp.lane?.tried });
     if (!g.ok) failures.push({ model: m.id, reason: 'gate_failed', detail: g.reason });
     final = { m, resp, g, lowered };
@@ -540,6 +559,7 @@ async function chat(body, ctx, sf) {
   if (top && final.g.ok && f.type === 'text' && final.m.tier === top.tier && models.length > 1 && rand() < Number(process.env.KIF_JUDGE_RATE ?? 0.1)) {
     if (hold(ctx, top, body, 16_256, 3)) gates.judge = 'skipped: budget';
     else try {
+      step('grade', { model: top.id });
       const j = await judge(body, final.resp.choices[0].message.content, top, timer);
       attempts.push(att(top, j.resp));
       gates.judge = j.verdict;

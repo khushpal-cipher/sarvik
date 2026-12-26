@@ -11,24 +11,71 @@ const X = n => { if (!slug) throw new Error('call useSlug(<slug>) first'); retur
 // The page streams only a pinned model with the quality gate off. An Auto reply is asked for whole, so the whole
 // answer is checked, and can still move to a stronger model, before the page shows any of it.
 // files: the upload sources attached in this chat; docs: also every ingested source ("*").
-export function request({ key, model, messages, chatId, docs = false, stream = false, files = [] }) {
+export function request({ key, model, messages, chatId, docs = false, stream = false, steps = false, files = [] }) {
   const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
   return { raw, init: { method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', [X('tags')]: 'feature=' + chatId,
-      [X('data-version')]: 'chat', [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(raw && { [X('gate')]: 'off' }) },
+      [X('data-version')]: 'chat', [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(raw && { [X('gate')]: 'off' }), ...(steps && { [X('steps')]: '1' }) },
     // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model
     body: JSON.stringify({ model, messages: messages.map(({ meta, ...m }) => m), ...(raw && { stream: true }) }) } };
+}
+
+// With steps: true the reply opens at once and says what the gateway is doing. Hands each step to onStep as it arrives,
+// and returns the usual reply (its status, headers and body) once the gateway has one. A refused key comes back as it is.
+export async function watch(r, onStep) {
+  if (r.headers.get(X('steps')) !== '1') return r;
+  const reader = r.body.getReader(), dec = new TextDecoder(), enc = new TextEncoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error('the gateway closed the connection without an answer');
+    buf += dec.decode(value, { stream: true });
+    for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
+      const [event, data] = buf.slice(0, i).split('\n'), d = JSON.parse(data.slice(6));
+      buf = buf.slice(i + 2);
+      if (event !== 'event: head') { onStep(d); continue; }
+      // one decoder for both parts: a letter can be cut in two between them
+      return new Response(new ReadableStream({
+        start(c) { if (buf) c.enqueue(enc.encode(buf)); },
+        async pull(c) { const { value, done } = await reader.read(); if (done) c.close(); else c.enqueue(enc.encode(dec.decode(value, { stream: true }))); },
+      }), d);
+    }
+  }
+}
+
+const LANES = { groq: 'Groq', cloudflare: 'Cloudflare', nvidia: 'NVIDIA', openrouter: 'OpenRouter', gemini: 'Gemini', ollama: 'Ollama on this machine', pollinations: 'Pollinations' };
+export const laneName = l => LANES[l] ?? l;
+// A step in plain words: [the line, more about it]. Only what the gateway reported; an unknown step shows its own name.
+export function sayStep(s) {
+  const secs = Math.round(s.limit_ms / 1000);
+  switch (s.step) {
+    case 'received': return ['The gateway has the request'];
+    case 'documents': return ['Looking in your documents'];
+    case 'cache': return ['Looking for a saved answer'];
+    case 'same': return ['Waiting for the same question, which is already being answered'];
+    case 'summary': return [`Summarising the older messages with ${s.model}`];
+    case 'judge': return ['Judging the request'];
+    case 'classify': return [`Asking ${s.model} how hard the request is`];
+    case 'route': return s.picked ? [`Using ${s.model}, the model you picked`] : [`Chose ${s.model}`, s.reason];
+    case 'lane': return [`Choosing a lane for ${s.model}`];
+    case 'call': return [`Calling ${s.model} on ${laneName(s.lane)}${s.try > 1 ? `, try ${s.try}` : ''}`,
+      `${s.after ? `The try before this one failed: ${s.after}. ` : ''}The gateway gives this lane ${secs} s to ${s.whole ? 'answer' : 'start'}.`];
+    case 'check': return ['Checking the answer'];
+    case 'failed': return [s.checked ? `The answer from ${s.model} did not pass the check` : `${s.model} did not answer`, s.reason];
+    case 'grade': return [`${s.model} is grading the answer, for the records only`];
+    default: return [s.step];
+  }
 }
 
 // Reads a successful reply either way. Buffered: one JSON body. Raw: the model's own deltas, handed to onDelta as they
 // arrive, then the last chunk's usage and metadata (an error event if the upstream stopped mid-stream).
 // summarised: how many old messages went to the model as a summary. Returns { summarised, mode, text, error, cost, model, cache, costByTag, sources, withdrawn }.
-export async function readReply(r, onDelta = () => {}) {
+export async function readReply(r, onDelta = () => {}, onStep = () => {}) {
   const h = n => r.headers.get(n);
-  const common = { id: h('x-request-id'), summarised: Number(h(X('summary')) ?? 0), model: h(X('model')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };
+  const common = { id: h('x-request-id'), summarised: Number(h(X('summary')) ?? 0), model: h(X('model')), lane: h(X('lane')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };
   if (h(X('stream')) !== 'raw') {
     const b = await r.json();
-    return { ...common, mode: 'buffered', text: b.choices?.[0]?.message?.content ?? '', error: null, cost: Number(h(X('cost-usd'))),
+    return { ...common, usage: b.usage, estimated: !!b[slug]?.cost_estimated, mode: 'buffered', text: b.choices?.[0]?.message?.content ?? '', error: null, cost: Number(h(X('cost-usd'))),
       cache: h(X('cache')) === 'hit' ? h(X('cache-kind')) : null, costByTag: JSON.parse(h(X('cost-by-tag')) || '{}') };
   }
   const reader = r.body.getReader(), dec = new TextDecoder();
@@ -38,7 +85,8 @@ export async function readReply(r, onDelta = () => {}) {
     if (done) break;
     buf += dec.decode(value, { stream: true });
     for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
-      const data = buf.slice(0, i).replace(/^data: /, ''); buf = buf.slice(i + 2);
+      const block = buf.slice(0, i), data = block.replace(/^data: /, ''); buf = buf.slice(i + 2);
+      if (block.startsWith('event: step\n')) { onStep(JSON.parse(block.slice(block.indexOf('\n') + 7))); continue; }
       if (data === '[DONE]' || data[0] === ':') continue; // a comment only says the connection is alive
       const c = JSON.parse(data);
       if (c.error) { error = c.error.message; tail = c; continue; }
@@ -48,7 +96,7 @@ export async function readReply(r, onDelta = () => {}) {
     }
   }
   const k = tail?.[slug] ?? {};
-  return { ...common, model: k.served_by?.model ?? common.model, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };
+  return { ...common, model: k.served_by?.model ?? common.model, lane: k.served_by?.lane ?? common.lane, usage: tail?.usage, estimated: !!k.cost_estimated, mode: 'raw', text, error, cost: tail?.usage?.cost ?? k.cost_usd ?? null, cache: null, costByTag: k.cost_by_tag ?? {} };
 }
 
 // A mark on an answer: good or not. Returns the gateway's JSON, or { error }.

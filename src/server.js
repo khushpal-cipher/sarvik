@@ -255,6 +255,7 @@ async function gateway(req, res, door, toChat, onErr) {
   const dropped = door === 'anthropic' ? droppedTools(body) : door === 'responses' ? hostedTools(body) : [];
   if (door === 'anthropic' && body.output_config?.format) ignored.push('output_config.format');
   const notes = [...(ignored.length ? [`not used here: ${ignored.join(', ')}`] : []), ...(dropped.length ? [`left out, because they run on the vendor's servers: ${dropped.join(', ')}`] : [])];
+  if (door === 'openai' && req.headers['x-kif-steps'] === '1') res.steps();
   // x-kif-gate: off asks for the model's raw token stream: no quality gate, so nothing to wait for
   let sink;
   if (req.headers['x-kif-gate'] === 'off') {
@@ -267,14 +268,16 @@ async function gateway(req, res, door, toChat, onErr) {
   const live = body.stream && !sink && req.headers['x-kif-gate'] !== 'strict' ? steady(tokenSink(door, res, body, 'live')) : undefined;
   // Retrieval runs before any budget hold, so every hold's maximum covers the retrieved text too.
   const { body: fresh, withdrawn } = withdrawStale(toChat(body));
-  const want = h(req, 'x-kif-sources'), docs = want ? await sourcesFor(want, { team: a.team, person: a.person }, lastUser(fresh) ?? '', retrieve) : [];
+  const want = h(req, 'x-kif-sources');
+  if (want) res.step?.('documents');
+  const docs = want ? await sourcesFor(want, { team: a.team, person: a.person }, lastUser(fresh) ?? '', retrieve) : [];
   const chat = withSources(fresh, docs), used = trace(docs);
   const { budget, holds, refuse, retryAfter } = budgetOf(a, chat);
   if (refuse) return onErr(...refuse);
   try {
     // the documents' version ids are part of the idempotency fingerprint: a replay after an update is refused, not served stale
     const r = await idempotent(req, a, door, docs.length ? { body: sentBody, docs: docs.map(d => d.id) } : sentBody,
-      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live }));
+      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live, step: res.step }));
     if (r.body?.error?.code === 'quota_exceeded') r.headers = { ...r.headers, 'retry-after': retryAfter() };
     return { r, body };
   } finally { for (const id of holds) release(id); }
@@ -564,6 +567,20 @@ function aliasHeaders(req, res) {
     if (left != null) for (const [k, v] of Object.entries(both({ 'x-kif-cap-left-usd': left }))) res.setHeader(k, v);
     return writeHead(status, ...rest.map(both));
   };
+  // x-kif-steps: 1, sent by the chat page. The reply opens at once with a "step" event for each thing the gateway starts
+  // to do, then a "head" event with the status and headers the reply would have had, then that reply's body, unchanged.
+  res.steps = () => {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-kif-steps': '1' });
+    const event = (name, data) => res.writableEnded || res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+    res.step = (step, data) => event('step', { step, ...data });
+    res.headless = true; // no status said yet
+    res.writeHead = (status, headers) => {
+      res.headless = false;
+      const left = res.capLeft?.();
+      event('head', { status, headers: { ...res.getHeaders(), ...both({ ...headers, ...(left != null && { 'x-kif-cap-left-usd': left }) }) } });
+    };
+    res.step('received');
+  };
 }
 export function createApp() {
   return http.createServer(async (req, res) => {
@@ -587,7 +604,7 @@ export function createApp() {
     } catch (e) {
       // name and stack frames only: an error message can quote request or upstream text
       if (!e.status) console.error(`internal error ${req.cid}: ${e.name}\n${String(e.stack).split('\n').slice(1).join('\n')}`);
-      if (res.headersSent) return res.end();
+      if (res.headersSent && !res.headless) return res.end();
       const [status, msg, code] = e.status ? [e.status, e.message, e.code ?? 'invalid_request'] : [500, 'internal error', 'upstream_unavailable'];
       anthropic ? aerr(res, status, msg, code, undefined, e.param) : send(res, status, errBody(msg, code, e.param ? { param: e.param } : {}));
     }

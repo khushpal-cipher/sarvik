@@ -35,6 +35,20 @@
   .marks { display: flex; gap: var(--space-xs); margin-top: var(--space-xs); }
   .marks button { font-size: var(--text-xs); }
   .marks button[aria-pressed="true"] { border-color: var(--color-ink); }
+  #live { padding: 0 0 var(--space-lg); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+  #live .now { position: relative; padding-left: 26px; display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); align-items: center; }
+  #live .step { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+  #live .count, #live .word { color: var(--color-muted); }
+  #live .spin { position: absolute; left: 0; top: 3px; width: 14px; height: 14px; border: 2px solid var(--color-rule); border-top-color: var(--color-accent); border-radius: 50%; animation: turn 0.8s linear infinite; }
+  #live .more, #live .done { margin: var(--space-2xs) 0 0; padding: 0 0 0 26px; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-muted); overflow-wrap: anywhere; }
+  #live .done { list-style: none; }
+  #live .late { color: var(--color-error); }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  #alert { margin: var(--space-lg) 0; padding: var(--space-lg); border: 2px solid var(--color-error); background: var(--color-paper); }
+  #alert h2 { font-size: var(--text-xl); line-height: 1.25; color: var(--color-error); margin-bottom: var(--space-xs); }
+  #alert ol { margin: var(--space-sm) 0 0; padding-left: var(--space-lg); }
+  #alert li + li { margin-top: var(--space-xs); }
+  #alert code { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-paper-3); padding: 0 3px; overflow-wrap: anywhere; }
   #send { padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); }
   #send .label { flex-basis: 100%; margin-bottom: 0; }
   textarea { flex: 1 1 300px; resize: vertical; min-height: 3.2em; }
@@ -56,7 +70,7 @@
   </form>
   </header>
   <div class="chat">
-
+  <div id="alert" role="alert" hidden></div>
 
   <div id="app" hidden>
     <div class="bar">
@@ -71,6 +85,14 @@
     </div>
     <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
+    <div id="live" hidden>
+      <div aria-hidden="true">
+        <div class="now"><span class="spin"></span><span class="step"></span><span class="time"></span><span class="count"></span><span class="word"></span></div>
+        <p class="more"></p>
+        <ul class="done"></ul>
+      </div>
+      <span class="visually-hidden" role="status"></span>
+    </div>
     <form id="send">
       <label for="msg" class="label">Message</label>
       <textarea id="msg" required></textarea>
@@ -83,7 +105,7 @@
   </div>
 </main>
 <script type="module">
-import { request, readReply, isAuto, attach, mark, saveChat, listChats, openChat, useSlug } from '/assets/chat-send.js';
+import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, useSlug } from '/assets/chat-send.js';
 useSlug('{{SLUG}}');
 const $ = id => document.getElementById(id);
 // Money: 2 decimals from $1, 4 below, thousands separators; a non-zero amount under $0.0001 says so.
@@ -91,6 +113,52 @@ const usd = n => { n = Number(n || 0); const a = Math.abs(n); if (a && a < 0.000
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files;
 
 const status = (text, err) => { $('status').textContent = text; $('status').className = err ? 'error' : ''; };
+// The two failures that are not the model's: a refused key and a gateway that is not there. Both stay until the next try.
+const code = t => Object.assign(document.createElement('code'), { textContent: t });
+function alarm(title, before, lead, steps) {
+  const ol = document.createElement('ol');
+  for (const s of steps) { const li = document.createElement('li'); li.append(...[].concat(s)); ol.append(li); }
+  $('alert').replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }), Object.assign(document.createElement('p'), { textContent: lead }), ol);
+  before.before($('alert')); $('alert').hidden = false; status('');
+  $('alert').scrollIntoView({ block: 'center' });
+}
+const calm = () => { $('alert').hidden = true; };
+function keyRejected(why, sent) {
+  sessionStorage.removeItem('kif_key'); key = ''; $('key').value = ''; open();
+  alarm('The gateway rejected this key', $('app'), `The gateway is running at ${location.origin}, but it said: ${why}.${sent ? ' No model was called. Your message is kept and will be in the box again.' : ''}`, [
+    ['Make a new key. In a terminal, in the project folder the gateway runs from: ', code('node scripts/keys.js create my-team')],
+    ['If the gateway was started with ', code('KIF_DB'), ' set, set the same ', code('KIF_DB'), ' in that terminal first. A key made in another database is rejected.'],
+    'Paste the new key into the Team API key box on this page and press Open chat.']);
+}
+async function gatewayGone(how) {
+  const there = await fetch('/api/config').then(() => true, () => false);
+  if (there) alarm('The connection to the gateway broke', $('send'), `${how} The gateway at ${location.origin} is answering again.`, ['Press Send again.']);
+  else alarm('The gateway is not reachable', $('send'), `${how} Nothing is answering at ${location.origin}, which is where the gateway should be running. It is stopped, or it never started.`, [
+    ['Start it again in its terminal, with the same start line as before (', code('npm start'), ' if you have no line of your own).'],
+    [`Wait until it prints `, code(`{{SLUG}} listening on ${location.origin}`), '.'], 'Come back here and press Send again.']);
+}
+
+// The line under the last message while a request is out: the step the gateway last reported, the time since Send, the
+// tokens if the lane streams, and a word to pass the time. Finished steps stay below it, dimmed, with when they began.
+const WORDS = ['Dilly-dallying', 'Pondering', 'Noodling', 'Percolating', 'Woolgathering', 'Pottering', 'Mulling', 'Tinkering'];
+function activity() {
+  const box = $('live'), q = c => box.querySelector(c), t0 = performance.now(), secs = () => ((performance.now() - t0) / 1000).toFixed(1) + ' s';
+  let now = null, at = '0.0 s', word = Math.floor(Math.random() * WORDS.length);
+  const show = (line, more = '') => { q('.step').textContent = line; q('.more').textContent = more; q('.count').textContent = ''; q('[role=status]').textContent = line; };
+  const tick = () => {
+    q('.time').textContent = secs(); q('.word').textContent = WORDS[(word + Math.floor((performance.now() - t0) / 2000)) % WORDS.length] + '…';
+    if (!now && performance.now() - t0 > 3000 && !q('.late')) { q('.more').textContent = `The gateway at ${location.origin} has not said anything yet. It may be busy or frozen, or an older version that is still running and needs a restart.`; q('.more').classList.add('late'); box.scrollIntoView({ block: 'nearest' }); }
+  };
+  q('.done').replaceChildren(); q('.more').classList.remove('late'); show('Sent, waiting to hear from the gateway'); tick(); box.hidden = false; box.scrollIntoView({ block: 'nearest' });
+  const timer = setInterval(tick, 100);
+  return { secs, doing: () => now ? sayStep(now)[0] : null,
+    step(s) {
+      if (s.step === 'tokens') { q('.count').textContent = `about ${s.tokens.toLocaleString('en-US')} tokens so far`; return; }
+      if (now) { const [line, more] = sayStep(now); q('.done').append(Object.assign(document.createElement('li'), { textContent: `${at}  ${line}${more && now.step !== 'call' ? `: ${more}` : ''}` })); }
+      now = s; at = secs(); q('.more').classList.remove('late'); show(...sayStep(s)); box.scrollIntoView({ block: 'nearest' });
+    },
+    end() { clearInterval(timer); box.hidden = true; q('[role=status]').textContent = ''; } };
+}
 function reset() {
   chatId = 'chat-' + crypto.randomUUID().slice(0, 8); messages = []; files = [];
   $('log').replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No messages yet.' }));
@@ -120,7 +188,9 @@ function add(cls, text, meta, turn) {
 const showTotal = t => { $('total').textContent = t.requests ? `This chat: ${t.requests} request${t.requests === 1 ? '' : 's'}, ${usd(t.cost_usd)} from the ledger.` : 'This chat: no requests yet.'; };
 // The saved chats list: newest first, each with its cost from the ledger. Opening one restores its messages, files and total.
 async function refresh() {
-  const r = await listChats({ key });
+  const r = await listChats({ key }).catch(() => null);
+  if (!r) return gatewayGone('The list of your chats could not be read.');
+  if (r.status === 401) return keyRejected(r.error);
   if (r.error) return;
   const items = r.data.map(c => {
     const li = document.createElement('li'), b = document.createElement('button');
@@ -180,35 +250,38 @@ function open() {
   if (key) { $('msg').focus(); refresh(); }
 }
 
-$('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); sessionStorage.setItem('kif_key', key); open(); });
+$('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); calm(); sessionStorage.setItem('kif_key', key); open(); });
 $('new').addEventListener('click', () => { reset(); status(''); refresh(); $('msg').focus(); });
 $('msg').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('send').requestSubmit(); } });
 
 $('send').addEventListener('submit', async e => {
   e.preventDefault();
   const text = $('msg').value.trim(); if (!text) return;
-  messages.push({ role: 'user', content: text }); add('user', text); $('msg').value = '';
-  $('go').disabled = true; status('Waiting for the gateway…');
+  messages.push({ role: 'user', content: text }); const mine = add('user', text); $('msg').value = '';
+  $('go').disabled = true; status(''); calm();
+  const act = activity(), back = () => { messages.pop(); mine.remove(); $('msg').value = text; }; // back: not answered, so it can be sent again as it was
+  let live = null;
   try {
-    const q = request({ key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files });
-    const r = await fetch('/v1/chat/completions', q.init);
+    const q = request({ steps: true, key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files });
+    const r = await watch(await fetch('/v1/chat/completions', q.init), act.step);
     const h = n => r.headers.get(n);
     let byTag = JSON.parse(h('x-{{SLUG}}-cost-by-tag') || '{}');
     if (!r.ok) {
       const body = await r.json().catch(() => ({})), cost = h('x-{{SLUG}}-cost-usd');
+      if (r.status === 401) { back(); keyRejected(body.error?.message || 'status 401', true); return; }
       messages.pop();
-      if (r.status === 401) { sessionStorage.removeItem('kif_key'); key = ''; open(); status('The gateway rejected that key: ' + (body.error?.message || '401') + '. Enter a team API key.', true); return; }
-      add('error', body.error?.message || 'Request failed (' + r.status + ').', cost ? 'Cost ' + usd(cost) + ' for the attempts made.' : '');
+      add('error', body.error?.message || 'Request failed (' + r.status + ').', `The gateway is running; this request failed after ${act.secs()}.` + (cost ? ' Cost ' + usd(cost) + ' for the attempts made.' : ''));
     } else {
       // a raw stream fills this reply as the deltas arrive; a buffered one fills it once
-      let live = null;
-      if (q.raw) { status('Streaming…'); live = add('assistant', '', 'Streaming token by token…', messages.length); }
-      const rep = await readReply(r, (d, text) => { live.querySelector('.text').textContent = text; });
+      const rep = await readReply(r, (d, text) => { live ??= add('assistant', '', 'Arriving as the model writes it, not checked.', messages.length); live.querySelector('.text').textContent = text; }, act.step);
+      const took = act.secs(); act.end();
       byTag = rep.costByTag;
       markWithdrawn(rep.withdrawn);
       const used = rep.sources.map(s => `${s.title} (${s.source}, version ${s.version})`);
+      const n = v => Number(v ?? 0).toLocaleString('en-US'), tokens = rep.usage ? `${rep.estimated ? 'about ' : ''}${n(rep.usage.prompt_tokens)} tokens in and ${n(rep.usage.completion_tokens)} out` : 'no token count from the provider';
       const how = rep.mode === 'raw' ? 'streamed token by token, no quality gate' : 'buffered: the quality gate checked the whole answer first';
-      const meta = (rep.error ? `Stopped mid-stream: ${rep.error}. ` : '') + `Answered by ${rep.model}, ${rep.cache ? `from cache (${rep.cache}), ` : ''}${how}, cost ${usd(rep.cost)}.`
+      const meta = (rep.error ? `Stopped mid-stream: ${rep.error}. ` : '') + (rep.cache ? `Saved answer from ${rep.model} (cache, ${rep.cache}): no model was called, cost ${usd(rep.cost)}, ${took}.`
+        : `Answered by ${rep.model} on ${laneName(rep.lane)}, ${tokens}, cost ${usd(rep.cost)}, ${took}, ${how}.`)
         + (rep.summarised ? ` The first ${rep.summarised} messages were sent as a summary, the newer ones word for word.` : '')
         + (used.length ? ` Sources: ${used.join('; ')}.` : '');
       messages.push({ role: 'assistant', content: rep.text, meta, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
@@ -218,10 +291,14 @@ $('send').addEventListener('submit', async e => {
     }
     const t = byTag['feature=' + chatId];
     if (t) showTotal(t);
-    if (r.ok) { const s = await saveChat({ key, chatId, messages, files }); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } }
+    if (r.ok) { const s = await saveChat({ key, chatId, messages, files }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } }
     else status('');
-  } catch { messages.pop(); status('Could not reach the gateway.', true); }
-  finally { $('go').disabled = false; $('msg').focus(); }
+  } catch {
+    const doing = act.doing(), after = act.secs(); act.end();
+    if (live) { messages.pop(); live.querySelector('.meta').textContent = 'Cut off: the connection to the gateway broke here.'; } else back();
+    await gatewayGone(doing ? `The connection broke after ${after}, while the gateway was at: ${doing}. No whole answer came back.` : 'Your message did not get an answer. It is back in the box.');
+  }
+  finally { act.end(); $('go').disabled = false; $('msg').focus(); }
 });
 
 fetch('/api/config').then(r => r.json()).then(c => {

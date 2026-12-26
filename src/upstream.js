@@ -58,7 +58,7 @@ export function limitsOf(m) {
 export const firstOutputMs = () => Math.min(Number(process.env.KIF_FIRST_OUTPUT_TIMEOUT_MS) || 300_000, 300_000);
 const firstMs = (p, limit) => Math.min(limit, p.timeout_ms ?? Infinity); // timeout_ms: a best-effort provider gets less time, then the next one answers
 export const stallMs = () => Math.min(Number(process.env.KIF_STALL_TIMEOUT_MS) || 60_000, 300_000);
-const timedOut = (code, ms) => Object.assign(new Error(code === 'stall_timeout' ? `the model went quiet for ${ms / 1000} s` : `no output within ${ms / 1000} s`), { name: 'TimeoutError', code });
+const timedOut = (code, ms, whole) => Object.assign(new Error(code === 'stall_timeout' ? `the model went quiet for ${ms / 1000} s` : `no ${whole ? 'whole answer' : 'output'} within ${ms / 1000} s`), { name: 'TimeoutError', code });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const delay = (res, i) => {
   const ra = Number(res?.headers.get('retry-after'));
@@ -87,12 +87,15 @@ function refusal(e, res, p, model) {
     type: /^\w+_error$/.test(e.type) ? e.type : undefined, retryAfter: res.headers?.get('retry-after') ?? undefined, model: model.id, upstreamModel: p.model });
 }
 
+// timer: the clock of one request. When someone watches that request it also has step(name, data), told of each lane as it
+// is called, and heard(text), told of each piece as it arrives.
+
 // Non-streaming chat completion. 3 tries per provider on 5xx/network, then next provider.
 // 429 moves on at once (the next rung is faster than waiting out a free-tier limit); other 4xx, incl. the
 // keyless tier's 402, are client errors and never retried. Errors carry .status for the caller's ladder.
 export async function callModel(model, body, timer, limitMs = firstOutputMs()) {
   const t0 = Date.now();
-  try { return await tryProviders(model, body, limitMs); } finally { if (timer) timer.ms += Date.now() - t0; }
+  try { return await tryProviders(model, body, limitMs, timer?.step); } finally { if (timer) timer.ms += Date.now() - t0; }
 }
 
 // Streaming chat completion: the provider's own SSE deltas, handed to onChunk as they arrive. Providers in order until
@@ -152,16 +155,20 @@ const wire = (model, p, body) => ({ ...body, ...cap(p, body), model: p.model,
   reasoning_effort: model.reasoning ? body.reasoning_effort : undefined,
   ...(p.text_content && { messages: body.messages.map(m => m.content == null ? { ...m, content: '' } : m) }) });
 
-export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1) {
+// whole: the caller waits for the whole answer, so the limits, the tries and the next lane are callModel's: one limit for
+// all of it, and a call that breaks half way is made again (onOpen runs again: what came before it is void).
+export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1, whole = false) {
   const t0 = Date.now();
   let last = new Error('no provider');
   const tried = [];
   try {
+    timer?.step?.('lane', { model: model.id });
     lanes: for (const p of await inOrder(model.providers)) for (let i = 0; i < tries; i++) {
       const ac = new AbortController();
       let quiet, opened = false, started = false, finished = false;
-      const arm = (code, ms) => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(timedOut(code, ms)), ms); };
+      const arm = (code, ms) => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(timedOut(code, ms, whole)), ms); };
       arm('first_output_timeout', firstMs(p, firstOutputMs()));
+      timer?.step?.('call', { model: model.id, lane: p.name, try: i + 1, limit_ms: firstMs(p, firstOutputMs()), whole, after: last.model && last.message });
       try {
         const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
           method: 'POST', signal: ac.signal,
@@ -187,7 +194,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
         const dec = new TextDecoder();
         let buf = '', usage = null, chars = 0, id, created;
         for await (const part of res.body) {
-          if (started) arm('stall_timeout', stallMs());
+          if (started && !whole) arm('stall_timeout', stallMs());
           buf += dec.decode(part, { stream: true });
           for (let i; (i = buf.indexOf('\n')) >= 0;) {
             const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
@@ -202,10 +209,12 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
             }
             const ch = c.choices?.[0];
             if (ch?.finish_reason) finished = true;
-            if (!started && (ch?.finish_reason || Object.entries(ch?.delta ?? {}).some(([k, v]) => k !== 'role' && v?.length))) { started = true; arm('stall_timeout', stallMs()); }
+            if (!started && (ch?.finish_reason || Object.entries(ch?.delta ?? {}).some(([k, v]) => k !== 'role' && v?.length))) { started = true; if (!whole) arm('stall_timeout', stallMs()); }
             const u = c.usage ?? c.x_groq?.usage;
             if (u) usage = u;
             id ??= c.id; created ??= c.created;
+            const piece = (ch?.delta?.reasoning ?? ch?.delta?.reasoning_content ?? '') + (ch?.delta?.content ?? '');
+            if (piece) timer?.heard?.(piece);
             if (c.choices?.length) { chars += (c.choices[0].delta?.content ?? '').length; if (onChunk(c) === false) return { usage, chars, id, created, cut: true }; }
           }
         }
@@ -213,7 +222,7 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
         return { usage, chars, id, created };
       } catch (e) {
         last = Object.assign(e, { model: model.id, upstreamModel: p.model });
-        if (opened) throw last; // it had begun to answer: what comes next is the caller's to decide
+        if (opened && !whole) throw last; // it had begun to answer: what comes next is the caller's to decide
         if (e.name === 'TimeoutError') { if (tries === 1) break lanes; continue lanes; }
         if (i < tries - 1) { clearTimeout(quiet); await sleep(delay(null, i)); }
       } finally { clearTimeout(quiet); }
@@ -222,11 +231,13 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
   } finally { if (timer) timer.ms += Date.now() - t0; }
 }
 
-async function tryProviders(model, body, limitMs) {
+async function tryProviders(model, body, limitMs, step) {
   let last = new Error('no provider');
   const tried = [];
+  step?.('lane', { model: model.id });
   for (const p of await inOrder(model.providers)) {
     for (let i = 0; i < 3; i++) {
+      step?.('call', { model: model.id, lane: p.name, try: i + 1, limit_ms: firstMs(p, limitMs), whole: true, after: last.model && last.message });
       try {
         const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
           method: 'POST',

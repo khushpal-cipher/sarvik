@@ -205,6 +205,7 @@ ${table(['Header', 'Effect'], [
   [c(H + 'compress: 1'), 'Drops older passages unrelated to the question (never rewrites them). Skipped with tools or without a data version.'],
   [c(H + 'gate'), `${c('strict')}: an answer no rung could pass is a ${c('422 gate_failed')}. ${c('off')}: the raw token stream.`],
   [c(H + 'sources'), `Documents to answer from. See <a href="/docs/files">Attached files</a>.`],
+  [c(H + 'steps: 1'), `What the chat page sends, on ${c('/v1/chat/completions')}. The reply is an event stream that opens at once: a ${c('step')} event for each thing the gateway starts to do, then a ${c('head')} event with the status and headers of the usual reply, then that reply's body. A refused key is still a plain ${c('401')}.`],
   [c(H + 'cwd'), 'A repository folder to read branch, PR, ticket and repo tags from.'],
   [`${c('Idempotency-Key')}, ${c('x-correlation-id')}`, `See <a href="/docs/keys">Keys and authentication</a>.`],
 ])}

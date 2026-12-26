@@ -39,18 +39,21 @@ What running it on a server of your own rests on today. Nothing here says where 
 | Two gateway processes on one file keep one rate limit, one budget, one count of running calls and one owner of each Idempotency-Key; a crashed one frees what it held | Run 2026-12-26: `restart.test.js`, `concurrency.test.js`, on one machine |
 | Everything stored about a person or an organisation can be exported, and erased so that it is nowhere in the database file | Run 2026-12-26: `erase.test.js`. Backups and what a model provider kept are not reached |
 | The files the container image gets are enough to start, make a key, answer and back up | Run 2026-12-25: `deploy.test.js`, without Docker |
-| The container image builds and answers | **Not checked**: Docker was not running |
-| It works on a machine with no internet, with a real local model | **Not checked**: only a stand-in that answers like Ollama was used, on a machine with internet |
+| The container image builds and answers | Run 2026-12-26: `node:24-slim` (linux/arm64, Node 24.24.0), image 467 MB. It runs as an ordinary user, answers, writes one ledger row, backs up, stops in 0.1 s, and a new container on the same volume keeps the key and the ledger. The model was a stand-in |
+| Two containers on one volume keep one count of running calls and one owner of each Idempotency-Key | Run 2026-12-26: 16 calls at once with a limit of 4, 4 passed. A killed container's places came back after 56 s, not at once: containers cannot see each other's process |
+| Offline mode answers from a real local model with no internet | Run 2026-12-26: Ollama 0.40.26 with Qwen3.5 4B (Q4_K_M, text only) on a MacBook Air M4 with 16 GB. Gateway and model ran where every address but this machine was refused; the machine itself was online. Chat 4 of 4, Auto 4 of 4, tool call 4 of 4, answer from the tool's result 4 of 4, JSON 2 of 4 (both misses thought until the 3,000-token limit) |
+| The container answers from that model with no way to the internet | Run 2026-12-26: a container on an internal network with one relay to the model: one chat, one ledger row, lane `ollama` |
+| Real Claude Code on that model fixes the planted bug from the README | Run 2026-12-26: 3 of 3, in 60 to 139 s, with three tools and `OLLAMA_CONTEXT_LENGTH=32768`. One wrong character in a two-file folder: it says nothing about larger work |
+| Ollama reads the whole prompt | **Not by default**: at its default of 4,096 tokens here it cut a 7,096-token prompt without an error, and the answer was wrong. With `OLLAMA_CONTEXT_LENGTH=32768` it was right. The gateway does not notice the cut |
 | Several machines sharing one ledger | Not supported: the ledger is one SQLite file on one machine |
 
 Local-only mode (`KIF_OFFLINE=1`) refuses every outside model provider. It is not a promise that nothing leaves the machine: `OLLAMA_URL` may point to another machine, and document sources you connect are still read. Saved chats are stored with their text in the ledger file.
 
 Not covered:
 
-- Offline mode with a real Ollama: no Ollama on this machine, so the local path is proved with a stub that answers like Ollama.
+- Offline mode on any other model or machine, and with the network cable really out: see the table above for the one that was run.
 - Offline blocking of the GitHub and Jira tag lookups: the code returns before any fetch, but no test watches the network for it.
 - Single-flight across several gateway processes: in-process only (marked `shortcut:` in src/pipeline.js).
-- Two gateways in separate containers on one file: they cannot see each other's process, so a crashed one is noticed after a silent minute, not at once.
 
 ## Every test, from the run of 2026-12-15
 

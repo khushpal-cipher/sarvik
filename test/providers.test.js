@@ -111,7 +111,7 @@ test('a lane with a minute limit is asked for no more output than the limit leav
 
 test('every listed model has a lane when its keys are set, and none when they are not', () => {
   const keys = { GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf', NVIDIA_API_KEY: 'k' };
-  const live = available(keys, new Set(['gpt-oss:20b', 'gemma3:4b'])).map(m => m.id);
+  const live = available(keys, new Set(['gpt-oss:20b', 'gemma3:4b', 'qwen3.5:4b'])).map(m => m.id);
   assert.deepEqual(config().models.map(m => m.id).filter(id => !live.includes(id)), []);
   assert.deepEqual(available({ KIF_KEYLESS: '0' }, null), [], 'no key: shown as not live');
   for (const m of config().models) for (const p of Object.keys(m.upstream)) assert.ok(config().providers[p] && m.lanes[p], `${m.id} on ${p}`);

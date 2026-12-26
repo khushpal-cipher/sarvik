@@ -12,14 +12,14 @@ Node 24+. The gateway runs without anything else; `npm install` is optional and 
    - `GEMINI_API_KEY`: `gemini-3.5-flash-lite`, only when you ask for it by name.
    - `NVIDIA_API_KEY`: four models on NVIDIA's free trial (`NVIDIA_BASE_URL` changes the address). It queues under load, so a model that says nothing for 45 seconds is given up and a Groq or Cloudflare model answers instead; an answer that is not streamed must be complete in that time.
    - `OPENROUTER_API_KEY`: `lfm-3-1.7b`, a very small test model, only when you ask for it by name. Its free pool is shared and often busy.
-2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`). Set `OLLAMA_URL` if it is not on `http://localhost:11434`.
+2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`, or `ollama pull qwen3.5:4b` on a computer with 16 GB of memory). Set `OLLAMA_URL` if it is not on `http://localhost:11434`. **Start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`.** On a 16 GB Mac it reads 4,096 tokens by default and cuts a longer prompt without saying so: on 2026-12-26 it dropped the start of a 7,096-token prompt and the model answered wrongly, with a normal 200.
 3. **The keyless tier**, last: `text.pollinations.ai`, model `openai-fast`.
 
 The keyless tier is a free third-party endpoint. It can be down or rate limited (one reply per 45 s per IP, HTTP 402 when over, and it was failing every request on 2026-12-15). Use it for a zero-setup look, not to run anything that matters: **a local model (Ollama) or a free key is the reliable path.**
 
 ## Local-only mode
 
-`KIF_OFFLINE=1 npm start` runs the gateway so that nothing is stored and nothing leaves the machine.
+`KIF_OFFLINE=1 npm start` runs the gateway without any outside model provider. Prompts go only to the address in `OLLAMA_URL`, this machine unless you change it.
 
 - **Turns off:** the semantic cache (no cache reads or writes), Idempotency-Key replays, the keyless tier, and the GitHub and Jira tag lookups.
 - **Refuses:** every external provider, even when its key is set. Only a local Ollama is used. If none is running, requests get `503 no_provider` with a message saying so.

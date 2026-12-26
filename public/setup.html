@@ -40,7 +40,7 @@ node scripts/keys.js create my-team</pre></div>
     <h2 id="h-order">Provider order: which one answers</h2>
     <ul class="points">
       <li><strong>First, a key you set</strong><span><code>GROQ_API_KEY</code> or <code>OPENROUTER_API_KEY</code>, both with free tiers.</span></li>
-      <li><strong>Then a local model</strong><span>Ollama, used only when it is running and has the model pulled: <code>ollama pull gpt-oss:20b</code>. Set <code>OLLAMA_URL</code> if it is not on the default address.</span></li>
+      <li><strong>Then a local model</strong><span>Ollama, used only when it is running and has the model pulled: <code>ollama pull gpt-oss:20b</code>, or <code>qwen3.5:4b</code> with 16 GB of memory. Start it with <code>OLLAMA_CONTEXT_LENGTH=32768</code>, or it may cut long prompts without saying so. Set <code>OLLAMA_URL</code> if it is not on the default address.</span></li>
       <li><strong>Last, the keyless tier</strong><span>A free third-party endpoint with a tight rate limit. Fine for a first look, not for work that matters.</span></li>
     </ul>
   </section>

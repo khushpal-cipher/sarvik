@@ -303,6 +303,23 @@
    "lanes": {
     "ollama": { "context": 131072, "max_output": 131072, "vision": true, "image_tokens_max": 256 }
    }
+  },
+  {
+   "id": "qwen3.5-4b",
+   "tier": 0,
+   "licence": "Apache-2.0",
+   "price": {
+    "in": 0,
+    "out": 0
+   },
+   "price_source": "runs on your own machine in Ollama: no per-token charge",
+   "_note": "live only when a local Ollama has qwen3.5:4b pulled; the smallest model offline mode was run with. Ollama itself reads only as much of a prompt as its own context setting (OLLAMA_CONTEXT_LENGTH) allows",
+   "upstream": {
+    "ollama": "qwen3.5:4b"
+   },
+   "lanes": {
+    "ollama": { "context": 262144, "max_output": 262144 }
+   }
   }
  ],
  "baselines": {

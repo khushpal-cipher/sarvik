@@ -134,6 +134,7 @@ const api = async (key, path, init = {}, base = '') => {
   return r.ok ? j : { error: j.error?.message ?? `request failed (${r.status})`, status: r.status };
 };
 export const saveChat = ({ key, chatId, messages, files = [], project, base }) => api(key, '/api/chats/' + encodeURIComponent(chatId), { method: 'PUT', body: JSON.stringify({ messages, files, project }) }, base);
+export const newGuest = ({ base } = {}) => api('none', '/api/guest', { method: 'POST' }, base);
 export const dropFile = ({ key, source, base }) => api(key, '/api/chat/files/' + encodeURIComponent(source), { method: 'DELETE' }, base);
 export const listServers = ({ key, base }) => api(key, '/api/mcp-servers', {}, base);
 export const saveServer = ({ key, name, base, ...body }) => api(key, '/api/mcp-servers/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify(body) }, base);

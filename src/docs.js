@@ -583,6 +583,38 @@ ${h2('use', 'What it does')}
 ${h2('sound', 'Where the sound goes')}
 <p>The gateway never gets the sound, only the text you send. The browser does the listening, and most browsers send the sound to a service of their maker. If the browser says it can recognise your language on the computer itself, the page asks it to do that.</p>` },
 
+  { slug: 'guests', group: 'Chat page', title: 'Guests',
+    desc: `Let people try the ${NAME} chat without a key of their own: how to turn guests on, what one guest and all guests can spend, and what they cannot do or keep.`,
+    lede: 'With guests on, the chat page has a button that gives a visitor a key of their own for a day.',
+    body: `
+${h2('on', 'Turning it on')}
+<p>It is off until ${c('KIF_GUEST_USD')} is set: the most all guests together may cost in a calendar month, in dollars. Anyone who can open the chat page can then use the gateway up to that amount, so set it with that in mind.</p>
+${h2('limits', 'What a guest gets')}
+<ul>
+  <li>A key that works for 24 hours and stops at $0.05, from ${c('POST /api/guest')}. The browser forgets it when the tab is closed.</li>
+  <li>Chat with every model the gateway has. No web search, no files, no saved chats, no setup and no documents.</li>
+  <li>Nothing a guest writes is kept. Each request is a row in the ledger under the team ${c('~guests')}, with its cost and without its text.</li>
+  <li>At most 10 new guests a minute; one more is a ${c('429')}.</li>
+</ul>
+<p>Guests need a database that is kept: on a host with temporary records nobody could tell what was spent, so it stays off there.</p>` },
+
+  { slug: 'python', group: 'Chat page', title: 'Running Python',
+    desc: `Run the Python code of an answer on the ${NAME} chat page: it runs in your own browser, not on the gateway. How to install it, and what a program can do.`,
+    lede: 'A Python block in an answer gets a button that runs it. The program runs in your browser, in a closed box, not on the gateway.',
+    body: `
+${h2('install', 'Installing it')}
+<p>Whoever runs the gateway fetches Python for the browser once, about 14 MB, and restarts the gateway. Without it the page shows no button.</p>
+${pre(`
+node scripts/get-python.mjs`)}
+<p>It is Pyodide, under the MPL-2.0 licence, one version checked against its published checksum. The files go to ${c('python-runtime')} next to the gateway, or to ${c('KIF_PYTHON_DIR')}.</p>
+${h2('limits', 'What a program can do')}
+<ul>
+  <li>It has the Python standard library and no other package.</li>
+  <li>It starts fresh each time, is stopped after 30 seconds, and may print 20,000 characters.</li>
+  <li>It cannot reach the web, this gateway, the page or your files.</li>
+</ul>
+<p>What it prints stays on your screen: it is not sent to the model and not saved with the chat.</p>` },
+
   { slug: 'setup', group: 'Chat page', title: 'Your setup',
     desc: `What you can set up for your chats on ${NAME}: instructions, memories, skills, projects, assistants, workflows and prompts, and who else can read them.`,
     lede: 'The chat page can keep things for you and use them in every chat. They belong to the person your key belongs to: nobody else can list, read or change them.',

@@ -30,6 +30,8 @@ import { listServers, saveServer, dropServer } from './remote.js';
 import { MAKERS } from './tools/make.js';
 import { ingestUpload, dropUpload, sourcesFor } from './uploads.js';
 import * as kept from './kept.js';
+import { guestOn, newGuest } from './guest.js';
+import { pythonOn, pythonFile } from './python.js';
 import { saveChat, listChats, getChat, importChats } from './chats.js';
 import { renderPage, asset } from './site.js';
 import { renderDocs } from './docs.js';
@@ -397,7 +399,7 @@ export function publicConfig() {
       org_key: storable(p) })), // an organisation can store its own key for it
     provider_order: ['configured key', 'local Ollama (if running)', 'keyless (last resort)'],
     version: VERSION, // the command line tool compares its own with it
-    offline: offline(), sign_in: device.signInWith(),
+    offline: offline(), sign_in: device.signInWith(), guest: guestOn(), python: pythonOn(),
     baselines: Object.keys(cfg.baselines), default_baseline: cfg.default_baseline,
   };
 }
@@ -503,6 +505,11 @@ export const routes = {
     res.writeHead(200, { 'content-type': a.type, 'cache-control': a.cache });
     res.end(a.body);
   },
+  // Python for the chat page, run in the browser (src/python.js)
+  'GET /python/*': (req, res, url) => { const f = pythonFile(url.pathname.slice('/python/'.length), req.headers.host);
+    if (!f) return fail(res, 404, 'not found'); res.writeHead(200, { ...f.headers, 'x-content-type-options': 'nosniff' }); res.end(f.body); },
+  // A key for someone trying the chat, when that is on (src/guest.js)
+  'POST /api/guest': (req, res) => send(res, 200, newGuest(), { 'cache-control': 'no-store' }),
   // A file attached in the chat: { chat, name, data (base64) } -> ingested as its own source, see src/uploads.js
   'POST /api/chat/files': async (req, res) => {
     const a = auth(req), no = admit(a) ?? unsaved(a);
@@ -721,6 +728,7 @@ export function createApp() {
         || (url.pathname.startsWith('/api/mcp-servers/') && routes[req.method + ' /api/mcp-servers/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/v1/documents/') && routes['GET /v1/documents/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/api/signin/') && routes['GET /api/signin/*'])
+        || (req.method === 'GET' && url.pathname.startsWith('/python/') && routes['GET /python/*'])
         || (url.pathname.startsWith('/api/chat/files/') && routes[req.method + ' /api/chat/files/*'])
         || (url.pathname.startsWith('/api/kept/') && routes[`${req.method} /api/kept/*`])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])

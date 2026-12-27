@@ -49,3 +49,7 @@ secrets/
 
 # public texts the graded set asks about: fetched on first use
 eval/docs/
+
+# Python for the browser (fetch with: node scripts/get-python.mjs)
+python-runtime/
+python-runtime.new/

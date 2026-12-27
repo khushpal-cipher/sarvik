@@ -53,6 +53,9 @@
   #log li.user { align-self: flex-end; background: var(--color-panel); }
   #log li.empty { border-style: dashed; color: var(--color-muted); }
   #log code { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-paper-3); padding: 0 3px; border-radius: 3px; }
+  #log pre { margin: var(--space-xs) 0; padding: var(--space-sm); overflow-x: auto; background: var(--color-paper-3); font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre; }
+  #log pre code { background: none; padding: 0; font-size: 1em; }
+  #log pre.out { max-height: 20rem; overflow: auto; background: none; border: var(--rule-hair) solid var(--color-rule); }
   #log li.error { border-color: var(--color-error); color: var(--color-error); }
   #log li.withdrawn > .text { opacity: 0.55; text-decoration: line-through; }
   #log .note { color: var(--color-ink); font-style: italic; }
@@ -93,6 +96,7 @@
       <input id="key" type="password" autocomplete="off" required>
     </div>
     <button type="submit" class="primary">Open chat</button>
+    <button type="button" class="quiet" id="guest" hidden>Try it as a guest</button>
   </form>
   </header>
   <div class="chat">
@@ -216,7 +220,7 @@
       <button type="button" class="quiet" id="dictate" aria-pressed="false" hidden>Dictate</button>
       <label class="check attach" id="voice-box" hidden><span>The browser turns your speech into text. Unless it can do that on this computer, the sound goes to the browser's maker, not to this gateway.</span>
         <input type="checkbox" id="voice"> Voice chat: send what I say and read the answer aloud</label>
-      <label class="check attach"><span>Attach a PDF or a text file (.txt .md .csv .json .html and similar), up to 5 MB: it becomes a source for this chat</span>
+      <label class="check attach" id="attach"><span>Attach a PDF or a text file (.txt .md .csv .json .html and similar), up to 5 MB: it becomes a source for this chat</span>
         <input type="file" id="file" accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.xml,.yaml,.yml,.log"></label>
     </form>
   </div>
@@ -224,15 +228,17 @@
   </div>
 </main>
 <script type="module">
-import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, useSlug } from '/assets/chat-send.js';
+import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, newGuest, useSlug } from '/assets/chat-send.js';
 import { readExport, importChats } from '/assets/chat-import.js';
+import { blocks, runPython } from '/assets/chat-python.js';
 import { voice } from '/assets/chat-voice.js';
 import { setup } from '/assets/chat-setup.js';
 useSlug('{{SLUG}}');
 const $ = id => document.getElementById(id);
 // Money: 2 decimals from $1, 4 below, thousands separators; a non-zero amount under $0.0001 says so.
 const usd = n => { n = Number(n || 0); const a = Math.abs(n); if (a && a < 0.0001) return (n < 0 ? '-' : '') + '<$0.0001'; return (n < 0 ? '-$' : '$') + a.toLocaleString('en-US', { minimumFractionDigits: a >= 1 ? 2 : 4, maximumFractionDigits: a >= 1 ? 2 : 4 }); };
-let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files;
+let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files, python = false;
+const guest = () => !!key && sessionStorage.getItem('kif_guest') === key; // a guest's key keeps nothing on the gateway
 
 const status = (text, err) => { $('status').textContent = text; $('status').className = err ? 'error' : ''; };
 // While an answer is on its way the chat stays open, or the answer would end up in another one.
@@ -307,12 +313,32 @@ function inline(text) {
   }
   return frag;
 }
+// A whole answer: its code blocks as they are, the rest through inline(). A Python block gets a button that runs it here.
+function rich(text) {
+  const frag = document.createDocumentFragment();
+  for (const b of blocks(text)) {
+    if (b.code == null) { frag.append(inline(b.text)); continue; }
+    const pre = document.createElement('pre'); pre.append(code(b.code)); pre.tabIndex = 0; frag.append(pre);
+    if (!python || !['python', 'py', 'python3'].includes(b.lang)) continue;
+    const run = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Run this Python' }), out = document.createElement('pre'), why = document.createElement('span');
+    out.className = 'out'; out.hidden = true; out.tabIndex = 0; why.className = 'meta'; why.setAttribute('role', 'status');
+    let now = null;
+    run.addEventListener('click', async () => {
+      if (now) return now.stop();
+      out.textContent = ''; out.hidden = true; why.textContent = 'Running in this browser. The first time takes longer.'; run.textContent = 'Stop';
+      now = runPython(b.code, t => { out.textContent = t; out.hidden = false; });
+      const end = await now.done; now = null; run.textContent = 'Run this Python'; why.textContent = end || (out.hidden ? 'Done. It printed nothing.' : 'Done.');
+    });
+    frag.append(run, out, why);
+  }
+  return frag;
+}
 function add(cls, text, meta, turn) {
   $('log').querySelector('.empty')?.remove();
   const li = document.createElement('li'); li.className = cls;
   if (turn != null) li.dataset.turn = turn;
   const body = document.createElement('span'); body.className = 'text';
-  body.append(cls === 'assistant' ? inline(text) : text); li.append(body);
+  body.append(cls === 'assistant' ? rich(text) : text); li.append(body);
   if (meta) li.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: meta }));
   $('log').append(li); li.scrollIntoView({ block: 'nearest' });
   return li;
@@ -321,6 +347,7 @@ const showTotal = t => { $('total').textContent = t.requests ? `This chat: ${t.r
 // The saved chats list: newest first, each with its cost from the ledger. Opening one restores its messages, files and total.
 let shown = []; // the chats of the list, page after page
 async function refresh(before) {
+  if (guest()) return;
   const r = await listChats({ key, before, project: yours.project?.id }).catch(() => null);
   if (!r) return gatewayGone('The list of your chats could not be read.');
   if (r.status === 401) return keyRejected(r.error);
@@ -420,10 +447,16 @@ $('connect').addEventListener('submit', async e => {
 });
 function open() {
   $('login').hidden = !!key; $('app').hidden = !key;
-  if (key) { $('msg').focus(); refresh(); servers(); yours.load(); }
+  for (const id of ['tools', 'setup', 'history', 'attach']) $(id).hidden = guest();
+  if (guest()) status('You are a guest: nothing you write is saved, the key ends after 24 hours or a few cents, and it goes when you close this tab.');
+  if (key) { $('msg').focus(); if (!guest()) { refresh(); servers(); yours.load(); } }
 }
 
 $('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); calm(); sessionStorage.setItem('kif_key', key); open(); });
+$('guest').addEventListener('click', async () => {
+  const r = await newGuest().catch(() => ({ error: 'Could not reach the gateway.' })); if (r.error) return status(r.error, true);
+  key = r.key; calm(); sessionStorage.setItem('kif_key', key); sessionStorage.setItem('kif_guest', key); open();
+});
 $('new').addEventListener('click', () => { if (busy()) return; reset(); status(''); refresh(); $('msg').focus(); });
 $('msg').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('send').requestSubmit(); } });
 
@@ -460,14 +493,14 @@ async function ask(text, { learn = true } = {}) {
         + (rep.tools ? ` Tools used: ${rep.tools}.` : '')
         + (used.length ? ` Sources: ${used.join('; ')}.` : '');
       messages.push({ role: 'assistant', content: rep.text, meta, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
-      if (live) { live.querySelector('.text').replaceChildren(inline(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }
+      if (live) { live.querySelector('.text').replaceChildren(rich(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }
       else live = add('assistant', rep.text, meta, messages.length - 1);
       answered = !rep.error;
       if (rep.id && !rep.error) thumbs(live, rep.id);
     }
     const t = byTag['feature=' + chatId];
     if (t) showTotal(t);
-    if (r.ok) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } if (learn) yours.remember(text, chatId, t => add('note', t)); }
+    if (guest()) status(''); else if (r.ok) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } if (learn) yours.remember(text, chatId, t => add('note', t)); }
     else status('');
   } catch {
     const doing = act.doing(), after = act.secs(); act.end();
@@ -499,7 +532,7 @@ $('send').addEventListener('submit', e => { e.preventDefault(); const text = $('
 
 fetch('/api/config').then(r => r.json()).then(c => {
   for (const m of c.models.filter(m => m.live)) $('model').append(new Option(m.id.replace(/^[^/]+\//, ''), m.id));
-  syncStream();
+  syncStream(); python = c.python; $('guest').hidden = !c.guest;
 }).catch(() => status('Model list unavailable; Auto still works.', true));
 reset(); open();
 </script>

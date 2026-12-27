@@ -26,6 +26,7 @@ const bad = m => Object.assign(new Error(m), { status: 400, code: 'invalid_reque
 export async function runOwn(name, args, a) {
   const t = OWN.find(x => x.name === name), given = args && typeof args === 'object' ? args : {};
   for (const k of t.inputSchema.required ?? []) if (typeof given[k] !== 'string' || !given[k]) throw bad(`${k} is required`);
+  if (t.group === 'web' && (await import('../guest.js')).isGuest(a)) throw bad('a guest cannot search the web');
   if (t.group === 'web') return (await import('../search.js')).search(a, { query: given.query, limit: given.limit ?? undefined, since: given.since ?? undefined });
   if (t.group === 'connections') return (await import('../sources.js')).connections(a);
   if (t.group === 'settings') { const s = await import('../settings.js'); return name === 'settings_get' ? s.settings(a, given.name) : s.explain(a, given.name); }

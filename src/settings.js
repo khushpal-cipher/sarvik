@@ -16,6 +16,7 @@ const GATEWAY = {
   KIF_TEAM_RPM: ['600', 'Requests a minute for a whole team.'],
   KIF_CONCURRENCY: ['64', 'Calls of one key that may run at the same moment. 0 turns the limit off.'],
   KIF_MCP_LOCAL: ['0', 'With 1, people may connect MCP servers over http and on private addresses. Without it only https and public addresses.'],
+  KIF_GUEST_USD: ['off', 'What all guests together may cost in a calendar month. With it, anyone who can open the chat page can try it without a key.'],
   KIF_SEARCH: ['tavily', 'Which provider answers web searches: tavily or brave. It works once the gateway has a key for it.'],
   KIF_SEARCH_USD: ['0', 'What one web search costs, counted in the ledger and against every monthly limit. 0 on a free plan.'],
   KIF_MAX_BODY_MB: ['32', 'The largest request body in MB on the model endpoints. Elsewhere it is 10 at most.'],

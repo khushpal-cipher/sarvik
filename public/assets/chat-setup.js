@@ -19,7 +19,7 @@ export function setup({ key, say, page }) {
   // One shelf: a list of kept things with their buttons, and a form that adds one or saves the one being edited.
   // read(form, old) gives the text to keep and fill(form, item) puts it back; without them the form's text field is the text.
   function shelf(kind, { row, read, fill = () => {}, onList = () => {}, before = async () => true, after = () => {} }) {
-    const root = $('kept-' + kind), form = root.querySelector('form'), list = root.querySelector('ul'), field = n => form.elements[n];
+    const root = $('kept-' + kind), form = root.querySelector('form'), list = root.querySelector('ul'), field = n => form?.elements[n];
     let editing = null;
     const load = i => { editing = i; for (const n of ['name', 'description', 'text']) if (field(n)) field(n).value = i?.[n] ?? ''; if (field('name')) field('name').readOnly = !!i; if (i) fill(form, i); };
     const show = async () => {
@@ -27,20 +27,20 @@ export function setup({ key, say, page }) {
       onList(r.data);
       list.replaceChildren(...r.data.map(i => el('li', {}, ...row(i, show), ...(field('name') ? [button('Edit', async () => { const g = await call(getKept, { kind, name: i.name }); if (!g.error) { load(g); field('text').focus(); } })] : []),
         button('Delete', async () => {
-          if (!confirm(`Delete "${field('name') ? i.name : i.text}"? It cannot be undone.`) || !await before(i)) return;
+          if (!confirm(`Delete "${field('name') ? i.name : i.text ?? i.description ?? i.name}"? It cannot be undone.`) || !await before(i)) return;
           const d = await call(dropKept, { kind, name: i.name }); if (d.error) return;
           if (editing?.name === i.name) load(null);
           after(i.name, null); say('Deleted.'); await show();
         }))));
       if (!r.data.length) list.append(el('li', { className: 'empty', textContent: 'None yet.' }));
     };
-    form.addEventListener('submit', async e => {
+    form?.addEventListener('submit', async e => {
       e.preventDefault();
       const text = read ? read(form, editing) : field('text').value; if (text == null) return;
       const r = await call(putKept, { kind, name: field('name')?.value.trim() || undefined, text, description: field('description')?.value.trim() || undefined, replace: !!editing });
       if (!r.error) { load(null); say('Saved.'); await show(); after(r.name, text); }
     });
-    form.addEventListener('reset', () => setTimeout(() => load(null)));
+    form?.addEventListener('reset', () => setTimeout(() => load(null)));
     return show;
   }
 
@@ -64,6 +64,7 @@ export function setup({ key, say, page }) {
       return [el('label', { className: 'check' }, box, ` ${i.name}${i.description ? ': ' + i.description : ''}`)];
     }, after: (name, text) => { if (text == null) chosen.delete(name); else if (chosen.has(name)) choose(name, true); } }),
     prompt: shelf('prompt', { row: i => [label(i), button('Insert', () => { const b = page.box; b.setRangeText(i.text, b.selectionStart, b.selectionEnd, 'end'); b.focus(); })] }),
+    image: shelf('image', { row: i => [el('span', { textContent: i.description ?? i.name }), button('Show', async () => { const g = await call(getKept, { kind: 'image', name: i.name }); if (!g.error) page.show(g); })] }),
     assistant: shelf('assistant', {
       row: i => [label(i), button('Use', () => { const a = parts(i.text); assistant = { name: i.name, instructions: String(a.instructions ?? '') }; page.pick(a); using(); say(''); })],
       read: form => JSON.stringify({ instructions: form.elements.text.value, model: page.model, tools: page.tools }),
@@ -117,6 +118,7 @@ export function setup({ key, say, page }) {
       have.instructions = r.data?.[0]?.text ?? ''; $('standing-text').value = have.instructions;
       await Promise.all(Object.values(shelves).map(show => show()));
     },
+    pictures: () => shelves.image(),
     get project() { return project; },
     projectName: id => have.projects.find(p => parts(p.text).id === id)?.name,
     // A chat that belongs to a project opens with that project; any other chat without one

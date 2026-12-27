@@ -31,6 +31,7 @@ import { MAKERS } from './tools/make.js';
 import { ingestUpload, dropUpload, sourcesFor } from './uploads.js';
 import * as kept from './kept.js';
 import { guestOn, newGuest } from './guest.js';
+import { imagesOn, picture } from './images.js';
 import { pythonOn, pythonFile } from './python.js';
 import { saveChat, listChats, getChat, importChats } from './chats.js';
 import { renderPage, asset } from './site.js';
@@ -399,7 +400,7 @@ export function publicConfig() {
       org_key: storable(p) })), // an organisation can store its own key for it
     provider_order: ['configured key', 'local Ollama (if running)', 'keyless (last resort)'],
     version: VERSION, // the command line tool compares its own with it
-    offline: offline(), sign_in: device.signInWith(), guest: guestOn(), python: pythonOn(),
+    offline: offline(), sign_in: device.signInWith(), guest: guestOn(), python: pythonOn(), images: imagesOn(),
     baselines: Object.keys(cfg.baselines), default_baseline: cfg.default_baseline,
   };
 }
@@ -592,12 +593,23 @@ export const routes = {
 
   // A mark on an answer of the caller's own team: { request_id: its x-request-id, good: true or false }. A second mark replaces the first.
   'POST /v1/feedback': async (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'chat'); if (no) return fail(res, ...no);
-    const { request_id, good } = await readJson(req);
+    const { request_id, good, over } = await readJson(req);
     if (typeof request_id !== 'string' || typeof good !== 'boolean') return fail(res, 400, 'send request_id (the x-request-id of the answer) and good (true or false)', 'invalid_request');
-    const row = db.prepare('select id from requests where correlation_id = ? and team = ? order by id desc limit 1').get(request_id, teamId(a.team));
-    if (!row) return fail(res, 404, 'no answer with that request_id for this organisation', 'not_found');
-    db.prepare('insert or replace into feedback (request, key_id, good, created) values (?,?,?,?)').run(row.id, a.keyId ?? '', +good, Date.now());
-    send(res, 200, { request_id, good }); },
+    const answer = id => db.prepare('select id, served_model from requests where correlation_id = ? and team = ? order by id desc limit 1').get(String(id), teamId(a.team));
+    const row = answer(request_id), lost = over == null ? null : answer(over);
+    if (!row || (over != null && !lost)) return fail(res, 404, 'no answer with that request_id for this organisation', 'not_found');
+    // over: the answer it was picked over in a blind comparison. The one not picked gets no bad mark: it may have been fine too.
+    if (lost && (!good || !row.served_model || !lost.served_model || row.served_model === lost.served_model)) return fail(res, 400, 'over is the request_id of another model\'s answer, sent with good: true', 'invalid_request');
+    db.prepare('insert or replace into feedback (request, key_id, good, created, versus) values (?,?,?,?,?)').run(row.id, a.keyId ?? '', +good, Date.now(), lost?.id ?? null);
+    send(res, 200, { request_id, good, ...(lost && { over, picked: row.served_model, not_picked: lost.served_model }) }); },
+  // The blind comparisons of this organisation, model by model
+  'GET /v1/scoreboard': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+    send(res, 200, { data: db.prepare(`select model, sum(won) picked, count(*) compared from (
+      select r.served_model model, 1 won from feedback f join requests r on r.id = f.request where f.versus is not null and r.team = :t
+      union all select r.served_model, 0 from feedback f join requests r on r.id = f.versus where r.team = :t) where model is not null group by model order by 1.0 * sum(won) / count(*) desc, count(*) desc, model`).all({ t: teamId(a.team) }) }); },
+  // One picture (src/images.js)
+  'POST /v1/images/generations': async (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+    const body = await readJson(req); send(res, 200, await picture({ ...await ctxFrom(req, a), door: 'images' }, body)); },
   // Everything this key's person has stored (src/erase.js). DELETE counts first; {"confirm": "<their name>"} erases it, the key included.
   'GET /v1/me/export': (req, res) => { const a = auth(req), no = mine(a) ?? limited(a); no ? fail(res, ...no) : sendExport(res, { team: a.team, id: a.personId }); },
   'DELETE /v1/me/data': async (req, res) => { const a = auth(req), no = mine(a); if (no) return fail(res, ...no);

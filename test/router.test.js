@@ -156,7 +156,7 @@ test('item 61: 30 bad marks on one kind of prompt move it up; 1,000 from one key
   assert.deepEqual(db.prepare('select good from feedback').all().map(x => x.good), [1], 'a second mark replaces the first');
   db.exec('delete from feedback');
   // one key, 1,000 answers marked bad
-  const row = db.prepare('select * from requests order by id desc limit 1').get(), put = db.prepare('insert into requests (ts, team, key_id, served_model, features) values (?,?,?,?,?)'), bad = db.prepare('insert into feedback values (?,?,0,?)');
+  const row = db.prepare('select * from requests order by id desc limit 1').get(), put = db.prepare('insert into requests (ts, team, key_id, served_model, features) values (?,?,?,?,?)'), bad = db.prepare('insert into feedback (request, key_id, good, created) values (?,?,0,?)');
   for (let i = 0; i < 1000; i++) bad.run(put.run(Date.now(), 'marks', row.key_id, 'gpt-oss-20b', row.features).lastInsertRowid, row.key_id, i);
   assert.equal(marks(db).reduce((n, m) => n + m.n, 0), 3);
   assert.equal(await withScores(addMarks(scores, marks(db)), async () => (await servedBy(KINDS.text)).model), 'gpt-oss-20b', 'one person cannot move it');

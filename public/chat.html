@@ -56,6 +56,11 @@
   #log pre { margin: var(--space-xs) 0; padding: var(--space-sm); overflow-x: auto; background: var(--color-paper-3); font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre; }
   #log pre code { background: none; padding: 0; font-size: 1em; }
   #log pre.out { max-height: 20rem; overflow: auto; background: none; border: var(--rule-hair) solid var(--color-rule); }
+  #log li.versus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-md); max-width: none; width: 100%; }
+  #log li.versus > div { min-width: 0; } #log li.versus h3 { font-size: var(--text-sm); margin: 0 0 var(--space-xs); }
+  #log li.versus .marks { grid-column: 1 / -1; }
+  #log img { display: block; max-width: min(100%, 32rem); height: auto; margin: var(--space-xs) 0; }
+  #scores table { width: 100%; }
   #log li.error { border-color: var(--color-error); color: var(--color-error); }
   #log li.withdrawn > .text { opacity: 0.55; text-decoration: line-through; }
   #log .note { color: var(--color-ink); font-style: italic; }
@@ -180,6 +185,10 @@
           <button type="submit" class="quiet">Save prompt</button> <button type="button" class="quiet" id="from-box">Take it from the message box</button> <button type="reset" class="quiet">Clear</button>
         </form>
       </fieldset>
+      <fieldset class="kept" id="kept-image"><legend>Pictures</legend>
+        <p>Pictures you had made here, up to 50.</p>
+        <ul></ul>
+      </fieldset>
       <fieldset class="kept" id="kept-memory"><legend>Memories</legend>
         <label class="check"><input type="checkbox" id="use-memory"> Send my memories with each message</label>
         <label class="check"><input type="checkbox" id="learn"> Remember facts about me from what I write (one more small request for each message)</label>
@@ -198,6 +207,10 @@
       </fieldset>
     </details>
     <p id="using" hidden></p>
+    <details id="scores" class="fold"><summary>Scoreboard</summary>
+      <p>The blind comparisons of your organisation: how often each model's answer was picked. The names were hidden until then.</p>
+      <table><thead><tr><th scope="col">Model</th><th scope="col">Picked</th><th scope="col">Compared</th><th scope="col">Share</th></tr></thead><tbody></tbody></table>
+    </details>
     <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul>
       <button type="button" class="quiet" id="older" hidden>Show older chats</button>
       <details id="import"><summary>Import chats from ChatGPT or Claude</summary>
@@ -217,7 +230,10 @@
       <label for="msg" class="label">Message</label>
       <textarea id="msg" required></textarea>
       <button type="submit" id="go" class="primary">Send</button>
+      <button type="button" class="quiet" id="picture" hidden>Make a picture</button>
       <button type="button" class="quiet" id="dictate" aria-pressed="false" hidden>Dictate</button>
+      <label class="check attach"><span>Two models answer with their names hidden and you pick the better one. That is two requests, without tools.</span>
+        <input type="checkbox" id="versus"> Blind compare</label>
       <label class="check attach" id="voice-box" hidden><span>The browser turns your speech into text. Unless it can do that on this computer, the sound goes to the browser's maker, not to this gateway.</span>
         <input type="checkbox" id="voice"> Voice chat: send what I say and read the answer aloud</label>
       <label class="check attach" id="attach"><span>Attach a PDF or a text file (.txt .md .csv .json .html and similar), up to 5 MB: it becomes a source for this chat</span>
@@ -228,7 +244,7 @@
   </div>
 </main>
 <script type="module">
-import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, newGuest, useSlug } from '/assets/chat-send.js';
+import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, newGuest, scoreboard, picture, imageUrl, useSlug } from '/assets/chat-send.js';
 import { readExport, importChats } from '/assets/chat-import.js';
 import { blocks, runPython } from '/assets/chat-python.js';
 import { voice } from '/assets/chat-voice.js';
@@ -250,6 +266,7 @@ const yours = setup({ key: () => key, say: status, page: {
     if ([...$('model').options].some(o => o.value === model)) $('model').value = model; else if (model) status(`${model} is not available now; the model stays as it is.`, true);
     syncStream(); if (Array.isArray(tools)) for (const i of toolBoxes()) i.checked = tools.includes(i.value);
   },
+  show: i => showPicture(imageUrl(i.text), i.description ?? i.name, ''),
   ask: (text, o) => ask(text, o), busy, fresh: () => { reset(); status(''); }, chats: () => refresh() } });
 // The two failures that are not the model's: a refused key and a gateway that is not there. Both stay until the next try.
 const code = t => Object.assign(document.createElement('code'), { textContent: t });
@@ -406,6 +423,59 @@ function markWithdrawn(list) {
       textContent: `Withdrawn: this answer used ${w.replaced.map(d => `${d.title} version ${d.version}`).join(' and ')}, which has since been replaced. It is no longer sent to the model.` }));
   }
 }
+function showPicture(src, prompt, meta) {
+  const li = add('note', prompt, meta), img = Object.assign(document.createElement('img'), { src, alt: prompt }), a = Object.assign(document.createElement('a'), { href: src, download: src.startsWith('data:image/png') ? 'picture.png' : 'picture.jpg', textContent: 'Download' });
+  li.querySelector('.text').after(img, a); img.addEventListener('load', () => li.scrollIntoView({ block: 'nearest' }));
+}
+async function scores() {
+  if (!$('scores').open) return;
+  const r = await scoreboard({ key }).catch(() => ({ error: 'Could not reach the gateway.' })); if (r.error) return status(r.error, true);
+  const row = (...cells) => { const tr = document.createElement('tr'); tr.append(...cells.map(t => Object.assign(document.createElement('td'), { textContent: t }))); return tr; };
+  $('scores').querySelector('tbody').replaceChildren(...(r.data.length ? r.data.map(m => row(m.model, m.picked, m.compared, Math.round(100 * m.picked / m.compared) + '%')) : [row('No comparisons yet.', '', '', '')]));
+}
+// Blind compare: the same messages go to two models. The chosen model is one of them, or two are drawn; which side each is on
+// is drawn too. The picked answer becomes part of the chat. Until then the page stays busy.
+async function compare(text) {
+  if (busy()) return;
+  const all = [...$('model').options].map(o => o.value).filter(v => !isAuto(v)), draw = l => l.splice(Math.floor(Math.random() * l.length), 1)[0];
+  if (all.length < 2) return status('A comparison needs two models that are available.', true);
+  const mine = isAuto($('model').value) ? draw(all) : all.splice(all.indexOf($('model').value), 1)[0], two = [mine, draw(all)]; if (Math.random() < 0.5) two.reverse();
+  messages.push({ role: 'user', content: text }); const asked = add('user', text); $('msg').value = ''; $('go').disabled = true; calm(); status('Two models are answering…');
+  const free = () => { $('go').disabled = false; $('msg').focus(); };
+  const got = await Promise.all(two.map(async model => {
+    try {
+      const r = await fetch('/v1/chat/completions', request({ key, model, messages, chatId, docs: $('docs').checked, files: [...files, ...(yours.project?.files ?? [])], system: yours.system(), fresh: true }).init);
+      if (!r.ok) return { model, error: (await r.json().catch(() => ({}))).error?.message || 'status ' + r.status };
+      const rep = await readReply(r); return rep.error ? { model, error: rep.error } : { model, rep };
+    } catch { return { model, error: 'the connection to the gateway broke' }; }
+  }));
+  const ok = got.filter(g => g.rep), about = g => `${g.rep.model} on ${laneName(g.rep.lane)}, cost ${usd(g.rep.cost)}`;
+  const take = async (g, meta) => {
+    messages.push({ role: 'assistant', content: g.rep.text, meta, ...(g.rep.sources.length && { kif_sources: g.rep.sources.map(s => s.doc) }) });
+    showTotal(got.map(x => x.rep?.costByTag['feature=' + chatId]).filter(Boolean).sort((a, b) => b.requests - a.requests)[0] ?? {});
+    if (!guest()) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else refresh(); }
+    free();
+  };
+  if (!ok.length) { messages.pop(); asked.remove(); $('msg').value = text; free(); return status(`Neither model answered: ${got.map(g => g.error).join('; ')}.`, true); }
+  if (ok.length === 1 || ok[0].rep.model === ok[1].rep.model) {
+    const meta = `Answered by ${about(ok[0])}. ` + (ok.length === 1 ? `Nothing to compare: the other model did not answer (${got.find(g => g.error).error}).` : 'Nothing to compare: the same model answered both.');
+    add('assistant', ok[0].rep.text, meta, messages.length); status(''); return take(ok[0], meta);
+  }
+  status('Pick the better answer. The names show after that.');
+  const li = add('assistant', '', ''); li.classList.add('versus');
+  const sides = got.map((g, i) => { const d = document.createElement('div'), t = document.createElement('div'); t.className = 'text'; t.append(rich(g.rep.text)); d.append(Object.assign(document.createElement('h3'), { textContent: 'Answer ' + 'AB'[i] }), t); return d; });
+  li.querySelector('.text').replaceWith(...sides);
+  const end = async (n, label) => {
+    choices.remove(); const g = got[n ?? 0], other = got[n == null ? 1 : 1 - n];
+    const r = n == null ? {} : await mark({ key, id: g.rep.id, good: true, over: other.rep.id }).catch(() => ({ error: 'could not reach the gateway' }));
+    sides.forEach((d, i) => d.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: about(got[i]) + (i === n ? '. Your pick.' : '') })));
+    li.dataset.turn = messages.length; await take(g, `${label} Answered by ${about(g)}; the other was ${about(other)}.`);
+    status(r.error ? 'Your pick was not counted: ' + r.error : n == null ? 'No pick counted. The chat goes on with answer A.' : 'Counted. The chat goes on with your pick.', !!r.error); scores();
+  };
+  const choices = document.createElement('span'); choices.className = 'marks';
+  for (const [n, label] of [[0, 'A is better'], [1, 'B is better'], [null, 'No difference']]) { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: label }); b.addEventListener('click', () => end(n, n == null ? 'Compared blind, no difference seen.' : 'Picked in a blind comparison.'), { once: true }); choices.append(b); }
+  li.append(choices); li.scrollIntoView({ block: 'nearest' });
+}
 // Two buttons under a new reply. The mark goes to the ledger without any text.
 function thumbs(li, id) {
   const p = Object.assign(document.createElement('span'), { className: 'marks' });
@@ -528,11 +598,21 @@ $('voice').addEventListener('change', async () => {
   }
   if ($('voice').checked) { $('voice').checked = false; if (!$('status').classList.contains('error')) status('Voice chat ended.'); }
 });
-$('send').addEventListener('submit', e => { e.preventDefault(); const text = $('msg').value.trim(); if (text) ask(text); });
+$('send').addEventListener('submit', e => { e.preventDefault(); const text = $('msg').value.trim(); if (text) $('versus').checked ? compare(text) : ask(text); });
+$('picture').addEventListener('click', async () => {
+  const prompt = $('msg').value.trim(); if (busy()) return;
+  if (!prompt) { $('msg').focus(); return status('Write in the message box what the picture should show.', true); }
+  $('go').disabled = true; status('Making the picture…');
+  const r = await picture({ key, prompt, chatId }).catch(() => ({ error: 'Could not reach the gateway.' })); $('go').disabled = false;
+  if (r.error) return status('No picture: ' + r.error, true);
+  showPicture(imageUrl(r.data[0].b64_json), prompt, `Made by ${r.model}, list price ${usd(r.cost_usd)}. ` + (r.kept ? 'Kept under Your setup, Pictures. The model does not see it.' : `Not kept: ${r.not_kept}.`));
+  $('msg').value = ''; status(''); if (r.kept) yours.pictures();
+});
+$('scores').addEventListener('toggle', scores);
 
 fetch('/api/config').then(r => r.json()).then(c => {
   for (const m of c.models.filter(m => m.live)) $('model').append(new Option(m.id.replace(/^[^/]+\//, ''), m.id));
-  syncStream(); python = c.python; $('guest').hidden = !c.guest;
+  syncStream(); python = c.python; $('guest').hidden = !c.guest; $('picture').hidden = !c.images;
 }).catch(() => status('Model list unavailable; Auto still works.', true));
 reset(); open();
 </script>

@@ -615,6 +615,19 @@ ${h2('limits', 'What a program can do')}
 </ul>
 <p>What it prints stays on your screen: it is not sent to the model and not saved with the chat.</p>` },
 
+  { slug: 'compare', group: 'Chat page', title: 'Blind compare and pictures',
+    desc: `Compare two models on the ${NAME} chat page without knowing which one is which, see the scoreboard, and have a picture made from a few words you type in.`,
+    lede: 'Two extras of the chat page: a comparison in which the names of the models stay hidden until you pick, and pictures.',
+    body: `
+${h2('blind', 'Blind compare')}
+<p>Tick <b>Blind compare</b> and send a message. Two models answer the same chat, each as a request with its own cost. If you had chosen a model it is one of the two; otherwise both are drawn at random, and so is which one is A. Pick the better answer and the names show. The chat goes on with your pick. No tools are used in a comparison.</p>
+<p>A pick counts as a good mark for the answer you chose. The other answer gets no bad mark, because it may have been fine too. Nothing about Auto changes by itself: marks count only when someone runs ${c('scripts/train-router.mjs --db')}.</p>
+<p><b>Scoreboard</b> on the page, or ${c('GET /v1/scoreboard')}, gives for each model how often it was picked and compared in your organisation. With few comparisons the share says little. Over the API, send ${c('{"request_id": "<the better one>", "good": true, "over": "<the other one>"}')} to ${c('POST /v1/feedback')}.</p>
+${h2('pictures', 'Pictures')}
+<p>Write what the picture should show and press <b>Make a picture</b>. The button is there when the gateway has ${c('CLOUDFLARE_API_TOKEN')} and ${c('CLOUDFLARE_AI_BASE_URL')}. The model is FLUX.1 schnell, a small and fast one: expect mistakes in any text inside a picture.</p>
+<p>${c('POST /v1/images/generations')} takes the shape of OpenAI's call: ${c('prompt')} (up to 2,048 characters), ${c('n')} 1 and ${c('response_format')} ${c('b64_json')}. One picture is about 58 of Cloudflare's 10,000 free neurons a day. The ledger counts it at the list price, $0.000634, and every monthly limit applies.</p>
+<p>Up to 50 pictures are kept for you alone under Your setup, Pictures, with the words you wrote. A key that stores nothing gets its picture, and it is not kept. Your words go to Cloudflare.</p>` },
+
   { slug: 'setup', group: 'Chat page', title: 'Your setup',
     desc: `What you can set up for your chats on ${NAME}: instructions, memories, skills, projects, assistants, workflows and prompts, and who else can read them.`,
     lede: 'The chat page can keep things for you and use them in every chat. They belong to the person your key belongs to: nobody else can list, read or change them.',

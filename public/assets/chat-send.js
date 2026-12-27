@@ -17,13 +17,14 @@ const NO_WEB = 'Web search is off in this chat, so you cannot look up anything o
 // answer is checked, and can still move to a stronger model, before the page shows any of it.
 // files: the upload sources attached in this chat; docs: also every ingested source ("*").
 // system: what the person set up for their chats (chat-setup.js), one text each.
-export function request({ key, model, messages, chatId, docs = false, stream = false, steps = false, files = [], tools = [], system = [] }) {
+// fresh: no kept answer is used. One kept for a model may be given for another, which a comparison must not get.
+export function request({ key, model, messages, chatId, docs = false, stream = false, steps = false, files = [], tools = [], system = [], fresh = false }) {
   const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
   const web = tools.includes('web') && !raw; // a raw stream runs no tools
   const told = [...system, ...(web ? [] : [NO_WEB])].join('\n\n');
   return { raw, init: { method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', [X('tags')]: 'feature=' + chatId,
-      [X('data-version')]: 'chat', [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(tools.length && !raw && { [X('tools')]: tools.join(',') }), ...(raw && { [X('gate')]: 'off' }), ...(steps && { [X('steps')]: '1' }) },
+      ...(!fresh && { [X('data-version')]: 'chat' }), [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(tools.length && !raw && { [X('tools')]: tools.join(',') }), ...(raw && { [X('gate')]: 'off' }), ...(steps && { [X('steps')]: '1' }) },
     // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model
     body: JSON.stringify({ model, messages: [...(told ? [{ role: 'system', content: told }] : []), ...messages.map(({ meta, ...m }) => m)], ...(raw && { stream: true }) }) } };
 }
@@ -109,8 +110,8 @@ export async function readReply(r, onDelta = () => {}, onStep = () => {}) {
 }
 
 // A mark on an answer: good or not. Returns the gateway's JSON, or { error }.
-export async function mark({ key, id, good, base = '' }) {
-  const r = await fetch(base + '/v1/feedback', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ request_id: id, good }) });
+export async function mark({ key, id, good, over, base = '' }) {
+  const r = await fetch(base + '/v1/feedback', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ request_id: id, good, over }) });
   const b = await r.json().catch(() => ({}));
   return r.ok ? b : { error: b.error?.message || 'the gateway answered ' + r.status };
 }
@@ -134,6 +135,10 @@ const api = async (key, path, init = {}, base = '') => {
   return r.ok ? j : { error: j.error?.message ?? `request failed (${r.status})`, status: r.status };
 };
 export const saveChat = ({ key, chatId, messages, files = [], project, base }) => api(key, '/api/chats/' + encodeURIComponent(chatId), { method: 'PUT', body: JSON.stringify({ messages, files, project }) }, base);
+export const scoreboard = ({ key, base } = {}) => api(key, '/v1/scoreboard', {}, base);
+export const picture = ({ key, prompt, chatId, base }) => api(key, '/v1/images/generations', { method: 'POST', body: JSON.stringify({ prompt }), headers: { [X('tags')]: 'feature=' + chatId } }, base);
+// A picture as a link an <img> takes, from its base64
+export const imageUrl = b64 => `data:image/${b64.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${b64}`;
 export const newGuest = ({ base } = {}) => api('none', '/api/guest', { method: 'POST' }, base);
 export const dropFile = ({ key, source, base }) => api(key, '/api/chat/files/' + encodeURIComponent(source), { method: 'DELETE' }, base);
 export const listServers = ({ key, base }) => api(key, '/api/mcp-servers', {}, base);

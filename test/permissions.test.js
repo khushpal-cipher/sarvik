@@ -131,6 +131,7 @@ WHO.old = KEY; // made before rights existed: chat and usage:own
 WHO.revoked = issueKey({ team: 'rights', scopes: 'chat,usage:own,usage:team,admin' }).key;
 db.prepare('update keys set revoked=1 where hash=?').run(crypto.createHash('sha256').update(WHO.revoked).digest('hex'));
 const open = Array(8).fill(200), chatOnly = ok => [401, ok, 403, 403, 403, ok, 401, 401], anyKey = ok => [401, ok, ok, ok, ok, ok, 401, 401], adminOnly = ok => [401, 403, 403, 403, ok, 403, 401, ok];
+const usageAny = [401, 403, 200, 200, 200, 200, 401, 200];
 //                                          who asks: [nobody, chat, usage:own, usage:team, admin, old key, revoked key, KIF_ADMIN_KEY]
 const TABLE = {
   ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/chat', '/orgs', '/join', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
@@ -140,6 +141,7 @@ const TABLE = {
   'POST /v1/messages/count_tokens': { body: Q, expect: anyKey(200) },
   'GET /v1/models': { expect: anyKey(200) }, 'GET /v1/models/*': { path: '/v1/models/kif%2Fauto', expect: anyKey(200) },
   'GET /v1/me': { expect: [401, 403, 200, 200, 200, 200, 401, 401] },
+  'GET /v1/usage/calls': { expect: usageAny },
   // needs chat and usage:own together; the old key has both and belongs to no person
   'GET /v1/me/export': { expect: [401, 403, 403, 403, 403, 409, 401, 401] }, 'DELETE /v1/me/data': { expect: [401, 403, 403, 403, 403, 409, 401, 401] },
   'POST /v1/feedback': { body: {}, expect: chatOnly(400) },

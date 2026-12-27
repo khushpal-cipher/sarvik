@@ -25,6 +25,7 @@ import { ingestUpload, sourcesFor } from './uploads.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
 import { renderDocs } from './docs.js';
+import { calls } from './usage.js';
 
 // Largest body in MB: 32 on the model doors, 10 elsewhere. Each one is held in memory, so KIF_MAX_BODY_MB can lower both on a small host.
 const maxBodyMb = path => { const own = Number(process.env.KIF_MAX_BODY_MB); return /^\/(v1\/|responses$)/.test(path) ? own || 32 : Math.min(own || 10, 10); };
@@ -411,6 +412,10 @@ const confirmed = async req => Number(req.headers['content-length']) || req.head
 // both rights: what comes out, or goes, is chats and files as well as usage
 const mine = a => badKey(a) ?? lacks(a, 'chat') ?? lacks(a, 'usage:own') ?? (a.personId ? null : [409, 'this key belongs to no person, so there is no one to export or erase: an admin can do it for the whole organisation', 'invalid_request']);
 
+// The ledger, read back by whoever's calls are in it: usage:own for its own, usage:team for the organisation (src/usage.js has the rule).
+const usage = f => (req, res, url) => { const a = who(req), no = badKey(a) ?? lacks(a, 'usage:own') ?? (a.team == null ? null : limited(a));
+  return no ? fail(res, ...no) : send(res, 200, f(a, Object.fromEntries(url.searchParams), url), { 'cache-control': 'no-store' }); };
+
 export const routes = {
   'GET /health': (req, res) => send(res, 200, { ok: true }),
   'GET /': (req, res) => page(res, 'home.html'),
@@ -493,6 +498,7 @@ export const routes = {
   'DELETE /v1/me/data': async (req, res) => { const a = auth(req), no = mine(a); if (no) return fail(res, ...no);
     send(res, 200, erase({ team: a.team, id: a.personId }, await confirmed(req))); },
   'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
+  'GET /v1/usage/calls': usage(calls),
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
     if (no) return (ant ? aerr : fail)(res, ...no);

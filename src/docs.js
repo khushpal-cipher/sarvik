@@ -32,6 +32,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
   [c('GET /v1/me'), `What this key may do and what it has left this month. See <a href="/docs/keys#me">What a key has left</a>.`, 'gateway key'],
+  [c('GET /v1/usage/calls'), `Every call this key may see, a page at a time. See <a href="/docs/usage">Usage and traces</a>.`, 'gateway key'],
   [`${c('GET /v1/me/export')}, ${c('DELETE /v1/me/data')}`, `Take out, or erase, everything this key's person has stored. See <a href="/docs/keys#data">Export and erase</a>.`, 'gateway key'],
   [`${c('GET /api/orgs/{name}/export')}, ${c('DELETE /api/orgs/{name}/data')}`, `The same for an organisation, or for one member under ${c('/members/{person}')}. See <a href="/docs/keys#data">Export and erase</a>.`, 'admin key'],
   [`${c('POST /api/keys')}, ${c('POST /api/keys/{prefix}/revoke')}`, `Make or revoke a key. See <a href="/docs/keys#rights">What a key may do</a>.`, 'admin key'],
@@ -81,8 +82,8 @@ ${table(['Status', 'Code', 'When'], [
 ${h2('rights', 'What a key may do')}
 ${table(['Right', 'Opens'], [
   [c('chat'), `Every door that sends a request to a model, saved chats, attached files, and the ${c('ask')} tool.`],
-  [c('usage:own'), c('GET /v1/me') + ', this key only.'],
-  [c('usage:team'), `${c('GET /api/orgs/{name}')} of its own organisation, and the organisation's figures in ${c('/v1/me')}.`],
+  [c('usage:own'), `${c('GET /v1/me')} for this key, and <a href="/docs/usage">${c('/v1/usage')}</a> for the calls of its person, over all their keys. A key without a person sees its own calls.`],
+  [c('usage:team'), `${c('GET /api/orgs/{name}')} of its own organisation, the organisation's figures in ${c('/v1/me')}, and ${c('/v1/usage')} with ${c('scope=team')}.`],
   [c('admin'), `Everything the admin key opens, for every organisation. It includes both usage rights, not ${c('chat')}.`],
 ])}
 <p>A key made without naming any right gets ${c('chat')} and ${c('usage:own')}, and so does every key made before rights existed. Name others with ${c('node scripts/keys.js create acme --scopes admin')} or over HTTP:</p>
@@ -527,6 +528,21 @@ ${h2('refusals', 'Refusals')}
 </ul>
 <p>The budgets apply on every spending door: chat completions, Responses, Messages and the MCP ${c('ask')} tool.</p>` },
 
+  { slug: 'usage', group: 'Teams and budgets', title: 'Usage and traces',
+    desc: `Read the ${NAME} ledger back over HTTP: every call your key may see, page by page, filtered by time, model, session or tag, for yourself, a team or everyone.`,
+    lede: 'Everything the ledger recorded, for the people whose calls are in it. It holds models, tokens, prices and rule names, never a prompt or an answer.',
+    body: `
+${h2('scope', 'Whose calls a key sees')}
+${table(['scope', 'Rows', 'Right'], [
+  [`${c('own')} (default)`, 'The calls of the key\'s person, over all their keys. For a key that belongs to nobody, the calls of that key.', c('usage:own')],
+  [c('team'), 'Every call of the key\'s organisation.', c('usage:team')],
+  [`${c('all')} (default with the admin key)`, `Every organisation, or one with ${c('team=<name>')}.`, c('admin')],
+])}
+<p>A key that asks for more than its right gets a ${c('403')} that names the right. Every route on this page takes ${c('scope')} and these filters: ${c('since')} and ${c('until')} (${c('24h')}, ${c('7d')} or a date), ${c('model')}, ${c('session')}, and ${c('tag=pr=431')}.</p>
+${h2('calls', 'Every call')}
+<p>${c('GET /v1/usage/calls')} lists them newest first, 50 at a time (${c('limit')}, up to 200). ${c('next')} is the ${c('before')} of the following page, and ${c('null')} at the end.</p>
+${pre(`
+curl "${BASE}/v1/usage/calls?since=7d&limit=100" -H "Authorization: Bearer $KEY"`)}` },
   { slug: 'headers', group: 'Reference', title: 'Response headers',
     desc: `Every header the ${NAME} gateway sets on responses: model, lane, rule, cache, cost, saving, fallback, tags, sources, warning, stream mode and request ids.`,
     lede: `The metadata block, flattened into headers. Each one is sent under its ${H}* name and again under its x-kif-* name, with the same value.`,

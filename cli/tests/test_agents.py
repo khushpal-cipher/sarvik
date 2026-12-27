@@ -48,7 +48,7 @@ class Agents(GatewayCase):
                     self.assertEqual(self.tree(), once, 'a second time changes nothing')
                     self.assertRegex(self.cli('agents'), rf'(?m)^{agent}\s+yes\s+yes\s+for {self.url}')
                     holders = [f for f, b in once.items() if self.key.encode() in b]
-                    self.assertEqual(holders, ['.openclaw/.env'] if agent == 'openclaw' else [], 'the key is in no settings file')
+                    self.assertEqual(holders, [], 'the key is in no settings file')
                     self.cli('undo', agent, '--yes')
                     self.assertEqual(self.tree(), was)
                     self.assertIn('nothing to undo', self.cli('undo', agent, '--yes', code=1))
@@ -107,7 +107,9 @@ class Agents(GatewayCase):
         self.assertRegex(read('.omp/agent/config.yml'), rf'(?m)^modelRoles:\n  default: gateway/{SLUG}/auto\n  smol: c/d$')
         self.assertRegex(read('.hermes/config.yaml'), r'(?m)^  provider: custom:gateway$')
         o = json.loads(read('.openclaw/openclaw.json'))
-        self.assertEqual((o['agents']['defaults'], o['models']['providers']['gateway']['apiKey']), ({'workspace': '~/w', 'model': {'primary': f'gateway/{SLUG}/auto'}}, '${' + SLUG.upper() + '_KEY}'))
+        self.assertEqual((o['agents']['defaults'], o['models']['providers']['gateway']['apiKey']), ({'workspace': '~/w', 'model': {'primary': f'gateway/{SLUG}/auto'}}, {'source': 'exec', 'provider': 'gateway', 'id': 'value'}))
+        ask = o['secrets']['providers']['gateway']
+        self.assertEqual(subprocess.run([ask['command'], *ask['args']], env=self.env(), capture_output=True, text=True).stdout.strip(), self.key)
         self.assertEqual(stat.S_IMODE((self.home / '.pi/agent/extensions' / f'{SLUG}-status.ts').stat().st_mode), 0o600)
 
     def test_the_footer_extension_shows_the_status_line(self):

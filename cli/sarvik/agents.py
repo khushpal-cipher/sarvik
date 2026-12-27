@@ -1,11 +1,10 @@
 """Connecting coding agents to the gateway: work out the edits, show them, keep the original, undo them.
 
-The key is not written into an agent's settings where the agent can ask for it: each runs "<this tool> key" instead.
-OpenClaw is the exception (see openclaw below)."""
+The key is never written into an agent's settings: each runs "<this tool> key" when it needs it."""
 import base64, difflib, hashlib, json, os, re, shlex, shutil, sys
 from datetime import datetime, timezone
 from pathlib import Path
-from . import ENV, SLUG, store
+from . import SLUG, store
 from .store import Problem
 
 ID = 'gateway'  # the provider's name inside each agent
@@ -281,16 +280,12 @@ def openclaw_dir():
 
 
 def openclaw(url, ids, key, text):
-    # It runs as a background service that reads ~/.openclaw/.env, so the key goes there, in a file only the owner can read.
-    f, var = openclaw_dir(), ENV + 'KEY'
-    p = home('OPENCLAW_CONFIG_PATH') if os.environ.get('OPENCLAW_CONFIG_PATH') else f / 'openclaw.json'
-
-    def dotenv(t):
-        if re.search(rf'(?m)^\s*(export\s+)?{var}\s*=', t):
-            raise Problem(f'{f / ".env"} already sets {var}. Nothing was changed.')
-        return t + ('' if not t or t.endswith('\n') else '\n') + '\n'.join(block([f'{var}={key}'])) + '\n'
-    return [(p, 'json', {('models', 'providers', ID): {'baseUrl': url + '/v1', 'api': 'openai-completions', 'apiKey': '${' + var + '}', 'models': [{'id': i, 'name': i, **room(n)} for i, n in ids.items()]},
-                         ('agents', 'defaults', 'model', 'primary'): f'{ID}/{AUTO}'}), (f / '.env', 'text', dotenv)]
+    p = home('OPENCLAW_CONFIG_PATH') if os.environ.get('OPENCLAW_CONFIG_PATH') else openclaw_dir() / 'openclaw.json'
+    program, *args = me_command()
+    ask = {'source': 'exec', 'command': os.path.realpath(program), 'args': [*args, 'key'], 'passEnv': ['HOME', 'PATH'], 'jsonOnly': False}  # it refuses a linked program
+    return [(p, 'json', {('secrets', 'providers', ID): ask,
+                         ('models', 'providers', ID): {'baseUrl': url + '/v1', 'api': 'openai-completions', 'apiKey': {'source': 'exec', 'provider': ID, 'id': 'value'}, 'models': [{'id': i, 'name': i, **room(n)} for i, n in ids.items()]},
+                         ('agents', 'defaults', 'model', 'primary'): f'{ID}/{AUTO}'})]
 
 
 # name: (edits, its folder, its program, what to do after)

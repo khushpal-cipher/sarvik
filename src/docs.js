@@ -83,7 +83,7 @@ ${SLUG} undo claude`)}
 <p>It lists the files and settings it would change and asks first. ${c('undo')} restores each file byte for byte; if you edited a file in between, only the tool's own settings are taken out. A file with comments in JSON, or a form it does not know, is left alone and it says so.</p>
 ${table(['Agent', 'Your key', 'All models in its picker', 'Status line', 'Checked'], [
   ['Claude Code', 'asked for when needed', 'yes', 'cost and calls', 'a real run fixed a bug; the picker was not seen on screen'],
-  ['OpenClaw', `in ${c('~/.openclaw/.env')}`, 'yes', 'no', 'its own checker accepts the settings; no conversation was run'],
+  ['OpenClaw', 'asked for when needed', 'yes', 'no', 'a real conversation, in a separate home folder'],
   ['Codex', 'asked for when needed', 'no, name one with -m', 'model, provider and context only: it has no item for other figures', 'settings only'],
   ['pi', 'asked for when needed', 'yes', 'cost and calls', 'settings only'],
   ['omp', 'asked for when needed', 'yes', 'cost and calls', 'settings only'],

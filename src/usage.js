@@ -91,6 +91,7 @@ export function summary(a, q = {}) {
 
 // The rule names in route_reason, in words. A part with no entry is shown as it was recorded.
 const WORDS = [
+  [/^web search: (.+)/, m => `A web search, not a model call: ${m[1]}.`],
   [/^override:(header|model)->(\S+)/, m => `The caller asked for ${m[2]} by name${m[1] === 'header' ? ' in a header' : ''}, so nothing was chosen for them.`],
   [/^policy:(\S+?)->auto \(task=(\S+), (\w+)\)/, m => `No model was named. The task was read as "${m[2]}" (${{ inferred: 'from the request itself', header: 'named in a header', model: 'named in the model field' }[m[3]] ?? m[3]}), and the task list leaves that to Auto.`],
   [/^policy:(\S+?)->(\S+) \(task=(\S+), (\w+)\)/, m => `The task was read as "${m[3]}" (${{ inferred: 'from the request itself', header: 'named in a header', model: 'named in the model field' }[m[4]] ?? m[4]}), and the task list starts that kind of work on ${m[2]}.`],

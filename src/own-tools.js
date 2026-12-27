@@ -1,10 +1,10 @@
 // x-kif-tools: a request can ask the gateway to run tools itself, so a chat can use the files, memories, skills and sources a
 // person has here, and the MCP servers they connected. Never on by itself: without the header nothing is added.
 // A tool that deletes is never offered, and a client's own tool of the same name always wins.
-import { OWN, runOwn } from './tools/own.js';
+import { OWN, runOwn, searchOn } from './tools/own.js';
 import { serversOf, callRemote } from './remote.js';
 
-export const GROUPS = ['files', 'memory', 'skills', 'connections', 'settings'];
+export const GROUPS = ['files', 'memory', 'skills', 'connections', 'settings', 'web'];
 const ROUNDS = 6, MAX_RESULT = 20_000; // answers that only call tools, and characters of one result the model gets
 const bad = m => Object.assign(new Error(m), { status: 400, code: 'invalid_request' });
 
@@ -12,7 +12,8 @@ const bad = m => Object.assign(new Error(m), { status: 400, code: 'invalid_reque
 export function pick(want, a) {
   const tools = new Map(), add = (name, description, parameters, run) => tools.set(name, { def: { type: 'function', function: { name, description, parameters } }, run });
   for (const w of new Set(want.split(',').map(s => s.trim()).filter(Boolean))) {
-    if (GROUPS.includes(w)) for (const t of OWN.filter(t => t.group === w)) add(t.name, t.description, t.inputSchema, async args => JSON.stringify(await runOwn(t.name, args, a)));
+    if (w === 'web' && !searchOn()) throw bad('x-kif-tools: web search is not set up on this gateway (KIF_SEARCH_KEY)');
+    if (GROUPS.includes(w)) for (const t of OWN.filter(t => t.group === w)) add(t.name, t.description, t.inputSchema, async (args, body) => { const r = await runOwn(t.name, args, { ...a, body }); return { text: JSON.stringify(r), cost_usd: r?.cost_usd }; });
     else if (w === 'mcp' || w.startsWith('mcp:')) {
       const all = serversOf(a), servers = w === 'mcp' ? all : all.filter(s => s.name === w.slice(4));
       if (w !== 'mcp' && !servers.length) throw bad(`x-kif-tools: you have no MCP server called "${w.slice(4)}"`);
@@ -53,7 +54,8 @@ export async function withOwnTools(chat, tools, ask, step, attach) {
       try {
         let args;
         try { args = JSON.parse(c.function.arguments || '{}'); } catch { throw bad('the arguments are not JSON'); }
-        text = await own.get(name).run(args);
+        const out = await own.get(name).run(args, chat); // text, or { text, cost_usd } for a tool that costs money
+        text = out.text ?? out; sum.cost_usd += out.cost_usd ?? 0;
       } catch (e) { ok = false; if (!e.status) console.error(`tool ${name}: ${e.stack}`); text = `Error: ${e.status ? e.message : 'internal error'}`; }
       ran.push({ name, ok, ms: Date.now() - t0 });
       return { role: 'tool', tool_call_id: c.id, content: text.length > MAX_RESULT ? text.slice(0, MAX_RESULT) + `\n(cut: ${text.length} characters, and ${MAX_RESULT} is the most a result can hold)` : text };

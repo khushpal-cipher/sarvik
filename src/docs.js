@@ -466,7 +466,7 @@ ${h2('codex', 'Codex')}
 <p>The gateway is also an MCP server, at ${c('POST /mcp')}, with a gateway key. For Claude Code:</p>
 ${pre(`
 claude mcp add --transport http ${SLUG} ${BASE}/mcp --header "Authorization: Bearer ${K}..."`)}
-<p>Each key is offered only the tools its rights allow. A tool that calls a model runs under that key's caps and budgets and is a row in the ledger; the others cost nothing.</p>
+<p>Each key is offered only the tools its rights allow. A tool that calls a model runs under that key's caps and budgets and is a row in the ledger, and so is a web search; the others cost nothing.</p>
 ${h2('kept', 'Files, memories and skills')}
 ${table(['Tools', 'What they do'], [
   [c('files_list') + ' ' + c('file_read') + ' ' + c('file_write'), 'Text files kept on the gateway: up to 256 KB each and 200 of them. Writing over one needs ' + c('replace: true') + '.'],
@@ -476,10 +476,14 @@ ${table(['Tools', 'What they do'], [
 ])}
 <p>They belong to the person the key belongs to, so all of that person's keys see the same ones and nobody else's key does. A key that belongs to no person keeps its own. A key that stores nothing (no-store) cannot keep any. They are in the export of a person's data and go when it is deleted. They are stored as plain text in the gateway's ledger file: do not keep a password in them.</p>
 ${h2('chat', 'Letting a request use them')}
-<p>Send ${c(H + 'tools')} with a chat, Responses or Messages request and the gateway runs these tools itself while the model answers, so any client can use them. The value is a list of ${c('files')}, ${c('memory')}, ${c('skills')}, ${c('connections')}, ${c('settings')}, ${c('mcp')} (every server you connected) and ${c('mcp:<name>')} (one). Without the header the gateway adds no tools.</p>
+<p>Send ${c(H + 'tools')} with a chat, Responses or Messages request and the gateway runs these tools itself while the model answers, so any client can use them. The value is a list of ${c('files')}, ${c('memory')}, ${c('skills')}, ${c('connections')}, ${c('settings')}, ${c('web')} (<a href="#web">web search</a>), ${c('mcp')} (every server you connected) and ${c('mcp:<name>')} (one). Without the header the gateway adds no tools.</p>
 ${pre(`
 ${H}tools: memory,files,mcp:tracker`)}
 <p>Each time the model uses tools it is asked again, up to 6 times. Every round is a request of its own in the ledger, under the same caps; the cost in the answer is all of them together, and ${c('tools_run')} in the metadata lists what ran. A result over 20,000 characters is cut. Nothing here can delete. A tool of your own with the same name is used instead of ours. It cannot be combined with ${c(H + 'gate: off')}, and a streamed answer arrives whole.</p>
+${h2('web', 'Web search')}
+<p>${c('web_search')} gives up to 10 results, 5 by default: title, address, date and a passage of each. ${c('since')} limits it to the last day, week, month or year. Over MCP an agent calls it itself; on a chat, Responses or Messages request, ${c(H + 'tools: web')} lets the model search while it answers. It never searches without one of the two.</p>
+<p>The words searched for go to the search provider. The gateway does not keep them. Each search is a row of its own in the ledger, with ${c('web_search')} as the requested model and ${c('search/tavily')} as what answered. The passages are text from other people's pages, so check an answer that rests on them.</p>
+<p>It is off, and not offered, until whoever runs the gateway sets ${c('KIF_SEARCH_KEY')}. ${c('KIF_SEARCH')} names the provider, ${c('tavily')} (the default) or ${c('brave')}, ${c('KIF_SEARCH_URL')} replaces its address, and ${c('KIF_SEARCH_USD')} is the price of one search, 0 on a free plan. With ${c('KIF_OFFLINE=1')} it stays off.</p>
 ${h2('servers', 'Your own MCP servers')}
 <p>Connect one on the <a href="/chat">chat page</a> under Tools, or with a request:</p>
 ${pre(`

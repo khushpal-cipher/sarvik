@@ -268,7 +268,7 @@ async function gateway(req, res, door, toChat, onErr) {
   const wantTools = h(req, 'x-kif-tools');
   if (wantTools && req.headers['x-kif-gate'] === 'off') return onErr(400, 'x-kif-tools needs the quality gate on: a raw stream goes straight to the client, so no tool can be run in between', 'invalid_request');
   let ownTools = null;
-  if (wantTools) try { ownTools = pick(wantTools, a); } catch (e) { if (!e.status) throw e; return onErr(e.status, e.message, e.code); }
+  if (wantTools) try { ownTools = pick(wantTools, { ...await ctxFrom(req, a), door }); } catch (e) { if (!e.status) throw e; return onErr(e.status, e.message, e.code); }
   if (kind && a.noStore) return onErr(403, 'this key stores nothing (no-store), and a document has to be kept for 15 minutes to be fetched', 'permission_denied');
   const attach = kind && (text => { const d = MAKERS[kind](text); return { ...linked(req, keep(a, { ...d, ext: kind })), pages: d.pages, ...(d.missing && { missing: d.missing }) }; });
   const dropped = door === 'anthropic' ? droppedTools(body) : door === 'responses' ? hostedTools(body) : [];
@@ -333,7 +333,7 @@ async function mcpHttp(req, res) {
   const ctx = await ctxFrom(req, a);
   // a key without usage:own learns who it is and what it may do, not what was spent
   const whoami = () => allow(a, 'usage:own') ? me(a) : { key_id: a.keyId, team: a.team, person: a.person, scopes: a.scopes, expires_at: a.expires && new Date(a.expires).toISOString() };
-  const r = await mcpHandle(msg, { allow: tools, reader: a, whoami, keep: d => linked(req, keep(a, d)), chat: asker(a, ctx, 'mcp') });
+  const r = await mcpHandle(msg, { allow: tools, reader: { ...ctx, door: 'mcp' }, whoami, keep: d => linked(req, keep(a, d)), chat: asker(a, ctx, 'mcp') });
   if (!r) { res.writeHead(202); return res.end(); }
   send(res, 200, r);
 }

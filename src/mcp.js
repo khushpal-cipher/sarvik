@@ -4,7 +4,7 @@ import { report, render, costByTag, sinceMs } from './status.js';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { NAME, SLUG, DB_FILE, MODEL_PREFIX } from './brand.js';
-import { OWN, runOwn } from './tools/own.js';
+import { OWN, runOwn, searchOn } from './tools/own.js';
 
 const PROTOCOL = '2025-06-18';
 const since = { type: 'string', description: 'Window such as 1h, 24h or 7d. Default: everything.' };
@@ -109,7 +109,7 @@ async function call(name, a = {}, ctx = {}) {
     return text([kept.url ? `${kept.name}, ${d.pages} ${ext === 'pdf' ? 'page' : 'slide'}(s), ${kept.bytes} bytes: ${kept.url}\nThe link works until ${kept.expires_at}, and only with the key that made it: curl -H "Authorization: Bearer <key>" -o ${kept.name} ${kept.url}` : `${kept.name}, ${d.pages} ${ext === 'pdf' ? 'page' : 'slide'}(s), saved as ${kept.path}`, ...(d.missing ? [d.missing] : [])].join('\n'));
   }
   // stdio: a local process with no key keeps its things as itself
-  if (KEPT_TOOLS.includes(name)) return text(JSON.stringify(await runOwn(name, a, ctx.reader ?? { team: 'mcp', keyId: 'mcp', scopes: ['admin'] }), null, 1));
+  if (KEPT_TOOLS.includes(name)) return text(JSON.stringify(await runOwn(name, a, ctx.reader ?? { team: 'mcp', keyId: 'mcp', scopes: ['admin'], door: 'mcp' }), null, 1));
   if (name === 'whoami') return text(JSON.stringify(ctx.whoami ? ctx.whoami() : { local: true, ledger: dbPath(), scopes: ['admin'], note: 'a local process without a key: it reads the whole ledger file' }, null, 1));
   if (OWN_TOOLS.includes(name)) {
     if (!ctx.reader && !existsSync(dbPath())) return text('No ledger yet: no requests recorded.');
@@ -146,7 +146,7 @@ export async function handle(msg, ctx = {}) {
     case 'initialize': return reply({ protocolVersion: msg.params?.protocolVersion ?? PROTOCOL,
       capabilities: { tools: {} }, serverInfo: { name: SLUG, title: NAME, version: '0.2.0' } });
     case 'ping': return reply({});
-    case 'tools/list': return reply({ tools: ctx.allow ? TOOLS.filter(t => ctx.allow.includes(t.name)) : TOOLS });
+    case 'tools/list': return reply({ tools: TOOLS.filter(t => (!ctx.allow || ctx.allow.includes(t.name)) && (t.name !== 'web_search' || searchOn())) });
     case 'tools/call':
       try { return reply(await call(msg.params?.name, msg.params?.arguments, ctx)); }
       catch (e) { return e.rpc ? error(e.rpc, e.message) : reply({ ...text(e.message), isError: true }); }

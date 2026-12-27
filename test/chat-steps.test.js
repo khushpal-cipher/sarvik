@@ -17,12 +17,12 @@ const upstream = http.createServer((req, res) => {
   let raw = ''; req.on('data', c => raw += c);
   req.on('end', () => { const b = JSON.parse(raw); seen.push(b); (plays.shift() ?? (s => { s.text(OPEN); s.end(); }))(say(res, b), b); });
 });
-await new Promise(r => upstream.listen(0, r));
+await new Promise(r => upstream.listen(0, '127.0.0.1', r));
 process.env.FAKE_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}`;
 const { createApp } = await import('../src/server.js');
 const { db } = await import('../src/db.js');
 const app = createApp();
-await new Promise(r => app.listen(0, r));
+await new Promise(r => app.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${app.address().port}`;
 test.after(() => { app.closeAllConnections(); app.close(); upstream.closeAllConnections(); upstream.close(); });
 db.prepare('insert into keys (hash,team,created) values (?,?,?)').run(crypto.createHash('sha256').update('kif_steps').digest('hex'), 'steps', Date.now());

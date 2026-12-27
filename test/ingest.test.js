@@ -28,7 +28,7 @@ const upstream = http.createServer((req, res) => {
       usage: { prompt_tokens: 100, completion_tokens: 50 } }));
   });
 });
-await new Promise(r => upstream.listen(0, r));
+await new Promise(r => upstream.listen(0, '127.0.0.1', r));
 process.env.FAKE_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}`;
 
 const { createApp } = await import('../src/server.js');
@@ -36,7 +36,7 @@ const { db } = await import('../src/db.js');
 const { ingest, load, retrieve, history, withSources, NORMALISE } = await import('../src/ingest.js');
 const { callMax } = await import('../src/pipeline.js');
 const app = createApp();
-await new Promise(r => app.listen(0, r));
+await new Promise(r => app.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${app.address().port}`;
 test.after(() => { app.close(); upstream.close(); });
 const KEY = 'kif_ingest_test';

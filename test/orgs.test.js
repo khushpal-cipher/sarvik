@@ -29,7 +29,7 @@ const upstream = http.createServer((req, res) => {
       usage: { prompt_tokens: 100, completion_tokens: 50 } }));
   }, raw.includes('SLOW') ? 300 : 0));
 });
-await new Promise(r => upstream.listen(0, r));
+await new Promise(r => upstream.listen(0, '127.0.0.1', r));
 process.env.FAKE_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}`;
 process.env.KIF_BACKOFF_MS = '1';
 
@@ -40,7 +40,7 @@ const { callMax, holdTtlMs } = await import('../src/pipeline.js');
 const { config } = await import('../src/upstream.js');
 const price = id => config().models.find(m => m.id === id).price;
 const app = createApp();
-await new Promise(r => app.listen(0, r));
+await new Promise(r => app.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${app.address().port}`;
 test.after(() => { app.close(); upstream.close(); });
 

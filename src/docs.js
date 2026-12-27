@@ -637,6 +637,37 @@ ${h2('pictures', 'Pictures')}
 <p>${c('POST /v1/images/generations')} takes the shape of OpenAI's call: ${c('prompt')} (up to 2,048 characters), ${c('n')} 1 and ${c('response_format')} ${c('b64_json')}. One picture is about 58 of Cloudflare's 10,000 free neurons a day. The ledger counts it at the list price, $0.000634, and every monthly limit applies.</p>
 <p>Up to 50 pictures are kept for you alone under Your setup, Pictures, with the words you wrote. A key that stores nothing gets its picture, and it is not kept. Your words go to Cloudflare.</p>` },
 
+  { slug: 'fine-tuning', group: 'Models and routing', title: 'Fine-tuning for one organisation',
+    desc: `How to find work worth tuning a model for, collect examples people agreed to give, tune on your own machine, and serve the result to one organisation only.`,
+    lede: `${NAME} finds the work, collects the examples, keeps a tuned model to one organisation and measures it. The tuning itself is done by another tool.`,
+    body: `
+<p>The tuning and serving commands below were read in the documentation of MLX and Ollama on 27 December 2026. No model has been tuned with them for this project yet, so expect to adjust them.</p>
+${h2('find', '1. Find out where it could pay')}
+${pre(`node scripts/tune-find.mjs --db <ledger> --tune-usd 4`)}
+<p>For each organisation and kind of work it compares what the calls cost at list price with what they would cost at the price of a small model, and says whether that pays for one tuning run within six months. Send ${c('x-kif-task')} with your requests to see your own kinds of work. It calls no model, and it says nothing about quality.</p>
+${h2('examples', '2. Collect examples')}
+<p>On the chat page, <b>Keep for training</b> stands under the first answer of a chat that used no file, source, tool or project. Pressing it and saying yes is the only way a question and its answer become an example. The person sees their examples under Your setup and can delete them there.</p>
+${pre(`node scripts/tune-export.mjs --db <ledger> --team acme`)}
+<p>This writes ${c('train.jsonl')}, ${c('valid.jsonl')} and ${c('test.jsonl')} for that organisation. Answers from closed models are left out, because their terms can forbid training on them, and so are answers under licences nobody reviewed here. Read the files first: they hold what people wrote. An example deleted later is still in files and models made before.</p>
+${h2('tune', '3. Tune on a Mac with Apple silicon')}
+${pre(`pip install "mlx-lm[train]"
+mlx_lm.lora --model <base model> --train --data <folder> --iters 600 --batch-size 1 --num-layers 4 --grad-checkpoint
+mlx_lm.lora --model <base model> --adapter-path adapters --data <folder> --test
+mlx_lm.fuse --model <base model>`)}
+<p>With 16 GB of memory, stay at about 4 billion parameters or less; it will be slow and tight. MLX lists Mistral, Llama, Phi2, Mixtral, Qwen2, Gemma, OLMo, MiniCPM and InternLM2 for this. Check the licence of the base model before you serve what you made from it.</p>
+${h2('serve', '4. Serve it to one organisation')}
+<p>Write a file called ${c('Modelfile')} with the line ${c('FROM /path/to/fused_model')}, run ${c('ollama create acme-support')}, and add the model to ${c('models.json')}:</p>
+${pre(`{ "id": "acme-support", "teams": ["acme"], "tier": 0, "licence": "<of the base model>", "price": { "in": 0, "out": 0 },
+  "upstream": { "ollama": "acme-support:latest" },
+  "lanes": { "ollama": { "context": 32768, "max_output": 8192 } } }`)}
+<p>${c('teams')} names the organisations that have it. For everyone else it does not exist: it is in no list, and asking for it by name gives the same 404 as a name nobody serves. Auto never picks it, so ask for ${c(M + 'acme-support')}. Restart the gateway after a change to the file. Erasing an organisation does not delete its tuned model: remove it from ${c('models.json')} and from Ollama yourself.</p>
+${h2('measure', '5. Measure it against the model it came from')}
+<p>Write tasks a program can check, one JSON object per line, in a folder of your own. Do not use questions from the training files. The base model needs an entry in ${c('models.json')} too.</p>
+${pre(`{"id":"refund-1","group":"support","prompt":"... End with: Answer: <yes or no>","check":{"kind":"text","any":["yes"]}}
+
+node scripts/eval.mjs --set <folder> --models <base id>,acme-support`)}
+<p>It prints how often each was right with a 95% range, then the difference and whether it is better, worse or not shown. With 25 tasks only a large difference can show. The answers stay in that folder.</p>` },
+
   { slug: 'setup', group: 'Chat page', title: 'Your setup',
     desc: `What you can set up for your chats on ${NAME}: instructions, memories, skills, projects, assistants, workflows and prompts, and who else can read them.`,
     lede: 'The chat page can keep things for you and use them in every chat. They belong to the person your key belongs to: nobody else can list, read or change them.',
@@ -650,6 +681,7 @@ ${table(['Kind', 'What it is'], [
   [c('assistant'), 'Instructions together with a model and a choice of tools. Use one and it stays on, also in a new chat, until you stop it.'],
   [c('workflow'), 'Up to 10 messages that are sent one after the other in the chat you are in. ' + c('[input]') + ' in a step stands for the text in the message box. A step that fails ends the run.'],
   [c('prompt'), 'A text to put in the message box with one click.'],
+  [c('example'), 'A question and answer you gave for tuning a model with "Keep for training", up to 500. Whoever runs the gateway can read and export these.'],
 ])}
 <p>The text of a project, an assistant and a workflow is JSON: ${c('{"id", "instructions", "files"}')}, ${c('{"instructions", "model", "tools"}')} and ${c('{"steps": []}')}. The gateway keeps it as it is; the chat page reads it. A project belongs to you, but its files and chats are open to every key of your team that knows their names, like all files and chats.</p>
 ${h2('memory', 'Memories from your chats')}

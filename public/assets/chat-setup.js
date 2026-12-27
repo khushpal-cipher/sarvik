@@ -65,6 +65,7 @@ export function setup({ key, say, page }) {
     }, after: (name, text) => { if (text == null) chosen.delete(name); else if (chosen.has(name)) choose(name, true); } }),
     prompt: shelf('prompt', { row: i => [label(i), button('Insert', () => { const b = page.box; b.setRangeText(i.text, b.selectionStart, b.selectionEnd, 'end'); b.focus(); })] }),
     image: shelf('image', { row: i => [el('span', { textContent: i.description ?? i.name }), button('Show', async () => { const g = await call(getKept, { kind: 'image', name: i.name }); if (!g.error) page.show(g); })] }),
+    example: shelf('example', { row: i => [el('span', { textContent: i.description ?? i.name })] }),
     assistant: shelf('assistant', {
       row: i => [label(i), button('Use', () => { const a = parts(i.text); assistant = { name: i.name, instructions: String(a.instructions ?? '') }; page.pick(a); using(); say(''); })],
       read: form => JSON.stringify({ instructions: form.elements.text.value, model: page.model, tools: page.tools }),
@@ -119,6 +120,7 @@ export function setup({ key, say, page }) {
       await Promise.all(Object.values(shelves).map(show => show()));
     },
     pictures: () => shelves.image(),
+    examples: () => shelves.example(),
     get project() { return project; },
     projectName: id => have.projects.find(p => parts(p.text).id === id)?.name,
     // A chat that belongs to a project opens with that project; any other chat without one

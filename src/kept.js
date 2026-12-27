@@ -16,6 +16,7 @@ export const KINDS = { // the longest text of one, and how many one owner can ha
   instructions: { max: 8 * KB, count: 1, name: /^standing$/, says: '"standing"' },
   project: { max: 32 * KB, count: 50, ...TITLE }, assistant: { max: 16 * KB, count: 50, ...TITLE },
   image: { max: 4096 * KB, count: 50, name: /^img-[a-z0-9]{1,40}$/, says: '"img-" with letters and digits' }, // a picture as base64 (src/images.js)
+  example: { max: 64 * KB, count: 500, name: /^ex-[a-z0-9]{1,40}$/, says: '"ex-" with letters and digits' }, // a question and answer its owner gave for tuning a model (scripts/tune-export.mjs)
   workflow: { max: 16 * KB, count: 50, ...TITLE }, prompt: { max: 16 * KB, count: 200, ...TITLE },
 };
 const bad = (status, message, code = 'invalid_request') => Object.assign(new Error(message), { status, code });
@@ -42,7 +43,7 @@ export function put(a, kind, { name, about = null, body, replace = false }, now 
   return { name: id, bytes: Buffer.byteLength(body), replaced: !!old, ...iso({ created: old?.created ?? now, updated: now }) };
 }
 
-const LONG = ['file', 'skill', 'image'];
+const LONG = ['file', 'skill', 'image', 'example'];
 // All of one kind, newest change first. A file, a skill or a picture comes with its size only; the rest are short and come with their text.
 export const list = (a, kind) => db.prepare(`select name, about, ${LONG.includes(kind) ? 'null' : 'body'} body, length(cast(body as blob)) bytes, created, updated from kept where owner=? and kind=? order by updated desc, id desc`).all(owner(a), kind)
   .map(({ body, about, bytes, ...r }) => ({ name: r.name, ...(about && { description: about }), ...(LONG.includes(kind) ? { bytes } : { text: body }), ...iso(r) }));

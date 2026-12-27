@@ -225,9 +225,10 @@ The ledger holds no text: a row has models, token counts, costs, tags and rule n
 - cached answers, for 7 days (the question only as a hash);
 - answers under an `Idempotency-Key`, for 24 hours;
 - chats and files saved from the chat page, until you erase them (see below) or delete the file;
+- what a person sets up for their chats, pictures and training examples included, until they delete it or are erased;
 - documents you ingest.
 
-Expired rows are deleted at start and every hour, and overwritten in the file. A key made with `--no-store` (or `"no_store": true` on `POST /api/keys`) stores none of the first three: no cache, no replay, no saved chats or files.
+Expired rows are deleted at start and every hour, and overwritten in the file. A key made with `--no-store` (or `"no_store": true` on `POST /api/keys`) stores none of the first four: no cache, no replay, no saved chats or files, nothing set up on the chat page.
 
 `GET /v1/me/export` returns everything a person has stored as one JSON file. `DELETE /v1/me/data` counts it, and erases it when you send `{"confirm": "<their exact name>"}`. An admin can do both for a member or a whole organisation under `/api/orgs/<name>`. Ledger rows keep their amounts and lose the person, key and tags. Backups and what a model provider kept are not reached. The gateway says all this to its users in plain words at `/privacy`.
 
@@ -295,6 +296,27 @@ The server side is tested offline (initialize, the 202 for notifications, tools/
 
 Open http://127.0.0.1:8787/dashboard and enter `KIF_ADMIN_KEY`.
 
+## Chat page
+
+Open http://127.0.0.1:8787/chat with a gateway key. Besides chatting, a person can keep there, for themselves alone: standing instructions, memories, skills, projects, assistants, workflows and prompts. The page can also take dictation, read answers aloud, run Python inside the browser (after `node scripts/get-python.mjs`), compare two models blind with a scoreboard, make small pictures (needs the two Cloudflare settings) and import chats from ChatGPT and Claude. `KIF_GUEST_USD` lets people try it without a key, up to that many dollars a month in all. Dictation uses the browser's own speech service, which can send the sound to the browser's maker.
+
+The import was tested on files made after the published shapes, not on a real export. The microphone was not tried with a real voice.
+
+## Plans, credit and statements
+
+On `/orgs` an organisation can get a plan with a monthly fee and an allowance, prepaid credit, a limit for spending past the plan, an automatic top-up rule and billing details. A call is paid from the allowance first, then from credit, then past the plan up to the limit; after that it is refused before anything is sent. `/api/orgs/<name>/statements/<YYYY-MM>` gives the month's statement, also as a PDF, with a commission line if you set one: a percentage of the savings on answers a real check found right.
+
+**No payment provider is built in.** `KIF_PAYMENTS=stand-in` tries the top-up without moving money; without it there is no top-up. Statements have tax fields (`KIF_TAX_RATE`), but whether you may charge tax is a question for a tax adviser. A sent statement and the credit rows cannot be changed, and they stay when an organisation is erased.
+
+## Fine-tuning
+
+- `node scripts/tune-find.mjs --db <ledger>` says which repeated work costs enough to be worth a try. It looks at money only.
+- `node scripts/tune-export.mjs --db <ledger> --team <organisation>` writes the examples people gave with "Keep for training" on the chat page, and nothing else.
+- A model with `"teams": ["<organisation>"]` in `models.json` exists for those organisations only.
+- `node scripts/eval.mjs --set <folder> --models <base>,<tuned>` compares the two on your own tasks.
+
+The steps in between are on the docs page `/docs/fine-tuning`. **No model has been tuned with this yet**, so there is no result to show.
+
 ## Document sources
 
 `node scripts/ingest.js sources.json` runs a full sync of each listed source. A changed document gets a new version and the old version loses its text and its index entry, so retrieval can never return it; a document gone from the source is superseded too. Real connectors, all read-only:
@@ -334,4 +356,4 @@ The `KIF_` environment variables, the `scripts/kif-*.mjs` file names and the def
 - Costs are priced from the paid-tier list prices in `models.json`. These are approximate; verify them before billing anyone.
 - Free-tier cash cost is $0.
 - The quality gate has two levels. `gate.passed` says the form is right: complete, not a refusal, JSON that fits its whole schema, code that compiles, no wrong sum in the text, and no number or code in an extraction that is not in the source. `gate.correct_checked` says the answer itself was checked: only a sum that was worked out again, or your own tests, can say so. A confident wrong answer in any other request passes, and is marked "not checked for correctness". No saving is counted on it.
-- No fine-tuning yet. Compression only selects passages; it never rewrites them.
+- No model has been fine-tuned with this yet; the scripts around it are there (see Fine-tuning). Compression only selects passages; it never rewrites them.

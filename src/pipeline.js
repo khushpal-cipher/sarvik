@@ -149,7 +149,7 @@ async function chat(body, ctx, sf) {
   const t = body.temperature;
   if (t != null && !(typeof t === 'number' && t >= 0 && t <= 2)) return fail(400, 'temperature must be a number from 0 to 2', 'invalid_request', { param: 'temperature' });
   const f = features(body);
-  const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type });
+  const d = decide({ model: requested, header: ctx.modelHeader, task: ctx.task, type: f.type, team: ctx.team });
   if (d.unknown) return fail(404, `unknown model "${d.unknown}": GET /v1/models lists the ids this gateway serves`, 'model_not_found', { param: 'model', type: 'invalid_request_error' });
   const stops = [].concat(body.stop ?? []);
   if (stops.some(s => typeof s !== 'string' || !s)) return fail(400, 'stop must be a non-empty string or a list of them', 'invalid_request', { param: 'stop' });
@@ -158,7 +158,7 @@ async function chat(body, ctx, sf) {
   for (const n of ctx.notes ?? []) warn(n);
   if (ctx.dropped?.length) kif.dropped_tools = ctx.dropped;
   if (body.tools?.length > MAX_TOOLS && !(wanted(ctx) && !ctx.sink)) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
-  let live = available(undefined, undefined, keysFor(ctx.team)).filter(m => !m.named_only || m.id === d.pick); // named_only: never Auto's choice, nor a fallback
+  let live = available(undefined, undefined, keysFor(ctx.team), ctx.team).filter(m => !m.named_only || m.id === d.pick); // named_only: never Auto's choice, nor a fallback
   // a lane whose provider may use what it is sent to improve its products is not there for a key that stores nothing
   const wide = live.find(m => m.id === d.pick);
   if (ctx.noStore) live = live.map(m => ({ ...m, providers: m.providers.filter(p => !p.trains) })).filter(m => m.providers.length);

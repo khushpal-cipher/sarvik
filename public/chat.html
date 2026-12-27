@@ -66,7 +66,7 @@
   #log .note { color: var(--color-ink); font-style: italic; }
   #log li.note { align-self: center; font-size: var(--text-sm); color: var(--color-muted); background: none; border-style: dashed; }
   .meta { display: block; margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); white-space: normal; font-variant-numeric: tabular-nums; }
-  .marks { display: flex; gap: var(--space-xs); margin-top: var(--space-xs); }
+  .marks { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-xs); }
   .marks button { font-size: var(--text-xs); }
   .marks button[aria-pressed="true"] { border-color: var(--color-ink); }
   #live { padding: 0 0 var(--space-lg); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
@@ -189,6 +189,10 @@
         <p>Pictures you had made here, up to 50.</p>
         <ul></ul>
       </fieldset>
+      <fieldset class="kept" id="kept-example"><legend>Training examples</legend>
+        <p>Questions and answers you gave for tuning a model, up to 500. Whoever runs this gateway can read and export them.</p>
+        <ul></ul>
+      </fieldset>
       <fieldset class="kept" id="kept-memory"><legend>Memories</legend>
         <label class="check"><input type="checkbox" id="use-memory"> Send my memories with each message</label>
         <label class="check"><input type="checkbox" id="learn"> Remember facts about me from what I write (one more small request for each message)</label>
@@ -244,7 +248,7 @@
   </div>
 </main>
 <script type="module">
-import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, newGuest, scoreboard, picture, imageUrl, useSlug } from '/assets/chat-send.js';
+import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, putKept, listServers, saveServer, dropServer, newGuest, scoreboard, picture, imageUrl, useSlug } from '/assets/chat-send.js';
 import { readExport, importChats } from '/assets/chat-import.js';
 import { blocks, runPython } from '/assets/chat-python.js';
 import { voice } from '/assets/chat-voice.js';
@@ -477,7 +481,8 @@ async function compare(text) {
   li.append(choices); li.scrollIntoView({ block: 'nearest' });
 }
 // Two buttons under a new reply. The mark goes to the ledger without any text.
-function thumbs(li, id) {
+// example: this question and answer, offered for tuning; there only when nothing but the question led to the answer.
+function thumbs(li, id, example) {
   const p = Object.assign(document.createElement('span'), { className: 'marks' });
   for (const [good, label] of [[true, 'Good answer'], [false, 'Bad answer']]) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: label });
@@ -486,6 +491,16 @@ function thumbs(li, id) {
       const r = await mark({ key, id, good }).catch(() => ({ error: 'could not reach the gateway' }));
       if (r.error) return status('Not marked: ' + r.error, true);
       for (const x of p.children) x.setAttribute('aria-pressed', String(x === b));
+    });
+    p.append(b);
+  }
+  if (example) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Keep for training' });
+    b.addEventListener('click', async () => {
+      if (!confirm('Keep this question and this answer for tuning a model for your organisation? Whoever runs this gateway can then read and export them. Until they do, you can delete them under Your setup, Training examples.')) return;
+      const r = await putKept({ key, kind: 'example', name: 'ex-' + crypto.randomUUID().replaceAll('-', ''), description: example.messages[0].content.slice(0, 120), text: JSON.stringify(example) }).catch(() => ({ error: 'could not reach the gateway' }));
+      if (r.error) return status('Not kept: ' + r.error, true);
+      b.disabled = true; b.textContent = 'Kept for training'; status('Kept for training.'); yours.examples();
     });
     p.append(b);
   }
@@ -566,7 +581,9 @@ async function ask(text, { learn = true } = {}) {
       if (live) { live.querySelector('.text').replaceChildren(rich(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }
       else live = add('assistant', rep.text, meta, messages.length - 1);
       answered = !rep.error;
-      if (rep.id && !rep.error) thumbs(live, rep.id);
+      // only the first answer of a chat: later ones rest on messages the example would not show
+      const alone = !guest() && messages.length === 2 && !rep.sources.length && !rep.tools && !files.length && !yours.project;
+      if (rep.id && !rep.error) thumbs(live, rep.id, alone && { model: rep.model, messages: messages.map(({ role, content }) => ({ role, content })) });
     }
     const t = byTag['feature=' + chatId];
     if (t) showTotal(t);

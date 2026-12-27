@@ -6,7 +6,7 @@ import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS, images, imag
 import { toOpenAI, toAnthropic, toSse, messagesSink, droppedTools } from './anthropic.js';
 import { checkParams } from './params.js';
 import { fromResponses, hostedTools, toResponse, toResponseSse, responsesSink } from './responses.js';
-import { available, config, probeOllama, offline, limitsOf } from './upstream.js';
+import { available, config, forTeam, probeOllama, offline, limitsOf } from './upstream.js';
 import { countBody, factor } from './tokens.js';
 import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
@@ -375,12 +375,12 @@ function sendSse(res, r) {
 }
 
 // One models-and-prices source of truth: models.json, read through config(); available() says what is live.
-const liveFor = a => available(undefined, undefined, keysFor(a.team)); // what this key's team can reach, with its own provider keys
-function modelInfo(id, live) {
+const liveFor = a => available(undefined, undefined, keysFor(a.team), a.team); // what this key's team can reach, with its own provider keys
+function modelInfo(id, live, team) {
   const bare = bareModel(id), base = { object: 'model', created: 0, owned_by: SLUG };
   if (bare === 'auto') return { id: MODEL_PREFIX + 'auto', ...base, kif: { router: true, task_policy: POLICY,
     ladder: live.filter(m => !m.named_only).sort((x, y) => x.tier - y.tier).map(m => MODEL_PREFIX + m.id) } };
-  const m = config().models.find(x => x.id === bare);
+  const m = config().models.find(x => x.id === bare && forTeam(x, team));
   if (!m) return null;
   const l = live.find(x => x.id === bare);
   return { id: MODEL_PREFIX + m.id, ...base, kif: { tier: m.tier, licence: m.licence,
@@ -396,7 +396,7 @@ const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 export function publicConfig() {
   const cfg = config(), live = available(), lanes = new Set(live.flatMap(m => m.providers.map(p => p.name)));
   return {
-    models: [...cfg.models].sort((a, b) => a.tier - b.tier).map(m => ({ id: MODEL_PREFIX + m.id, tier: m.tier, licence: m.licence,
+    models: cfg.models.filter(m => forTeam(m)).sort((a, b) => a.tier - b.tier).map(m => ({ id: MODEL_PREFIX + m.id, tier: m.tier, licence: m.licence,
       price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false, reasoning: !!m.reasoning, paid: !!m.paid, live: live.some(x => x.id === m.id) })),
     task_policy: POLICY,
     providers: Object.entries(cfg.providers).map(([name, p]) => ({ name, live: lanes.has(name),
@@ -645,7 +645,7 @@ export const routes = {
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
     if (no) return (ant ? aerr : fail)(res, ...no);
-    const live = liveFor(a), data = [MODEL_PREFIX + 'auto', ...live.map(m => MODEL_PREFIX + m.id)].map(id => modelInfo(id, live));
+    const live = liveFor(a), data = [MODEL_PREFIX + 'auto', ...live.map(m => MODEL_PREFIX + m.id)].map(id => modelInfo(id, live, a.team));
     if (ant) return send(res, 200, { data: data.map(anthropicModel), has_more: false, first_id: data[0].id, last_id: data.at(-1).id });
     send(res, 200, { object: 'list', data });
   },
@@ -654,7 +654,7 @@ export const routes = {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
     if (no) return (ant ? aerr : fail)(res, ...no);
     const rest = decodeURIComponent(url.pathname.slice('/v1/models/'.length)), ep = rest.endsWith('/endpoints');
-    const m = modelInfo(ep ? rest.slice(0, -'/endpoints'.length) : rest, liveFor(a));
+    const m = modelInfo(ep ? rest.slice(0, -'/endpoints'.length) : rest, liveFor(a), a.team);
     if (!m) return (ant ? aerr : fail)(res, 404, `unknown model "${rest}"`, ant ? 'model_not_found' : 'invalid_request');
     if (ant && !ep) return send(res, 200, anthropicModel(m));
     send(res, 200, ep ? { id: m.id, object: 'list', data: m.kif.endpoints ?? [] } : m);

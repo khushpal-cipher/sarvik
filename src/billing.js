@@ -249,7 +249,7 @@ export function statementPdf(s) {
   return makePdf([`# ${title}`, '', `Month: ${s.month}`, '', s.sent ? `Date: ${s.sent.slice(0, 10)}` : 'A draft: it has no number, and its figures can still change.', '',
     ...who('From', s.seller), ...who('To', s.buyer), '## To pay', '', row('What', 'US dollars'), row('---', '---:'), ...s.charges.map(c => row(esc(c.what), $(c.usd))),
     row('Net', $(s.net_usd)), ...(s.tax_rate_pct || s.reverse_charge ? [row(s.reverse_charge ? 'Tax: reverse charge, the customer accounts for it' : `Tax ${s.tax_rate_pct}%`, $(s.tax_usd))] : []), row('**Total**', `**${$(s.total_usd)}**`), '',
-    '## What was used', '', `Used: ${$(s.used_usd, 6)}. In the plan: ${$(s.included_usd)}. Paid from credit: ${$(s.from_credit_usd, 6)}. Past the allowance: ${$(s.over_usd, 6)}.`, '',
+    '## What was used', '', `Used: ${$(s.used_usd, 6)}. In the plan: ${$(s.included_usd, 6)}. Paid from credit: ${$(s.from_credit_usd, 6)}. Past the allowance: ${$(s.over_usd, 6)}.`, '',
     row('Person', 'Model', 'Requests', 'Tokens in', 'Tokens out', 'US dollars'), row('---', '---', '---:', '---:', '---:', '---:'),
     ...s.lines.map(l => row(esc(l.person), esc(l.model), l.requests, l.tokens_in, l.tokens_out, $(l.usd, 6))), row('**All**', '', s.lines.reduce((n, l) => n + l.requests, 0), '', '', `**${$(s.used_usd, 6)}**`)].join('\n'), { title });
 }

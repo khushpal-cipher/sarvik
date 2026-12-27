@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { MODEL_PREFIX as P, OLD_MODEL_PREFIXES } from './brand.js';
-import { config } from './upstream.js';
+import { config, forTeam } from './upstream.js';
 
 export const POLICY = JSON.parse(readFileSync(new URL('../task-policy.json', import.meta.url)));
 // An old-prefix id becomes the canonical one; anything else is returned as given.
@@ -14,9 +14,9 @@ const id = bareModel;
 // Which rule picks the first model. Precedence: x-kif-model header > model "<slug>/<id>" > task map > default.
 // pick 'auto' hands the request to the router. { unknown } = nobody serves that name: the caller refuses it.
 // A Claude name (baselines in models.json) stands for auto and comes back as `substituted`, so the reply can say so.
-const served = name => config().models.some(m => m.id === name);
 // inferred: nobody named a model or a task, so with prefer_measured the scores in router-weights.json may choose instead.
-export function decide({ model = '', header, task, type, policy = POLICY }) {
+export function decide({ model = '', header, task, type, policy = POLICY, team }) {
+  const served = name => config().models.some(m => m.id === name && forTeam(m, team));
   model = canonModel(model);
   const legacy = process.env.KIF_UNKNOWN_MODEL === 'auto'; // any name is answered by auto, for clients that cannot change theirs
   if (header) return id(header) === 'auto' || served(id(header)) ? { pick: id(header), rule: `override:header->${id(header)}` } : { unknown: id(header) };

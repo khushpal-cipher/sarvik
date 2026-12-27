@@ -4,6 +4,7 @@
 //   node scripts/eval.mjs --models auto,gpt-oss-120b [--group maths,legal] [--arms full,selected] [--minutes 30]
 //   node scripts/eval.mjs --report [--group knowledge] [--write]     --write puts the results into EVAL.md, which the website shows
 //   node scripts/eval.mjs --agent --group repair --models nemotron-3.5-lightning-30b-a3b     needs Claude Code
+//   node scripts/eval.mjs --set <folder> --models qwen3.5-4b,my-tuned     your own tasks; the last lines compare each model with the first
 //   node scripts/eval.mjs --pairs        the semantic cache's limit, on 200 pairs of questions; no model call
 import { readFileSync, appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -14,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runTests, codeIn } from '../src/sandbox.js';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url)), RESULTS = join(ROOT, 'eval/results');
+const ROOT = fileURLToPath(new URL('..', import.meta.url)), PUBLIC = join(ROOT, 'eval/results');
+let RESULTS = PUBLIC; // main() moves it for tasks or models that are not public, so nothing of theirs gets into git, EVAL.md or Auto's scores
 export const CORE = ['maths', 'legal', 'code', 'extraction', 'support', 'documents']; // the 150 that decide the overall rate
 // a limit per minute: wait and ask that one call again, so a summary already made is not thrown away
 export async function patient(call, tries = 5) {
@@ -91,6 +93,16 @@ export function tally(tasks, res) {
     range: range(passed, graded.length), tokens_in: sum('tin'), tokens_out: sum('tout'), usd, usd_per_pass: passed ? usd / passed : null };
 }
 const pct = x => (100 * x).toFixed(1) + '%';
+// Each model against the first one named, on the tasks both have a graded answer for: did tuning help?
+export async function against(models, arm, tasks) {
+  const [first, ...rest] = await Promise.all(models.map(async m => [m, await resultsOf(m, arm, tasks)])), out = [];
+  for (const [m, res] of rest) {
+    const on = tasks.filter(t => res.get(t.id)?.pass != null && first[1].get(t.id)?.pass != null), side = r => on.map(t => r.get(t.id).pass), c = compare(side(res), side(first[1]));
+    const said = (name, l) => { const k = l.filter(Boolean).length, [lo, hi] = range(k, l.length); return `${name} ${k} of ${l.length} right, ${pct(k / l.length)} (${pct(lo)} to ${pct(hi)})`; };
+    out.push(!on.length ? `${m} against ${first[0]}: no task has a graded answer from both` : `${said(m, side(res))}; ${said(first[0], side(first[1]))}. Difference ${(100 * c.diff).toFixed(1)} points (${(100 * c.low).toFixed(1)} to ${(100 * c.high).toFixed(1)}): ${c.low > 0 ? 'better' : c.high < 0 ? 'worse' : 'no difference shown'}.`);
+  }
+  return out.join('\n');
+}
 const HEAD = ['| Group | Model | Arm | Tasks | Graded | Passed | Failed | Skipped | Pass rate (95% range) | Not graded | Tokens in / out | List price | Per passed task |', '|---|---|---|--:|--:|--:|--:|--:|---|--:|--:|--:|--:|'];
 const row = (g, m, arm, s) => `| ${g} | ${m} | ${arm} | ${s.tasks} | ${s.graded} | ${s.passed} | ${s.failed} | ${s.skipped} | ${s.graded ? `${pct(s.passed / s.graded)} (${pct(s.range[0])} to ${pct(s.range[1])})` : '-'} | ${pct(1 - s.graded / s.tasks)} | ${s.tokens_in} / ${s.tokens_out} | $${s.usd.toFixed(5)} | ${s.usd_per_pass == null ? '-' : '$' + s.usd_per_pass.toFixed(6)} |`;
 export async function report(tasks, only) {
@@ -250,16 +262,21 @@ async function main() {
   const { values: o } = parseArgs({ options: { set: { type: 'string' }, models: { type: 'string', default: '' }, group: { type: 'string' }, arms: { type: 'string', default: 'full' },
     minutes: { type: 'string', default: '600' }, parallel: { type: 'string', default: '2' }, report: { type: 'boolean' }, write: { type: 'boolean' }, pairs: { type: 'boolean' }, agent: { type: 'boolean' } } });
   if (o.pairs) return console.log(await pairsTable());
+  const names = o.models.split(',').map(s => s.trim().replace(/^\w+\//, '')).filter(Boolean), teamOf = name => CONFIG.models.find(m => m.id === name)?.teams?.[0];
+  if (o.set) RESULTS = join(process.cwd(), o.set, 'results'); else if (names.some(teamOf)) RESULTS = join(ROOT, 'data/eval-results');
+  const versus = async tasks => names.length > 1 && !o.agent ? '\n' + await against(names, o.arms.split(',')[0], tasks) : '';
   const all = loadTasks(o.set && join(process.cwd(), o.set)).filter(t => !o.group || o.group.split(',').includes(t.group));
   const tasks = o.models ? all.filter(t => (t.group === 'repair') === !!o.agent) : all;
-  if (o.write) writeFileSync(join(ROOT, 'EVAL.md'), await evalPage(loadTasks()));
-  if (o.report || !o.models) return console.log(await report(tasks, o.group));
+  if (o.write && RESULTS === PUBLIC) writeFileSync(join(ROOT, 'EVAL.md'), await evalPage(loadTasks()));
+  if (o.report || !o.models) return console.log(await report(tasks, o.group) + await versus(tasks));
 
   try { process.loadEnvFile(join(ROOT, '.env')); } catch {}
   Object.assign(process.env, { KIF_DB: ':memory:', KIF_JUDGE_RATE: '0', KIF_EMBED_URL: 'off', KIF_KEYLESS: '0' });
-  const { available, callModel } = await import('../src/upstream.js'), { cost } = await import('../src/ledger.js');
+  const { available, callModel, probeOllama } = await import('../src/upstream.js'), { cost } = await import('../src/ledger.js');
   const { handleChat, forSize } = await import('../src/pipeline.js'), { countBody } = await import('../src/tokens.js'), { compressMessages, summarise } = await import('../src/compress.js');
   mkdirSync(RESULTS, { recursive: true });
+  // only for a model that runs nowhere else, so a run on the free lanes never answers some tasks from this machine
+  if (names.some(n => Object.keys(CONFIG.models.find(m => m.id === n)?.lanes ?? {}).join() === 'ollama')) await probeOllama();
   const until = Date.now() + Number(o.minutes) * 60_000, left = [];
   if (o.agent) {
     for (const name of o.models.split(',')) await agent(name.trim().replace(/^\w+\//, ''), tasks, until);
@@ -269,7 +286,7 @@ async function main() {
 
   await Promise.all(o.models.split(',').map(s => s.trim().replace(/^\w+\//, '')).flatMap(name => o.arms.split(',').map(async arm => {
     const have = await resultsOf(name, arm, tasks), todo = tasks.filter(t => !have.has(t.id) || (name === 'auto' && !have.get(t.id).lane)), n = todo.length;
-    const model = available().find(m => m.id === name);
+    const model = available(undefined, undefined, {}, teamOf(name)).find(m => m.id === name);
     const gateway = name === 'auto';
     const off = lanesOff();
     const live = body => { const m = forSize([model], countBody(body), body).models[0]; if (!m) throw Object.assign(new Error('too long for the lanes that are live'), { status: 429, retryAfter: 3600 }); return m; }; // a lane with a limit per minute cannot take every prompt
@@ -325,8 +342,8 @@ async function main() {
     }));
     left.push(`${name}@${arm}: ${done} answered now, ${n - done} left${stop ? `. Stopped: ${stop}` : ''}`);
   })));
-  writeFileSync(join(ROOT, 'EVAL.md'), await evalPage(loadTasks()));
-  console.log(await report(tasks, o.group));
+  if (RESULTS === PUBLIC) writeFileSync(join(ROOT, 'EVAL.md'), await evalPage(loadTasks()));
+  console.log(await report(tasks, o.group) + await versus(tasks));
   console.log('\n' + left.join('\n'));
 }
 if (import.meta.main) await main();

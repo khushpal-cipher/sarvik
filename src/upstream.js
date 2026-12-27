@@ -25,10 +25,14 @@ export async function probeOllama(env = process.env) {
   return local.ollama;
 }
 
+// A model with teams (a tuned one, see the fine-tuning page of the docs) exists for those organisations only. To anyone else, and
+// where no organisation is known, it is not there: not in a list, not by name, not in Auto.
+export const forTeam = (m, team) => !m.teams || m.teams.includes(team);
+
 // own: an organisation's own provider keys by provider (secrets.js), used in place of the server's; null = off for them.
-export function available(env = process.env, ollama = local.ollama, own = {}) {
+export function available(env = process.env, ollama = local.ollama, own = {}, team) {
   const off = offline(env);
-  return cfg.models.map(m => {
+  return cfg.models.filter(m => forTeam(m, team)).map(m => {
     const providers = env.FAKE_UPSTREAM_URL
       ? (off && !env.FAKE_UPSTREAM_LOCAL ? [] : [{ name: 'fake', kind: 'local', base_url: env.FAKE_UPSTREAM_URL, model: m.id, ...Object.values(m.lanes)[0], tpm: Number(env.FAKE_UPSTREAM_TPM) || undefined }])
       : Object.entries(cfg.providers).flatMap(([name, p]) => {
@@ -41,7 +45,7 @@ export function available(env = process.env, ollama = local.ollama, own = {}) {
           if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model, ...lane }] : [];
           return [{ name, kind: k, base_url: p.base_url, model, ...lane }];
         }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
-    return { ...m, providers };
+    return { ...m, ...(m.teams && { named_only: true }), providers };
   }).filter(m => m.providers.length)
     .sort((a, b) => RANK[a.providers[0].kind] - RANK[b.providers[0].kind]); // stable; the router then sorts by tier
 }

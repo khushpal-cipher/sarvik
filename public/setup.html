@@ -117,8 +117,8 @@ http_headers = { "x-{{SLUG}}-tool-search" = "1" }</pre></div>
     <h2 id="h-mcp">MCP: for any client that speaks it</h2>
     <div class="split">
       <div class="text prose">
-        <p>Three tools: <code>ask</code>, <code>status</code> and <code>cost_by_tag</code>. Run from this folder, or give the absolute path.</p>
-        <p class="note">Use node directly, not npm run: npm prints a banner on the same channel. Over HTTP the running gateway serves the same tools at <code>/mcp</code> on its local address, with a gateway key; the ledger tools also need the admin key.</p>
+        <p>Ask a question, see which key you are and what it has left, list your calls, look up why one went to its model, and read cost by tag. Run from this folder, or give the absolute path.</p>
+        <p class="note">Use node directly, not npm run: npm prints a banner on the same channel. Over HTTP the running gateway serves the same tools at <code>/mcp</code> on its local address, with a gateway key; <code>status</code> and <code>cost_by_tag</code>, which read everyone's calls, also need the admin key.</p>
       </div>
       <div class="show term"><pre>{ "mcpServers": {
     "{{SLUG}}": { "command": "node",

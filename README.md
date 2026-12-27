@@ -251,7 +251,7 @@ A chat over about 6,000 tokens (`KIF_SUMMARY_OVER`) goes to the model as a summa
 
 ## MCP server
 
-`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio with three tools: `ask` (an answer through the gateway plus its routing metadata: model, rule, cache, cost, saving), `status` (paid, list price, unchecked share, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
+`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio. Its tools: `ask` (an answer through the gateway plus its routing metadata: model, rule, cache, cost, saving), `whoami` (which key this is and what it has left), `call_usage` (the latest calls), `why_model` (why an earlier call went to its model), `usage_summary` (totals by model, day and tag), `status` (paid, list price, unchecked share, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
 
 ```json
 {
@@ -263,7 +263,7 @@ A chat over about 6,000 tokens (`KIF_SUMMARY_OVER`) goes to the model as a summa
 
 Use `node` directly in a client config, not `npm run mcp`: npm prints its own banner on stdout, which is fine for a manual check but not on a JSON-RPC channel.
 
-Over HTTP, the running gateway also serves the same tools at `POST /mcp` (MCP streamable HTTP, one JSON-RPC message per request, answered as JSON), on its own local address only. It needs a gateway key, and `ask` runs under that key's monthly cap, rate limit and person budget like any other request. `status` and `cost_by_tag` read the whole ledger, so over HTTP they also need the admin key in `x-admin-key`; without it only `ask` is listed. Requests from a browser origin other than localhost are refused. For Claude Code:
+Over HTTP, the running gateway also serves the same tools at `POST /mcp` (MCP streamable HTTP, one JSON-RPC message per request, answered as JSON), on its own local address only. It needs a gateway key, and `ask` runs under that key's monthly cap, rate limit and person budget like any other request. `call_usage`, `why_model` and `usage_summary` show that key's own calls. `status` and `cost_by_tag` read the whole ledger, so over HTTP they also need the admin key in `x-admin-key`; without it they are not listed. Requests from a browser origin other than localhost are refused. For Claude Code:
 
 ```sh
 claude mcp add --transport http sarvik http://127.0.0.1:8787/mcp --header "Authorization: Bearer sarvik_..."

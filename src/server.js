@@ -20,12 +20,12 @@ import { POLICY, bareModel } from './taskpolicy.js';
 import { githubStatus } from './connectors/github.js';
 import { jiraStatus } from './connectors/jira.js';
 import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
-import { handle as mcpHandle } from './mcp.js';
+import { handle as mcpHandle, OWN_TOOLS } from './mcp.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
 import { renderDocs } from './docs.js';
-import { calls } from './usage.js';
+import { calls, sessions, summary, one } from './usage.js';
 
 // Largest body in MB: 32 on the model doors, 10 elsewhere. Each one is held in memory, so KIF_MAX_BODY_MB can lower both on a small host.
 const maxBodyMb = path => { const own = Number(process.env.KIF_MAX_BODY_MB); return /^\/(v1\/|responses$)/.test(path) ? own || 32 : Math.min(own || 10, 10); };
@@ -287,6 +287,7 @@ async function gateway(req, res, door, toChat, onErr) {
 // MCP over streamable HTTP (spec 2025-06-18), on this local server only: one JSON-RPC message per POST, answered
 // as application/json; a notification gets 202. Same tools as stdio. A gateway key is required, and `ask` runs under
 // that key's monthly cap, rate limit and person budget, exactly like /v1/chat/completions, and needs the right chat.
+// `whoami` is for any key, and the tools in OWN_TOOLS read the caller's own calls (usage.js has the rule).
 // `status` and `cost_by_tag` read the whole ledger, so over HTTP they need the admin right, in this key or in x-admin-key. Browser origins other than localhost are refused
 // (DNS rebinding). shortcut: no Mcp-Session-Id and no server-sent stream, since every tool answers in one reply.
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -298,9 +299,11 @@ async function mcpHttp(req, res) {
   let msg;
   try { msg = await readJson(req); } catch (e) { return send(res, e.status ?? 400, rpcErr(-32700, e.message)); }
   if (Array.isArray(msg)) return send(res, 400, rpcErr(-32600, 'JSON-RPC batches are not supported: send one message per POST'));
-  const tools = [...(allow(a, 'chat') ? ['ask'] : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
+  const tools = ['whoami', ...(allow(a, 'chat') ? ['ask'] : []), ...(allow(a, 'usage:own') ? OWN_TOOLS : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
   const ctx = await ctxFrom(req, a);
-  const r = await mcpHandle(msg, { allow: tools, chat: async (body, x) => {
+  // a key without usage:own learns who it is and what it may do, not what was spent
+  const whoami = () => allow(a, 'usage:own') ? me(a) : { key_id: a.keyId, team: a.team, person: a.person, scopes: a.scopes, expires_at: a.expires && new Date(a.expires).toISOString() };
+  const r = await mcpHandle(msg, { allow: tools, reader: a, whoami, chat: async (body, x) => {
     const { budget, holds, refuse } = budgetOf(a, body);
     if (refuse) return { status: refuse[0], body: { error: { code: refuse[2], message: refuse[1] } } };
     try { return await handleChat(body, { ...ctx, task: x.task ?? ctx.task, dataVersion: x.dataVersion ?? ctx.dataVersion, hold: budget, door: 'mcp' }); }
@@ -498,7 +501,10 @@ export const routes = {
   'DELETE /v1/me/data': async (req, res) => { const a = auth(req), no = mine(a); if (no) return fail(res, ...no);
     send(res, 200, erase({ team: a.team, id: a.personId }, await confirmed(req))); },
   'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
+  'GET /v1/usage': usage(summary),
   'GET /v1/usage/calls': usage(calls),
+  'GET /v1/usage/calls/*': usage((a, q, url) => one(a, decodeURIComponent(url.pathname.slice('/v1/usage/calls/'.length)), q)),
+  'GET /v1/usage/sessions': usage(sessions),
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
     if (no) return (ant ? aerr : fail)(res, ...no);
@@ -602,6 +608,7 @@ export function createApp() {
       const handler = routes[key] || (req.method === 'GET' && url.pathname.startsWith('/v1/models/') && routes['GET /v1/models/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
+        || (req.method === 'GET' && url.pathname.startsWith('/v1/usage/calls/') && routes['GET /v1/usage/calls/*'])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
         || (url.pathname.startsWith('/api/keys/') && routes[`${req.method} /api/keys/*`])
         || (url.pathname.startsWith('/api/orgs/') && routes[`${req.method} /api/orgs/*`]);

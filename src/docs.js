@@ -32,7 +32,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
   [c('GET /v1/me'), `What this key may do and what it has left this month. See <a href="/docs/keys#me">What a key has left</a>.`, 'gateway key'],
-  [c('GET /v1/usage/calls'), `Every call this key may see, a page at a time. See <a href="/docs/usage">Usage and traces</a>.`, 'gateway key'],
+  [`${c('GET /v1/usage')}, ${c('/calls')}, ${c('/calls/{request id}')}, ${c('/sessions')}`, `Totals, every call, why one call went where it did, and cost per session. See <a href="/docs/usage">Usage and traces</a>.`, 'gateway key'],
   [`${c('GET /v1/me/export')}, ${c('DELETE /v1/me/data')}`, `Take out, or erase, everything this key's person has stored. See <a href="/docs/keys#data">Export and erase</a>.`, 'gateway key'],
   [`${c('GET /api/orgs/{name}/export')}, ${c('DELETE /api/orgs/{name}/data')}`, `The same for an organisation, or for one member under ${c('/members/{person}')}. See <a href="/docs/keys#data">Export and erase</a>.`, 'admin key'],
   [`${c('POST /api/keys')}, ${c('POST /api/keys/{prefix}/revoke')}`, `Make or revoke a key. See <a href="/docs/keys#rights">What a key may do</a>.`, 'admin key'],
@@ -542,7 +542,15 @@ ${table(['scope', 'Rows', 'Right'], [
 ${h2('calls', 'Every call')}
 <p>${c('GET /v1/usage/calls')} lists them newest first, 50 at a time (${c('limit')}, up to 200). ${c('next')} is the ${c('before')} of the following page, and ${c('null')} at the end.</p>
 ${pre(`
-curl "${BASE}/v1/usage/calls?since=7d&limit=100" -H "Authorization: Bearer $KEY"`)}` },
+curl "${BASE}/v1/usage/calls?since=7d&limit=100" -H "Authorization: Bearer $KEY"`)}
+${h2('totals', 'Totals and breakdowns')}
+<p>${c('GET /v1/usage')} adds up calls, tokens and cost, and repeats the same figures by model, day (UTC), endpoint and tag. ${c('cost_usd')} is the list price of the tokens used. ${c('not_checked_usd')} is the part of it spent on answers that no check called correct, and ${c('saved_usd')} counts only the answers that were checked correct.</p>
+${h2('sessions', 'Cost per session')}
+<p>${c('GET /v1/usage/sessions')} has one line for each conversation or agent task, the latest first: its calls, tokens, cost, models, and first and last call. A session is what the client names as one, or else the calls that open with the same messages.</p>
+${h2('one', 'Why one call went where it did')}
+<p>Every answer carries ${c('x-request-id')}. ${c('GET /v1/usage/calls/{request id}')} finds that call later and gives the rule that chose the model in plain words (${c('explained')}), every model tried and whether it passed its check (${c('tried')}), and what each try cost (${c('model_calls')}). To get help with a call, send its request id: whoever runs the gateway finds it with the admin key, and nobody needs the text of the question. An id outside the key's scope is a ${c('404')}, the same as one that does not exist.</p>
+${h2('mcp', 'The same over MCP')}
+<p>At ${c('POST /mcp')}, ${c('whoami')} says which key this is and what it has left, and ${c('call_usage')}, ${c('why_model')} and ${c('usage_summary')} give the lists above, under the same rights. They need ${c('usage:own')}, not the admin key.</p>` },
   { slug: 'headers', group: 'Reference', title: 'Response headers',
     desc: `Every header the ${NAME} gateway sets on responses: model, lane, rule, cache, cost, saving, fallback, tags, sources, warning, stream mode and request ids.`,
     lede: `The metadata block, flattened into headers. Each one is sent under its ${H}* name and again under its x-kif-* name, with the same value.`,

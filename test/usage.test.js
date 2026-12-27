@@ -67,3 +67,67 @@ test('a real call is in the caller\'s history under the x-request-id the answer 
   assert.equal(body.data[0].request_id, r.headers.get('x-request-id'));
   assert.doesNotMatch(JSON.stringify(body), /secretword/);
 });
+
+// ---- item 95: sessions ----
+test('one session is one line with its calls, tokens and cost added up; another person\'s sessions are not in it', async () => {
+  const key = issueKey({ team: 'ses', personId: person('ses', 'cy') }).key, other = issueKey({ team: 'ses', personId: person('ses', 'di') }).key, pid = personId('ses', 'cy');
+  row('ses', key, { person_id: pid, session_id: 's_a', ts: Date.now() - 5000 }); row('ses', key, { person_id: pid, session_id: 's_b' });
+  row('ses', key, { person_id: pid, session_id: 's_a', served_model: 'qwen3.8-27b', actual_usd: 0.004, correct_checked: 1 }); row('ses', other, { person_id: personId('ses', 'di'), session_id: 's_c' });
+  const { body } = await get('/v1/usage/sessions', key), [a, b] = body.data;
+  assert.deepEqual(body.data.map(s => [s.session, s.calls, s.cost_usd, s.tokens_in, s.person]), [['s_a', 2, 0.005, 200, 'cy'], ['s_b', 1, 0.001, 100, 'cy']]);
+  assert.deepEqual([a.models.sort(), a.not_checked_usd, a.saved_usd, b.saved_usd], [['gpt-oss-20b', 'qwen3.8-27b'], 0.001, 0.006, 0]);
+  assert.ok(Date.parse(a.last) - Date.parse(a.first) >= 4000);
+  const p1 = (await get('/v1/usage/sessions?limit=1', key)).body, p2 = (await get('/v1/usage/sessions?limit=1&before=' + p1.next, key)).body;
+  assert.deepEqual([p1.data[0].session, p2.data[0].session, p2.next], ['s_a', 's_b', null]);
+});
+
+// ---- item 141: own usage, broken down ----
+test('own usage is broken down by model, day and tag, and every breakdown adds up to the total', async () => {
+  const key = issueKey({ team: 'sum' }).key;
+  row('sum', key, { tags: { task: 'code', team: 'x=y' } }); row('sum', key, { served_model: 'qwen3.8-27b', actual_usd: 0.003, ts: Date.UTC(2026, 10, 30, 23) }); row('sum', key, { served_model: null, form_ok: 0, actual_usd: 0, baseline_usd: 0 });
+  const { body } = await get('/v1/usage', key);
+  assert.deepEqual([body.totals.calls, body.totals.cost_usd, body.totals.not_checked_usd, body.totals.saved_usd, body.totals.failed, body.totals.list_price_models], [3, 0.004, 0.004, 0, 1, ['claude-sonnet-5-5']]);
+  for (const g of ['by_model', 'by_day', 'by_endpoint']) assert.ok(Math.abs(body[g].reduce((s, x) => s + x.cost_usd, 0) - 0.004) < 1e-9, g);
+  assert.equal(body.by_day.at(-1).day, '2026-11-30', 'days are UTC');
+  assert.deepEqual(body.by_tag.map(t => t.tag).sort(), ['task=code', 'team=x=y']);
+  assert.equal((await get('/v1/usage?since=2026-12-01', key)).body.totals.calls, 2);
+  const none = (await get('/v1/usage', issueKey({ team: 'sum' }).key)).body;
+  assert.deepEqual([none.totals.calls, none.totals.cost_usd, none.by_model], [0, 0, []]);
+});
+
+// ---- items 142 and 219: one call, looked up later by its request id ----
+test('a request id says later why that model was chosen, what was tried and what each try cost, to its own team only', async () => {
+  const sent = await chat({ messages: [{ role: 'user', content: 'Give me JSON please' }], response_format: { type: 'json_object' } }, { 'x-correlation-id': 'ticket-4711' }, K.ben);
+  assert.equal(sent.status, 200);
+  const { body } = await get('/v1/usage/calls/ticket-4711', K.ben);
+  assert.deepEqual([body.request_id, body.same_request_id, body.request.kind, body.escalations], ['ticket-4711', 1, 'json', 1]);
+  assert.deepEqual(body.tried.map(t => t.passed), [false, true], 'the first model gave broken JSON, the next one passed');
+  assert.equal(body.model_calls.length, 2);
+  assert.ok(Math.abs(body.model_calls.reduce((s, c) => s + c.usd, 0) - body.cost_usd) < 1e-9, 'the tries add up to the cost');
+  assert.match(body.explained[0], /^The task was read as "json" \(from the request itself\)/);
+  assert.equal((await get('/v1/usage/calls/ticket-4711?scope=team', K.redLead)).body.sources, undefined, 'a colleague sees no document titles');
+  for (const k of [K.ana, K.blue, K.blueLead]) assert.equal((await get('/v1/usage/calls/ticket-4711', k)).status, 404);
+  assert.equal((await get('/v1/usage/calls/ticket-4711?scope=team', K.blueLead)).status, 404);
+  const named = await chat({ model: 'kif/gpt-oss-120b', messages: [{ role: 'user', content: 'hi' }] }, {}, K.ben);
+  assert.match((await get('/v1/usage/calls/' + named.headers.get('x-request-id'), K.ben)).body.explained[0], /asked for gpt-oss-120b by name/);
+});
+
+// ---- items 140 to 143: the same over MCP ----
+test('MCP: whoami, call_usage, why_model and usage_summary answer under the caller\'s own rights', async () => {
+  const tool = async (key, name, args = {}) => { const r = await fetch(base + '/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    const { result, error } = await r.json(); return error ?? (result.isError ? { refused: result.content[0].text } : JSON.parse(result.content[0].text)); };
+  const w = await tool(K.ben, 'whoami');
+  assert.deepEqual([w.team, w.person, w.scopes], ['red', 'ben', ['chat', 'usage:own']]);
+  assert.ok(w.person_budget.spent_usd > 0);
+  const chatOnly = issueKey({ team: 'red', scopes: 'chat' }).key, c = await tool(chatOnly, 'whoami');
+  assert.deepEqual([c.team, c.scopes, c.key], ['red', ['chat'], undefined], 'no spend without usage:own');
+  assert.match((await tool(chatOnly, 'usage_summary')).message, /usage:own/);
+  const http = (await get('/v1/usage', K.ben)).body;
+  assert.deepEqual((await tool(K.ben, 'usage_summary')).totals, http.totals);
+  const own = await tool(K.ben, 'call_usage', { limit: 2 });
+  assert.deepEqual([own.data.length, own.data.every(x => x.person === 'ben')], [2, true]);
+  assert.equal((await tool(K.ben, 'why_model', { request_id: 'ticket-4711' })).tried.length, 2);
+  assert.match((await tool(K.ana, 'why_model', { request_id: 'ticket-4711' })).refused, /no call with the request id/);
+  assert.match((await tool(K.ben, 'usage_summary', { scope: 'team' })).refused, /usage:team/);
+  assert.ok((await tool(K.redLead, 'usage_summary', { scope: 'team' })).totals.calls > http.totals.calls);
+});

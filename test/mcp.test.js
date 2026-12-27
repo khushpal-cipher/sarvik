@@ -34,7 +34,7 @@ test('initialize, tools/list, tools/call status and cost_by_tag, and a JSON-RPC 
     { jsonrpc: '2.0', id: 5, method: 'no/such/method' });
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.deepEqual(init.result.capabilities, { tools: {} });
-  assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'status', 'cost_by_tag']);
+  assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'whoami', 'call_usage', 'why_model', 'usage_summary', 'status', 'cost_by_tag']);
   const s = status.result.content[0];
   assert.equal(s.type, 'text');
   assert.match(s.text, /3 req · paid \$0\.003000 · the same answers at \S+ list price \$0\.030000 · failed or unchecked 0 of 3, 0% of spend · not checked for correctness 0 of 3, 0% · quality not compared · cache 33\.3% · escalation 50%/);

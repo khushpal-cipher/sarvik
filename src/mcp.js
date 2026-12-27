@@ -2,16 +2,28 @@
 // streamable HTTP at POST /mcp in server.js (ctx.chat runs `ask` under the caller's key; ctx.allow limits the tools).
 import { report, render, costByTag, sinceMs } from './status.js';
 import { DatabaseSync } from 'node:sqlite';
+import { existsSync } from 'node:fs';
 import { NAME, SLUG, DB_FILE, MODEL_PREFIX } from './brand.js';
 
 const PROTOCOL = '2025-06-18';
 const since = { type: 'string', description: 'Window such as 1h, 24h or 7d. Default: everything.' };
+const scope = { type: 'string', enum: ['own', 'team', 'all'], description: 'Whose calls: own (default), team (needs the right usage:team) or all (needs admin).' };
+// These read the ledger under the rights of the key that asks.
+export const OWN_TOOLS = ['call_usage', 'why_model', 'usage_summary'];
 export const TOOLS = [
   { name: 'ask', description: `Ask the ${NAME} gateway. Returns the answer, then the ${NAME} metadata (model, rule, cache, cost, saving).`,
     inputSchema: { type: 'object', required: ['prompt'], properties: {
       prompt: { type: 'string' },
       task: { type: 'string', description: 'code, json, agent_step or text; picks the model from task-policy.json' },
       data_version: { type: 'string', description: 'Version of the data behind the answer; set it to let the cache answer repeats' } } } },
+  { name: 'whoami', description: 'Which key this is: its team, person and rights, and what it has spent and has left this month.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'call_usage', description: 'The latest calls, one by one: model, tokens, cost, session and request id.',
+    inputSchema: { type: 'object', properties: { since, scope, limit: { type: 'integer', description: 'How many, 1 to 200. Default 20.' }, before: { type: 'integer', description: 'The "next" of the page before.' },
+      session: { type: 'string' }, tag: { type: 'string', description: 'key=value, such as pr=431' } } } },
+  { name: 'why_model', description: 'Why one earlier call went to the model it did: the rule in words, what was tried and what each try cost.',
+    inputSchema: { type: 'object', required: ['request_id'], properties: { request_id: { type: 'string', description: 'The x-request-id of the answer, or request_id from call_usage' }, scope } } },
+  { name: 'usage_summary', description: 'Totals for a window, and the same by model, day and tag. Spend that no check called correct is shown next to the total.',
+    inputSchema: { type: 'object', properties: { since, scope } } },
   { name: 'status', description: 'Savings, cache hit rate, escalation rate and request count for a window.',
     inputSchema: { type: 'object', properties: { since } } },
   { name: 'cost_by_tag', description: 'Spend and savings grouped by pr, ticket, feature and task.',
@@ -35,7 +47,7 @@ async function localChat(body, x) {
 
 async function call(name, a = {}, ctx = {}) {
   if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(name === 'ask' ? 'this key does not have the right "chat"'
-    : `tool "${name}" reads the whole ledger: over HTTP it needs the admin key (x-admin-key)`), { rpc: -32602 });
+    : OWN_TOOLS.includes(name) ? 'this key does not have the right "usage:own"' : `tool "${name}" reads the whole ledger: over HTTP it needs the admin key (x-admin-key)`), { rpc: -32602 });
   if (name === 'ask') {
     if (typeof a.prompt !== 'string' || !a.prompt) throw Object.assign(new Error('prompt is required'), { rpc: -32602 });
     const r = await (ctx.chat ?? localChat)({ model: MODEL_PREFIX + 'auto', messages: [{ role: 'user', content: a.prompt }] },
@@ -43,6 +55,14 @@ async function call(name, a = {}, ctx = {}) {
     if (r.status !== 200) return { ...text(`${r.body.error.code}: ${r.body.error.message}`), isError: true };
     return { content: [{ type: 'text', text: r.body.choices[0].message.content ?? '' },
       { type: 'text', text: 'kif: ' + JSON.stringify(r.kif) }] };
+  }
+  if (name === 'whoami') return text(JSON.stringify(ctx.whoami ? ctx.whoami() : { local: true, ledger: dbPath(), scopes: ['admin'], note: 'a local process without a key: it reads the whole ledger file' }, null, 1));
+  if (OWN_TOOLS.includes(name)) {
+    if (!ctx.reader && !existsSync(dbPath())) return text('No ledger yet: no requests recorded.');
+    const usage = await import('./usage.js'), reader = ctx.reader ?? { scopes: ['admin'] }; // stdio: the file is already open to whoever runs this
+    const q = Object.fromEntries(Object.entries(a).filter(([k, v]) => ['since', 'scope', 'limit', 'before', 'session', 'tag'].includes(k) && v != null).map(([k, v]) => [k, String(v)]));
+    if (name === 'why_model' && typeof a.request_id !== 'string') throw Object.assign(new Error('request_id is required'), { rpc: -32602 });
+    return text(JSON.stringify(name === 'call_usage' ? usage.calls(reader, { limit: '20', ...q }) : name === 'why_model' ? usage.one(reader, a.request_id, { scope: q.scope }) : usage.summary(reader, q), null, 1));
   }
   if (name === 'status') {
     let d;

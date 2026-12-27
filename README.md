@@ -11,7 +11,8 @@ Node 24+. The gateway runs without anything else; `npm install` is optional and 
    - `CLOUDFLARE_API_TOKEN` with `CLOUDFLARE_AI_BASE_URL` (`https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`): the gpt-oss models, tried when Groq cannot answer. 10,000 free neurons a day.
    - `GEMINI_API_KEY`: `gemini-3.5-flash-lite`, only when you ask for it by name.
    - `NVIDIA_API_KEY`: four models on NVIDIA's free trial (`NVIDIA_BASE_URL` changes the address). It queues under load, so a model that says nothing for 45 seconds is given up and a Groq or Cloudflare model answers instead; an answer that is not streamed must be complete in that time.
-   - `OPENROUTER_API_KEY`: `lfm-3-1.7b`, a very small test model, only when you ask for it by name. Its free pool is shared and often busy.
+   - `OPENROUTER_API_KEY`: seven models from its free pool, which is shared and often busy.
+   - Paid, and used only when you ask for one of their models by name: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY`, and `GEMINI_API_KEY` for the Gemini 4 models. **These four connections have been tried only against a stand-in on this machine, never against the real provider.** Google may use what it is sent on a free key to improve its products, so a key made with `--no-store` is refused there until you set `KIF_GEMINI_PAID=1` to say that yours is a paid one.
 2. **A local model**: Ollama, used when it is actually running and has the model pulled (`ollama pull gpt-oss:20b`, or `ollama pull qwen3.5:4b` on a computer with 16 GB of memory). Set `OLLAMA_URL` if it is not on `http://localhost:11434`. **Start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`.** On a 16 GB Mac it reads 4,096 tokens by default and cuts a longer prompt without saying so: on 2026-12-26 it dropped the start of a 7,096-token prompt and the model answered wrongly, with a normal 200.
 3. **The keyless tier**, last: `text.pollinations.ai`, model `openai-fast`.
 
@@ -208,6 +209,9 @@ Model ids from `models.json`:
 - `qwen4-35b-a3b` (tier 1, on NVIDIA; stands behind `glm-4.7-flash`)
 - `laguna-xs-2.1` (tier 0, on NVIDIA; stands behind `gpt-oss-20b`)
 - `inkling-2-small` and `nemotron-3.5-lightning-30b-a3b` (tier 1, on NVIDIA, only by name). They think before they answer, so they are given at least 200 tokens even when `max_tokens` is lower; a warning says so.
+- `intellect-4`, `glm-5.3` (tier 2) and `gemma-4-31b-it` (tier 1), on OpenRouter's free pool, only by name
+- `llama-3.3-70b-instruct` (tier 2), `llama-4-scout-17b-16e`, `mistral-small-3.1-24b`, `qwen2.5-coder-32b`, `gemma-sea-lion-v4-27b-it` (tier 1) and `granite-4.0-h-micro` (tier 0), on Cloudflare, only by name
+- paid, only by name: `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`; `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-fable-5-1`, `claude-fable-5-2`; `gemini-4-neon`, `gemini-4-carbon`; `grok-4.7`. A bare Claude name that is a savings baseline still means Auto: write `sarvik/claude-haiku-5-5` to reach the model itself.
 - `openai-fast` (tier 0, keyless, Pollinations terms; used only when no keyed tier-0 model is configured)
 
 ## Caching

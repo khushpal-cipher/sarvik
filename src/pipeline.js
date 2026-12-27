@@ -15,6 +15,7 @@ import { costByTag } from './status.js';
 import { countBody, countText, factor, exact } from './tokens.js';
 import { db } from './db.js';
 import { NAME, MODEL_PREFIX } from './brand.js';
+import { NATIVE } from './upstream-anthropic.js';
 
 // The error contract: every error is {error:{message, type, code}} with one of these codes.
 const TYPE = { rate_limited: 'rate_limit_error', upstream_unavailable: 'api_error', invalid_request: 'invalid_request_error',
@@ -24,8 +25,15 @@ export const errBody = (message, code, extra = {}) => ({ error: { message, type:
 const err = (status, message, code, { headers = {}, kif, ...extra } = {}) =>
   ({ status, body: errBody(message, code, extra), headers, kif });
 
-const usage = r => ({ tin: r.usage?.prompt_tokens ?? 0, tout: r.usage?.completion_tokens ?? 0 });
-const att = (m, r) => ({ model: m.id, price: m.price, lane: r.lane?.lane, ...usage(r) });
+// Google's total also counts the thinking tokens, which it bills as output and leaves out of completion_tokens (as others
+// report it; not seen here), so the larger figure is taken. Cached tokens count apart only for a model priced that way.
+const usage = ({ usage: u }, price) => {
+  const tin = u?.prompt_tokens ?? 0, d = u?.prompt_tokens_details;
+  return { tin, tout: Math.max(u?.completion_tokens ?? 0, (u?.total_tokens ?? 0) - tin), ...(price?.cached != null && { cached: d?.cached_tokens ?? 0, written: d?.cache_write_tokens ?? 0 }) };
+};
+const att = (m, r) => ({ model: m.id, price: m.price, lane: r.lane?.lane, ...usage(r, m.price) });
+// signed thinking blocks belong to the one conversation they came from, so a kept answer has none
+const unsigned = c => ({ ...c, choices: c.choices.map(({ message: { thinking_blocks, ...message }, ...ch }) => ({ ...ch, message })) });
 const KEYLESS_402 = ' (keyless tier: one reply per 45 s per IP; wait and retry, or set GROQ_API_KEY, OPENROUTER_API_KEY or OLLAMA_URL)';
 // Upstream failures that move to the next rung; any other 4xx (incl. 402) is the client's problem.
 // 404 = this provider no longer serves the model: a provider failure, not the client's, so it falls through too.
@@ -38,10 +46,11 @@ const fallbackWhy = e => e.code === 'json_validate_failed' ? 'invalid_output' : 
 // Thinking levels: OpenAI and Anthropic names, mapped to the nearest level the upstreams take.
 // The most one upstream call can cost at a model's price, for budget holds: tokens in are at most the UTF-8 bytes
 // sent plus chat-template overhead (extraIn: the classifier's or judge's own prompt); tokens out at most max_tokens.
-const maxIn = (body, extraIn = 0) => Buffer.byteLength(JSON.stringify(body)) + 8 * (body.messages?.length ?? 0) + 64 + extraIn;
+const maxIn = (body, extraIn = 0) => Math.max(Buffer.byteLength(JSON.stringify(body)), body[NATIVE] ? Buffer.byteLength(JSON.stringify(body[NATIVE].body)) : 0) + 8 * (body.messages?.length ?? 0) + 64 + extraIn;
 export function callMax(price, body, extraIn = 0, out = body.max_completion_tokens ?? body.max_tokens) {
   if (!(out >= 0)) throw new Error('a budget hold needs max_tokens');
-  return Math.ceil(cost(price, maxIn(body, extraIn), out) * 1e8) / 1e8;
+  const tin = maxIn(body, extraIn);
+  return Math.ceil(cost(price, tin, out, { written: tin }) * 1e8) / 1e8; // a write to the prompt cache is the dearest way to read a token
 }
 // Before each billed call, hold its worst case against the person's budget (ctx.hold, set only when they have one).
 // Returns null when held, or the reason it does not fit. The call is never made without a hold.
@@ -149,7 +158,12 @@ async function chat(body, ctx, sf) {
   for (const n of ctx.notes ?? []) warn(n);
   if (ctx.dropped?.length) kif.dropped_tools = ctx.dropped;
   if (body.tools?.length > MAX_TOOLS && !(wanted(ctx) && !ctx.sink)) return fail(400, `this request has ${body.tools.length} tools and the providers take at most ${MAX_TOOLS}: send fewer`, 'too_many_tools', { param: 'tools' });
-  const live = available(undefined, undefined, keysFor(ctx.team)).filter(m => !m.named_only || m.id === d.pick); // named_only: never Auto's choice, nor a fallback
+  let live = available(undefined, undefined, keysFor(ctx.team)).filter(m => !m.named_only || m.id === d.pick); // named_only: never Auto's choice, nor a fallback
+  // a lane whose provider may use what it is sent to improve its products is not there for a key that stores nothing
+  const wide = live.find(m => m.id === d.pick);
+  if (ctx.noStore) live = live.map(m => ({ ...m, providers: m.providers.filter(p => !p.trains) })).filter(m => m.providers.length);
+  if (wide && !live.some(m => m.id === d.pick)) return fail(403, `this key stores nothing (no-store), and ${wide.providers[0].name} may use what it is sent on a free key to improve its products: name another model, or set KIF_GEMINI_PAID=1 once the key belongs to a paid project`, 'permission_denied');
+  if (body.tools?.length && wide?.providers.every(p => p.no_tools)) return fail(400, `${MODEL_PREFIX}${d.pick} takes no tools here: its provider offers them only on another endpoint. Name another model`, 'invalid_request', { param: 'tools' });
   let models = images(body) ? forImages(live) : live;
   if (live.length && !models.length) return fail(400, 'this request has an image and no model that reads images is live: set GROQ_API_KEY (its qwen3.8-27b lane reads images) or pull gemma3:4b in a local Ollama', 'invalid_request');
   if (!models.length && offline()) return fail(503, 'offline mode (KIF_OFFLINE=1) allows only a local provider, and none is running: start Ollama with a model pulled, or set OLLAMA_URL', 'no_provider');
@@ -189,6 +203,8 @@ async function chat(body, ctx, sf) {
     for (const k of ['max_tokens', 'max_completion_tokens']) if (b[k] > cap) { kif.max_tokens_lowered = { from: b[k], to: cap }; b[k] = cap; }
     // min_output: a model that thinks first says nothing at all on a small limit
     for (const k of ['max_tokens', 'max_completion_tokens']) if (b[k] < m.min_output) { warn(`${m.id} thinks before it answers, so it was given ${m.min_output} tokens instead of ${b[k]}`); b[k] = m.min_output; }
+    const gone = m.providers[0].drop?.filter(k => b[k] != null) ?? [];
+    if (gone.length) warn(`${m.id} does not take ${gone.join(' or ')}, so it was left out`);
     return b;
   };
   // said once the serving model is known
@@ -196,7 +212,7 @@ async function chat(body, ctx, sf) {
 
   const attempts = [];
   const finish = (r, resp) => {
-    const atts = attempts.map(a => ({ model: a.model, ...(a.lane && { lane: a.lane }), tokens_in: a.tin, tokens_out: a.tout, usd: r8(cost(a.price, a.tin, a.tout)), ...(a.error && { error: a.error }) }));
+    const atts = attempts.map(a => ({ model: a.model, ...(a.lane && { lane: a.lane }), tokens_in: a.tin, tokens_out: a.tout, ...(a.cached && { tokens_cached: a.cached }), usd: r8(cost(a.price, a.tin, a.tout, a)), ...(a.error && { error: a.error }) }));
     (ctx.collect ?? record)({ team: teamId(ctx.team), key_id: ctx.keyId ?? null, person_id: ctx.personId ?? null, tags: JSON.stringify(tags), requested_model: requested,
       baseline_model: baseId, features: JSON.stringify(f), latency_ms: Date.now() - t0, upstream_ms: timer.ms,
       correlation_id: cid, attempts: JSON.stringify(atts), sources: ctx.sources?.length ? JSON.stringify(ctx.sources) : null,
@@ -408,17 +424,17 @@ async function chat(body, ctx, sf) {
       const rest = sm?.end();
       if (rest) show({ id: got.id, object: 'chat.completion.chunk', created: got.created, model: m.id, choices: [{ index: 0, delta: { content: rest }, finish_reason: null }] });
     } catch (x) { e = x; }
-    const u = got?.usage, tin = u?.prompt_tokens ?? 0, tout = u?.completion_tokens ?? 0;
+    const u = got?.usage, n = usage({ usage: u }, m.price), { tin, tout } = n;
     let usd = 0, note = '';
     const guess = () => r8(cost(m.price, Math.ceil(JSON.stringify(sent.messages).length / 4), Math.ceil((got?.chars ?? 0) / 4)));
-    if (u) usd = r8(cost(m.price, tin, tout));
+    if (u) usd = r8(cost(m.price, tin, tout, n));
     else if (got?.cut) { usd = guess(); note = '; ended at a stop sequence, so the provider sent no usage: charged a chars/4 estimate'; }
     else if (opened) { // the provider may have billed what it sent; charge the most it could have been
       try { usd = callMax(m.price, sent, images(sent) * imageTokens(m)); note = '; provider sent no usage: charged the held maximum'; }
       catch { usd = guess(); note = '; provider sent no usage: charged a chars/4 estimate'; }
     }
-    const total = r8(prior + usd), base = r8(cost(baseline, tin, tout));
-    attempts.push({ model: m.id, price: m.price, lane: kif.served_by?.lane, tin, tout });
+    const total = r8(prior + usd), base = r8(cost(baseline, tin, tout, n));
+    attempts.push({ model: m.id, price: m.price, lane: kif.served_by?.lane, ...n });
     Object.assign(kif, { cost_usd: total, baseline_usd: base, saved_usd: 0 });
     finish({ tier_path: JSON.stringify([{ tier: m.tier, model: m.id, ok: !e, reason: e ? 'upstream: ' + e.message : 'gate off' }]),
       served_model: opened ? m.id : null, gates: JSON.stringify({ gate: 'off' }),
@@ -575,7 +591,7 @@ async function chat(body, ctx, sf) {
   }
 
   // 6. ledger: actual = every attempt at list price; baseline = the served answer's tokens at the baseline's price
-  const s = settle({ attempts, final: usage(final.resp), baseline, correct: final.g.correct });
+  const s = settle({ attempts, final: usage(final.resp, final.m.price), baseline, correct: final.g.correct });
   const out = { ...final.resp, model: final.m.id };
   // Compression, measured per request. After: the provider's own prompt token count. Dropped: our count of the
   // passages left out, priced at every rung that ran. Net: that saving less any rung whose gate failed; a final gate
@@ -583,7 +599,7 @@ async function chat(body, ctx, sf) {
   let compression = null;
   if (comp) {
     const savedEst = r8(rungAtts.reduce((n, a) => n + cost(a.price, comp.dropped, 0), 0));
-    const failedRungs = r8(rungAtts.slice(0, -1).reduce((n, a) => n + cost(a.price, a.tin, a.tout), 0));
+    const failedRungs = r8(rungAtts.slice(0, -1).reduce((n, a) => n + cost(a.price, a.tin, a.tout, a), 0));
     const net = final.g.ok ? r8(savedEst - failedRungs) : -s.actual, after = usage(final.resp).tin;
     kif.compression = { before_tokens_est: after + comp.dropped, after_tokens: after, dropped_tokens_est: comp.dropped,
       saved_usd_est: savedEst, gate: final.g.ok ? 'pass' : 'fail', escalations, failed_rungs_usd: failedRungs, net_usd: net,
@@ -592,7 +608,7 @@ async function chat(body, ctx, sf) {
   }
   if (!released) named(final.m.id);
   if (final.lowered) kif.max_tokens_lowered = final.lowered; else delete kif.max_tokens_lowered;
-  if (ck && final.g.ok) await store(ck, lastUser(body), out, ctx.dataVersion ?? null, Date.now(), teamId(ctx.team), final.g.correct, ctx.keyId);
+  if (ck && final.g.ok) await store(ck, lastUser(body), unsigned(out), ctx.dataVersion ?? null, Date.now(), teamId(ctx.team), final.g.correct, ctx.keyId);
   Object.assign(kif, { served_by: { model: final.m.id, ...final.resp.lane }, gate: { passed: final.g.ok, correct_checked: !!final.g.correct, ...(final.g.check && { check: final.g.check }), escalations,
     ...(!final.g.ok && { reason: final.g.reason, ...(released && { late: true }) }) }, cost_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved,
     ...(failures.length && { failures }) });

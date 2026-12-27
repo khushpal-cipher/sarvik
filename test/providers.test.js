@@ -110,7 +110,7 @@ test('a lane with a minute limit is asked for no more output than the limit leav
 });
 
 test('every listed model has a lane when its keys are set, and none when they are not', () => {
-  const keys = { GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf', NVIDIA_API_KEY: 'k' };
+  const keys = { GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', GEMINI_API_KEY: 'k', CLOUDFLARE_API_TOKEN: 'k', CLOUDFLARE_AI_BASE_URL: 'http://cf', NVIDIA_API_KEY: 'k', OPENAI_API_KEY: 'k', ANTHROPIC_API_KEY: 'k', XAI_API_KEY: 'k' };
   const live = available(keys, new Set(['gpt-oss:20b', 'gemma3:4b', 'qwen3.5:4b'])).map(m => m.id);
   assert.deepEqual(config().models.map(m => m.id).filter(id => !live.includes(id)), []);
   assert.deepEqual(available({ KIF_KEYLESS: '0' }, null), [], 'no key: shown as not live');
@@ -211,4 +211,67 @@ test('a model that thinks first is given at least 200 tokens, and the answer say
     assert.equal((await ask(m, { max_completion_tokens: 900 }))[0].max_completion_tokens, 900);
   }
   assert.equal((await ask('laguna-xs-2.1', { max_tokens: 20 }))[0].max_tokens, 20);
+});
+
+// ---- items 67, 69, 70, 72, 73: paid providers, against a stand-in ----
+const { handleChat } = await import('../src/pipeline.js');
+async function paid(env, run) { // the real provider entries, sent to a stand-in
+  const seen = [], srv = http.createServer((q, r) => { let raw = ''; q.on('data', c => raw += c); q.on('end', () => { seen.push({ url: q.url, key: q.headers.authorization, body: JSON.parse(raw) }); r.setHeader('content-type', 'application/json');
+    r.end(JSON.stringify({ id: 'x', created: 1, choices: [{ index: 0, message: { role: 'assistant', content: 'A fine answer about the topic.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1400, prompt_tokens_details: { cached_tokens: 600 } } })); }); }).listen(0, '127.0.0.1');
+  await new Promise(r => srv.once('listening', r));
+  const names = ['openai', 'xai', 'gemini'], old = names.map(n => config().providers[n].base_url), was = { ...process.env };
+  for (const n of names) config().providers[n].base_url = `http://127.0.0.1:${srv.address().port}/${n}`;
+  delete process.env.FAKE_UPSTREAM_URL; Object.assign(process.env, { KIF_KEYLESS: '0', ...env });
+  try { await run(seen); } finally { names.forEach((n, i) => { config().providers[n].base_url = old[i]; }); for (const k of Object.keys(process.env)) if (!(k in was)) delete process.env[k]; Object.assign(process.env, was); srv.close(); }
+}
+const hello = { messages: [{ role: 'user', content: 'Tell me about tea.' }] };
+
+test('OpenAI is sent max_completion_tokens and no temperature; the answer says what was left out, and cached tokens cost their own price', () => paid({ OPENAI_API_KEY: 'sk' }, async seen => {
+  const r = await handleChat({ model: 'kif/gpt-6.2-sol', ...hello, max_tokens: 2000, temperature: 0.3, reasoning_effort: 'high' }, { team: 't' });
+  assert.equal(r.status, 200);
+  const { url, key, body: b } = seen[0];
+  assert.deepEqual([url, key, b.model, b.max_completion_tokens, 'max_tokens' in b, 'temperature' in b, b.reasoning_effort], ['/openai/chat/completions', 'Bearer sk', 'gpt-6.2-sol', 2000, false, false, 'high']);
+  assert.match(r.kif.warning, /does not take temperature/);
+  assert.equal(r.kif.cost_usd, +((400 * 2 + 600 * 0.1 + 400 * 10) / 1e6).toFixed(8), '100 tokens of answer and 300 of thinking that only the total counts');
+  const tools = [{ type: 'function', function: { name: 'f', parameters: { type: 'object', properties: {} } } }];
+  await handleChat({ model: 'kif/gpt-6-luna', ...hello, tools, reasoning_effort: 'high' }, { team: 't' });
+  assert.equal(seen[1].body.reasoning_effort, 'none', 'luna takes tools at one level only');
+  const no = await handleChat({ model: 'kif/gpt-6.3-astra', ...hello, tools }, { team: 't' });
+  assert.deepEqual([no.status, no.body.error.param, seen.length], [400, 'tools', 2]);
+}));
+
+test('xAI is sent no penalties; without its key Auto and the other models are as before', () => paid({ XAI_API_KEY: 'xk' }, async seen => {
+  await handleChat({ model: 'kif/grok-4.7', ...hello, presence_penalty: 1, temperature: 0.3 }, { team: 't' });
+  assert.deepEqual([seen[0].url, 'presence_penalty' in seen[0].body, seen[0].body.temperature], ['/xai/chat/completions', false, 0.3]);
+  const auto = await handleChat({ model: 'kif/auto', ...hello }, { team: 't' });
+  assert.deepEqual([auto.status, seen.length], [503, 1], 'a paid key alone gives Auto nothing to use');
+}));
+
+test('a key that stores nothing never reaches Gemini on a free key, and does on a paid one', () => paid({ GEMINI_API_KEY: 'g' }, async seen => {
+  const ask = noStore => handleChat({ model: 'kif/gemini-4-carbon', ...hello }, { team: 't', noStore });
+  const no = await ask(true);
+  assert.deepEqual([no.status, no.body.error.code, seen.length], [403, 'permission_denied', 0]);
+  assert.equal((await ask(false)).status, 200);
+  process.env.KIF_GEMINI_PAID = '1';
+  assert.equal((await ask(true)).status, 200);
+  assert.deepEqual(seen.map(s => s.url), ['/gemini/chat/completions', '/gemini/chat/completions']);
+}));
+
+test('every paid model is reached by name only, is marked paid, and has a dated price', () => {
+  const ids = config().models.filter(m => m.paid).map(m => m.id);
+  assert.equal(ids.length, 12);
+  for (const m of config().models.filter(m => m.paid)) assert.ok(m.named_only && /checked 20\d\d-\d\d-\d\d$/i.test(m.price_source), m.id);
+});
+
+test("Auto's published ladder holds only models that Auto may pick", async () => {
+  const { createApp } = await import('../src/server.js'), app = createApp().listen(0, '127.0.0.1');
+  await new Promise(r => app.once('listening', r));
+  const { issueKey } = await import('../src/orgs.js'), { key } = issueKey({ team: 'ladder' });
+  const was = process.env.FAKE_UPSTREAM_URL; process.env.FAKE_UPSTREAM_URL = 'http://127.0.0.1:1';
+  try {
+    const { data } = await (await fetch(`http://127.0.0.1:${app.address().port}/v1/models`, { headers: { authorization: 'Bearer ' + key } })).json();
+    const rungs = data[0].kif.ladder.map(id => id.split('/')[1]), named = new Set(config().models.filter(m => m.named_only).map(m => m.id));
+    assert.ok(rungs.length > 3 && data.length > rungs.length + 1);
+    assert.deepEqual(rungs.filter(id => named.has(id)), []);
+  } finally { if (was == null) delete process.env.FAKE_UPSTREAM_URL; else process.env.FAKE_UPSTREAM_URL = was; app.close(); }
 });

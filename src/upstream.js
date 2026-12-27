@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import * as anthropic from './upstream-anthropic.js';
 
 const cfg = JSON.parse(readFileSync(new URL('../models.json', import.meta.url)));
 export const config = () => cfg;
@@ -36,7 +37,7 @@ export function available(env = process.env, ollama = local.ollama, own = {}) {
           if (k === 'keyless' && env.KIF_KEYLESS === '0') return []; // keyless tier switched off
           // base_env: the address may come from the environment; Cloudflare's holds the account id, so without it that lane is off
           const theirs = name in own, key = theirs ? own[name] : env[p.key_env];
-          if (k === 'key') return key && (env[p.base_env] || p.base_url) ? [{ name, kind: k, base_url: env[p.base_env] || p.base_url, key, model, ...lane, timeout_ms: p.timeout_ms, tpm: !theirs && Number(env[p.tpm_env]) || lane?.tpm }] : [];
+          if (k === 'key') return key && (env[p.base_env] || p.base_url) ? [{ name, kind: k, base_url: env[p.base_env] || p.base_url, key, model, ...lane, format: p.format, max_tokens_as: p.max_tokens_as, drop: p.drop, trains: p.trains_on_data && (theirs || env.KIF_GEMINI_PAID !== '1') || undefined, timeout_ms: p.timeout_ms, tpm: !theirs && Number(env[p.tpm_env]) || lane?.tpm }] : [];
           if (k === 'local') return env[p.url_env] || ollama?.has(model) ? [{ name, kind: k, base_url: env[p.url_env] || p.base_url, model, ...lane }] : [];
           return [{ name, kind: k, base_url: p.base_url, model, ...lane }];
         }).sort((a, b) => RANK[a.kind] - RANK[b.kind]);
@@ -77,7 +78,7 @@ function refusal(e, res, p, model) {
   if (code === 'tool_use_failed') say = 'the model did not make a valid tool call';
   else if ((m = /\b(max_(?:completion_)?tokens)\b`? must be less than or equal to `?(\d+)/.exec(text))) { param = m[1]; say = `${param} can be at most ${count(m[2])} for this model`; }
   else if ((m = /'n' ?: number must be at most (\d+)/.exec(text))) { param = 'n'; say = `n can be at most ${m[1]}`; }
-  else if (code === 'context_length_exceeded' || /reduce the length of the messages|maximum context length/i.test(text)) { code = 'context_length_exceeded'; param = 'messages'; say = 'the request is longer than this model can read'; }
+  else if (code === 'context_length_exceeded' || /reduce the length of the messages|maximum context length|prompt is too long/i.test(text)) { code = 'context_length_exceeded'; param = 'messages'; say = 'the request is longer than this model can read'; }
   else if (res.status === 413) {
     code = 'request_too_large'; param = 'messages';
     m = /Limit (\d+), Requested (\d+)/.exec(text);
@@ -149,11 +150,24 @@ async function inOrder(providers) {
 const served = (p, res, tried) => ({ lane: p.name, region: res.headers.get('x-groq-region') ?? res.headers.get('x-region') ?? undefined, ...(tried.length && { tried }) });
 
 // The body as this lane takes it. text_content: it refuses content: null, which is how a tool call usually comes back
-// in a conversation, and takes an empty text (gpt-oss on Cloudflare).
-const wire = (model, p, body) => ({ ...body, ...cap(p, body), model: p.model,
-  // reasoning_effort goes only to models that take it; the rest would 400 on an unknown field
-  reasoning_effort: model.reasoning ? body.reasoning_effort : undefined,
-  ...(p.text_content && { messages: body.messages.map(m => m.content == null ? { ...m, content: '' } : m) }) });
+// in a conversation, and takes an empty text (gpt-oss on Cloudflare). drop: fields the provider answers with a 400.
+// max_tokens_as: the only name it takes the output limit under. tools_effort: the one level at which it takes tools.
+function wire(model, p, body) {
+  const b = { ...body, ...cap(p, body), model: p.model,
+    // reasoning_effort goes only to models that take it; the rest would 400 on an unknown field
+    reasoning_effort: !model.reasoning ? undefined : p.tools_effort && body.tools?.length ? p.tools_effort : body.reasoning_effort,
+    ...(p.text_content && { messages: body.messages.map(m => m.content == null ? { ...m, content: '' } : m) }) };
+  for (const k of p.drop ?? []) delete b[k];
+  if (p.max_tokens_as && b.max_tokens != null) { b[p.max_tokens_as] ??= b.max_tokens; delete b.max_tokens; }
+  return b;
+}
+// The call as fetch takes it, in the format of this lane.
+function request(model, p, body, stream) {
+  const b = wire(model, p, body);
+  if (p.format === 'anthropic') return anthropic.request(p, b, stream);
+  return { url: p.base_url.replace(/\/$/, '') + '/chat/completions', headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
+    body: JSON.stringify({ ...b, stream, stream_options: stream ? { include_usage: true } : undefined }) };
+}
 
 // whole: the caller waits for the whole answer, so the limits, the tries and the next lane are callModel's: one limit for
 // all of it, and a call that breaks half way is made again (onOpen runs again: what came before it is void).
@@ -170,11 +184,8 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
       arm('first_output_timeout', firstMs(p, firstOutputMs()));
       timer?.step?.('call', { model: model.id, lane: p.name, try: i + 1, limit_ms: firstMs(p, firstOutputMs()), whole, after: last.model && last.message });
       try {
-        const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
-          method: 'POST', signal: ac.signal,
-          headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
-          body: JSON.stringify({ ...wire(model, p, body), stream: true, stream_options: { include_usage: true } }),
-        });
+        const { url, ...call } = request(model, p, body, true);
+        const res = await fetch(url, { method: 'POST', signal: ac.signal, ...call });
         noteLane(p, res);
         if (!res.ok) {
           last = await upstreamError(res, p, model);
@@ -187,11 +198,11 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
         opened = true;
         onOpen(served(p, res, tried));
         if (/^application\/json/.test(res.headers.get('content-type') ?? '')) { // a provider that does not stream sent the whole answer
-          const c = await res.json(), ch = c.choices?.[0] ?? {};
+          const j = await res.json(), c = p.format === 'anthropic' ? anthropic.whole(j, body) : j, ch = c.choices?.[0] ?? {};
           const cut = onChunk({ id: c.id, object: 'chat.completion.chunk', created: c.created, choices: [{ index: 0, delta: ch.message ?? {}, finish_reason: ch.finish_reason ?? 'stop' }] }) === false;
           return { usage: c.usage ?? null, chars: (ch.message?.content ?? '').length, id: c.id, created: c.created, cut };
         }
-        const dec = new TextDecoder();
+        const dec = new TextDecoder(), read = p.format === 'anthropic' ? anthropic.reader(body) : c => c;
         let buf = '', usage = null, chars = 0, id, created;
         for await (const part of res.body) {
           if (started && !whole) arm('stall_timeout', stallMs());
@@ -203,6 +214,8 @@ export async function streamModel(model, body, timer, onOpen, onChunk, tries = 1
             if (data === '[DONE]') continue;
             let c;
             try { c = JSON.parse(data); } catch { throw new Error('malformed stream chunk from upstream'); } // never quote it
+            c = read(c);
+            if (!c) continue;
             if (c.error) { // its text can quote the prompt
               const known = refusal(c.error, { status: 400 }, p, model);
               throw ['tool_use_failed', 'context_length_exceeded'].includes(known.code) ? known : new Error('the provider reported an error');
@@ -239,16 +252,14 @@ async function tryProviders(model, body, limitMs, step) {
     for (let i = 0; i < 3; i++) {
       step?.('call', { model: model.id, lane: p.name, try: i + 1, limit_ms: firstMs(p, limitMs), whole: true, after: last.model && last.message });
       try {
-        const res = await fetch(p.base_url.replace(/\/$/, '') + '/chat/completions', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...(p.key && { authorization: `Bearer ${p.key}` }) },
-          body: JSON.stringify({ ...wire(model, p, body), stream: false, stream_options: undefined }),
-          signal: AbortSignal.timeout(firstMs(p, limitMs)),
-        });
+        const { url, ...call } = request(model, p, body, false);
+        const res = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(firstMs(p, limitMs)), ...call });
         noteLane(p, res);
         // lane/region ride as a non-enumerable property, so spreading the answer never leaks them
-        if (res.ok) return Object.defineProperty(await res.json(), 'lane',
-          { value: served(p, res, tried) });
+        if (res.ok) {
+          const c = await res.json();
+          return Object.defineProperty(p.format === 'anthropic' ? anthropic.whole(c, body) : c, 'lane', { value: served(p, res, tried) });
+        }
         last = await upstreamError(res, p, model);
         tried.push(`${p.name} ${res.status}`);
         if (res.status < 500) break;

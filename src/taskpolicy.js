@@ -23,7 +23,8 @@ export function decide({ model = '', header, task, type, policy = POLICY }) {
   const name = id(model);
   let substituted;
   if (name && name !== 'auto' && !model.startsWith(P + 'task:')) {
-    if (served(name)) return { pick: name, rule: `override:model->${name}` };
+    // a Claude name without the prefix comes from a client that was pointed here, so it stays with Auto even when that model is live
+    if (served(name) && (model.startsWith(P) || !config().baselines[name])) return { pick: name, rule: `override:model->${name}` };
     if (model.startsWith(P) || !(config().baselines[name] || legacy)) return { unknown: name };
     substituted = name;
   }

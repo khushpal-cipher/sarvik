@@ -52,7 +52,7 @@ export async function watch(r, onStep) {
   }
 }
 
-const LANES = { groq: 'Groq', cloudflare: 'Cloudflare', nvidia: 'NVIDIA', openrouter: 'OpenRouter', gemini: 'Gemini', ollama: 'Ollama on this machine', pollinations: 'Pollinations' };
+const LANES = { groq: 'Groq', cloudflare: 'Cloudflare', nvidia: 'NVIDIA', openrouter: 'OpenRouter', gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', xai: 'xAI', ollama: 'Ollama on this machine', pollinations: 'Pollinations' };
 export const laneName = l => LANES[l] ?? l;
 // A step in plain words: [the line, more about it]. Only what the gateway reported; an unknown step shows its own name.
 export function sayStep(s) {

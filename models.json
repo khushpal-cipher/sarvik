@@ -1,6 +1,6 @@
 {
- "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, price_from is the entry npm run models:check compares it with, baselines[].long is a second price for prompts over that many tokens, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
- "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. tpm: the tokens a minute a free account gets, read from Groq's x-ratelimit-limit-tokens header on 2026-12-24 (for qwen3.8-27b the header says 8,000 but its refusals say 7,000, which is what counts); the variable named in tpm_env overrides it for a paid plan. Cloudflare: the context window on its model pages; it publishes no output limit, 65,536 is our own ceiling, and default_output is sent because it cuts answers at 256 tokens otherwise. Gemini: its own model entry. NVIDIA: the context window on its model cards, not tried at that length; its API takes max_tokens up to 1,048,576, 65,536 is our own ceiling. Ollama: the model's context window from its library page; Ollama sets no separate output limit. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
+ "_note": "Prices are list prices in USD per 1M tokens; each model's price_source says where and when it was checked, price_from is the entry npm run models:check compares it with, long (in a price or a baseline) is a second price for the whole request once its prompt is over that many tokens, cached and cache_write are the prices of prompt tokens read from or written to the provider's cache, and price_public: false marks one with no public list price. Models whose provider key env is unset are skipped.",
+ "_lanes_note": "lanes: each provider's own limits for a model, in tokens. Groq: its /v1/models, checked 2026-12-24. OpenRouter: its /api/v1/models entry for the same model without :free, checked 2026-12-24. tpm: the tokens a minute a free account gets, read from Groq's x-ratelimit-limit-tokens header on 2026-12-24 (for qwen3.8-27b the header says 8,000 but its refusals say 7,000, which is what counts); the variable named in tpm_env overrides it for a paid plan. Cloudflare: the context window on its model pages; it publishes no output limit, 65,536 is our own ceiling, and default_output is sent because it cuts answers at 256 tokens otherwise. Gemini: its own model entry. NVIDIA: the context window on its model cards, not tried at that length; its API takes max_tokens up to 1,048,576, 65,536 is our own ceiling. Ollama: the model's context window from its library page; Ollama sets no separate output limit. OpenAI, Anthropic, xAI: their model pages, checked 2026-12-27; the output limit of grok-4.7 is the default its Responses reference gives, and 65,536 for Gemini 4 and 131,072 for the new OpenRouter models are at or under what is published. no_tools: the provider takes tools for it only on another endpoint; tools_effort: the one thinking level at which it takes them; forced_tools: it accepts a tool_choice that forces a call. Pollinations publishes no limits, so its figures are a careful assumption. vision marks a lane whose model reads images, with the most tokens one image can cost there (Groq: 2,048 an image, its vision page; checked 2026-12-24).",
  "providers": {
   "groq": {
    "base_url": "https://api.groq.com/openai/v1",
@@ -18,7 +18,9 @@
   },
   "gemini": {
    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-   "key_env": "GEMINI_API_KEY"
+   "key_env": "GEMINI_API_KEY",
+   "trains_on_data": true,
+   "_note": "on a free key Google may use what it is sent to improve its products, so a key that stores nothing never reaches it unless KIF_GEMINI_PAID=1"
   },
   "nvidia": {
    "base_url": "https://integrate.api.nvidia.com/v1",
@@ -26,6 +28,26 @@
    "key_env": "NVIDIA_API_KEY",
    "timeout_ms": 45000,
    "_note": "NVIDIA NIM, free trial, best effort: it queues under load and a call can hang, so after timeout_ms the next model answers. A model the account has not enabled answers 404"
+  },
+  "openai": {
+   "base_url": "https://api.openai.com/v1",
+   "key_env": "OPENAI_API_KEY",
+   "max_tokens_as": "max_completion_tokens",
+   "drop": ["temperature", "top_p", "presence_penalty", "frequency_penalty"],
+   "_note": "paid, tried only against a stand-in. Its reference (read 2026-12-27): reasoning models refuse max_tokens and can refuse temperature and top_p"
+  },
+  "anthropic": {
+   "base_url": "https://api.anthropic.com/v1",
+   "key_env": "ANTHROPIC_API_KEY",
+   "format": "anthropic",
+   "drop": ["temperature", "top_p"],
+   "_note": "paid, tried only against a stand-in. Another format than the rest: src/upstream-anthropic.js"
+  },
+  "xai": {
+   "base_url": "https://api.x.ai/v1",
+   "key_env": "XAI_API_KEY",
+   "drop": ["presence_penalty", "frequency_penalty"],
+   "_note": "paid, tried only against a stand-in. Its reasoning guide (read 2026-12-27): stop and both penalties are a 400 on reasoning models; stops are matched here anyway"
   },
   "ollama": {
    "base_url": "http://localhost:11434/v1",
@@ -270,6 +292,338 @@
    }
   },
   {
+   "id": "intellect-4",
+   "tier": 2,
+   "licence": "MIT",
+   "min_output": 1024,
+   "price": { "in": 0.1, "out": 0.4 },
+   "price_from": ["openrouter", "prime-intellect/intellect-4"],
+   "price_source": "OpenRouter list price for prime-intellect/intellect-4, openrouter.ai/api/v1/models, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it: its free pool is shared and slow. It thinks first",
+   "upstream": { "openrouter": "prime-intellect/intellect-4:free" },
+   "lanes": {
+    "openrouter": { "context": 1048576, "max_output": 131072 }
+   }
+  },
+  {
+   "id": "glm-5.3",
+   "tier": 2,
+   "licence": "GLM-5.3 licence (not reviewed)",
+   "min_output": 1024,
+   "price": { "in": 0.45, "out": 2 },
+   "price_from": ["openrouter", "z-ai/glm-5.3"],
+   "price_source": "OpenRouter list price for z-ai/glm-5.3, openrouter.ai/api/v1/models, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it: its free pool is shared and slow. It thinks first. Cloudflare has it too, on a paid plan only",
+   "upstream": { "openrouter": "z-ai/glm-5.3:free" },
+   "lanes": {
+    "openrouter": { "context": 1048576, "max_output": 131072 }
+   }
+  },
+  {
+   "id": "gemma-4-31b-it",
+   "tier": 1,
+   "licence": "Apache-2.0",
+   "price": { "in": 0.069, "out": 0.116 },
+   "price_from": ["openrouter", "google/gemma-4-31b-it"],
+   "price_source": "OpenRouter list price for google/gemma-4-31b-it, openrouter.ai/api/v1/models, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it: its free pool is shared and slow. It reads images at the provider; that is not offered here, because no page says how many tokens an image can cost",
+   "upstream": { "openrouter": "google/gemma-4-31b-it:free" },
+   "lanes": {
+    "openrouter": { "context": 262144, "max_output": 32768 }
+   }
+  },
+  {
+   "id": "llama-3.3-70b-instruct",
+   "tier": 2,
+   "licence": "Llama 3.3 licence (not reviewed)",
+   "price": { "in": 0.293, "out": 2.253 },
+   "price_from": ["cloudflare", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"],
+   "price_source": "Cloudflare list price for @cf/meta/llama-3.3-70b-instruct-fp8-fast, its Workers AI pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "upstream": { "cloudflare": "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+   "lanes": {
+    "cloudflare": { "context": 24000, "max_output": 8192, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "llama-4-scout-17b-16e",
+   "tier": 1,
+   "licence": "Llama 4 licence (not reviewed)",
+   "price": { "in": 0.27, "out": 0.85 },
+   "price_from": ["cloudflare", "@cf/meta/llama-4-scout-17b-16e-instruct"],
+   "price_source": "Cloudflare list price for @cf/meta/llama-4-scout-17b-16e-instruct, its Workers AI pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "upstream": { "cloudflare": "@cf/meta/llama-4-scout-17b-16e-instruct" },
+   "lanes": {
+    "cloudflare": { "context": 131000, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "mistral-small-3.1-24b",
+   "tier": 1,
+   "licence": "not checked",
+   "price": { "in": 0.351, "out": 0.555 },
+   "price_from": ["cloudflare", "@cf/mistralai/mistral-small-3.1-24b-instruct"],
+   "price_source": "Cloudflare list price for @cf/mistralai/mistral-small-3.1-24b-instruct, its Workers AI pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "upstream": { "cloudflare": "@cf/mistralai/mistral-small-3.1-24b-instruct" },
+   "lanes": {
+    "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "qwen2.5-coder-32b",
+   "tier": 1,
+   "licence": "not checked",
+   "price": { "in": 0.66, "out": 1.0 },
+   "price_from": ["cloudflare", "@cf/qwen/qwen2.5-coder-32b-instruct"],
+   "price_source": "Cloudflare list price for @cf/qwen/qwen2.5-coder-32b-instruct, its Workers AI pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "upstream": { "cloudflare": "@cf/qwen/qwen2.5-coder-32b-instruct" },
+   "lanes": {
+    "cloudflare": { "context": 32768, "max_output": 8192, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "gemma-sea-lion-v4-27b-it",
+   "tier": 1,
+   "licence": "not checked",
+   "price": { "in": 0.351, "out": 0.555 },
+   "price_from": ["cloudflare", "@cf/aisingapore/gemma-sea-lion-v4-27b-it"],
+   "price_source": "Cloudflare list price for @cf/aisingapore/gemma-sea-lion-v4-27b-it, its Workers AI pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "upstream": { "cloudflare": "@cf/aisingapore/gemma-sea-lion-v4-27b-it" },
+   "lanes": {
+    "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "granite-4.0-h-micro",
+   "tier": 0,
+   "licence": "not checked",
+   "price": { "in": 0.017, "out": 0.112 },
+   "price_from": ["cloudflare", "@cf/ibm-granite/granite-4.0-h-micro"],
+   "price_source": "Cloudflare list price for @cf/ibm-granite/granite-4.0-h-micro, its Workers AI pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "upstream": { "cloudflare": "@cf/ibm-granite/granite-4.0-h-micro" },
+   "lanes": {
+    "cloudflare": { "context": 131000, "max_output": 65536, "default_output": 4096 }
+   }
+  },
+  {
+   "id": "gpt-6-luna",
+   "tier": 1,
+   "licence": "OpenAI API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 0.1, "out": 0.5, "cached": 0.01, "cache_write": 0.125, "long": { "over": 272000, "in": 0.2, "out": 0.75, "cached": 0.02, "cache_write": 0.25 } },
+   "price_from": ["openrouter", "openai/gpt-6-luna"],
+   "price_source": "OpenAI pricing page, short context; over 272,000 prompt tokens the whole request costs $0.2 in and $0.75 out, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Images are not offered here: no page read says how many tokens one can cost",
+   "upstream": { "openai": "gpt-6-luna" },
+   "lanes": {
+    "openai": { "context": 1050000, "max_output": 128000, "tools_effort": "none" }
+   }
+  },
+  {
+   "id": "gpt-6.1-terra",
+   "tier": 2,
+   "licence": "OpenAI API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 1, "out": 5, "cached": 0.05, "cache_write": 1.25, "long": { "over": 272000, "in": 2, "out": 7.5, "cached": 0.1, "cache_write": 2.5 } },
+   "price_from": ["openrouter", "openai/gpt-6.1-terra"],
+   "price_source": "OpenAI pricing page, short context; over 272,000 prompt tokens the whole request costs $2 in and $7.5 out, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Images are not offered here: no page read says how many tokens one can cost",
+   "upstream": { "openai": "gpt-6.1-terra" },
+   "lanes": {
+    "openai": { "context": 1050000, "max_output": 128000 }
+   }
+  },
+  {
+   "id": "gpt-6.2-sol",
+   "tier": 2,
+   "licence": "OpenAI API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 2, "out": 10, "cached": 0.1, "cache_write": 2.5, "long": { "over": 272000, "in": 4, "out": 15, "cached": 0.2, "cache_write": 5.0 } },
+   "price_from": ["openrouter", "openai/gpt-6.2-sol"],
+   "price_source": "OpenAI pricing page, short context; over 272,000 prompt tokens the whole request costs $4 in and $15 out, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Images are not offered here: no page read says how many tokens one can cost",
+   "upstream": { "openai": "gpt-6.2-sol" },
+   "lanes": {
+    "openai": { "context": 1050000, "max_output": 128000 }
+   }
+  },
+  {
+   "id": "gpt-6.3-astra",
+   "tier": 2,
+   "licence": "OpenAI API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 8, "out": 40, "cached": 0.4, "cache_write": 10.0, "long": { "over": 272000, "in": 16, "out": 60, "cached": 0.8, "cache_write": 20.0 } },
+   "price_from": ["openrouter", "openai/gpt-6.3-astra"],
+   "price_source": "OpenAI pricing page, short context; over 272,000 prompt tokens the whole request costs $16 in and $60 out, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Images are not offered here: no page read says how many tokens one can cost",
+   "upstream": { "openai": "gpt-6.3-astra" },
+   "lanes": {
+    "openai": { "context": 1050000, "max_output": 128000, "no_tools": true }
+   }
+  },
+  {
+   "id": "claude-haiku-5-5",
+   "tier": 1,
+   "licence": "Anthropic API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 0.1, "out": 0.5, "cached": 0.01, "cache_write": 0.125, "long": { "over": 100000, "in": 0.5, "out": 2.5, "cached": 0.05, "cache_write": 0.625 } },
+   "price_from": ["openrouter", "anthropic/claude-haiku-5.5"],
+   "price_source": "Claude pricing page; over 100,000 prompt tokens the whole request costs $0.5 in and $2.5 out, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Reached with the prefix; the bare name of a baseline stays with Auto",
+   "upstream": { "anthropic": "claude-haiku-5-5" },
+   "lanes": {
+    "anthropic": { "context": 1000000, "max_output": 128000, "default_output": 16384, "vision": true, "image_tokens_max": 4784, "forced_tools": true }
+   }
+  },
+  {
+   "id": "claude-sonnet-5-6",
+   "tier": 2,
+   "licence": "Anthropic API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 2, "out": 10, "cached": 0.1, "cache_write": 2.5 },
+   "price_from": ["openrouter", "anthropic/claude-sonnet-5.6"],
+   "price_source": "Claude pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Reached with the prefix; the bare name of a baseline stays with Auto",
+   "upstream": { "anthropic": "claude-sonnet-5-6" },
+   "lanes": {
+    "anthropic": { "context": 1000000, "max_output": 128000, "default_output": 16384, "vision": true, "image_tokens_max": 4784 }
+   }
+  },
+  {
+   "id": "claude-opus-5-6",
+   "tier": 2,
+   "licence": "Anthropic API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 4, "out": 20, "cached": 0.2, "cache_write": 5.0 },
+   "price_from": ["openrouter", "anthropic/claude-opus-5.6"],
+   "price_source": "Claude pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Reached with the prefix; the bare name of a baseline stays with Auto",
+   "upstream": { "anthropic": "claude-opus-5-6" },
+   "lanes": {
+    "anthropic": { "context": 1000000, "max_output": 128000, "default_output": 16384, "vision": true, "image_tokens_max": 4784 }
+   }
+  },
+  {
+   "id": "claude-fable-5-2",
+   "tier": 2,
+   "licence": "Anthropic API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 8, "out": 40, "cached": 0.2, "cache_write": 10.0 },
+   "price_from": ["openrouter", "anthropic/claude-fable-5.2"],
+   "price_source": "Claude pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Reached with the prefix; the bare name of a baseline stays with Auto. Anthropic keeps what it is sent for 30 days and refuses an account set to keep nothing",
+   "upstream": { "anthropic": "claude-fable-5-2" },
+   "lanes": {
+    "anthropic": { "context": 1000000, "max_output": 128000, "default_output": 16384, "vision": true, "image_tokens_max": 4784 }
+   }
+  },
+  {
+   "id": "claude-fable-5-1",
+   "tier": 2,
+   "licence": "Anthropic API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 10, "out": 50, "cached": 0.25, "cache_write": 12.5 },
+   "price_from": ["openrouter", "anthropic/claude-fable-5.1"],
+   "price_source": "Claude pricing page, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output. Reached with the prefix; the bare name of a baseline stays with Auto. claude-fable-5-2 is newer and costs less. Anthropic keeps what it is sent for 30 days and refuses an account set to keep nothing",
+   "upstream": { "anthropic": "claude-fable-5-1" },
+   "lanes": {
+    "anthropic": { "context": 1000000, "max_output": 128000, "default_output": 16384, "vision": true, "image_tokens_max": 4784 }
+   }
+  },
+  {
+   "id": "gemini-4-neon",
+   "tier": 2,
+   "licence": "Google Gemini API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 3, "out": 15, "cached": 0.15 },
+   "price_from": ["openrouter", "google/gemini-4-neon"],
+   "price_source": "Gemini API pricing page, paid tier; it has no free tier. From 2027-01-12 a write to its cache costs 1.25 times the input price. Checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It has no free tier, so it needs a paid key. Images are not offered here: no page read says how many tokens one can cost",
+   "upstream": { "gemini": "gemini-4-neon" },
+   "lanes": {
+    "gemini": { "context": 1048576, "max_output": 65536 }
+   }
+  },
+  {
+   "id": "gemini-4-carbon",
+   "tier": 2,
+   "licence": "Google Gemini API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 4, "out": 20, "cached": 0.2 },
+   "price_from": ["openrouter", "google/gemini-4-carbon"],
+   "price_source": "Gemini API pricing page, paid tier; it has no free tier. From 2027-01-12 a write to its cache costs 1.25 times the input price. Checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It has no free tier, so it needs a paid key. Images are not offered here: no page read says how many tokens one can cost",
+   "upstream": { "gemini": "gemini-4-carbon" },
+   "lanes": {
+    "gemini": { "context": 1048576, "max_output": 65536 }
+   }
+  },
+  {
+   "id": "grok-4.7",
+   "tier": 2,
+   "licence": "xAI API terms (closed model)",
+   "paid": true,
+   "reasoning": true,
+   "min_output": 1024,
+   "price": { "in": 2, "out": 6, "cached": 0.5, "long": { "over": 199999, "in": 4, "out": 12, "cached": 1 } },
+   "price_from": ["openrouter", "x-ai/grok-4.7"],
+   "price_source": "xAI models page; from 200,000 prompt tokens the whole request costs $4 in and $12 out, checked 2026-12-27",
+   "named_only": true,
+   "_note": "answers only when a caller names it, and costs money: Auto never picks it. It thinks first, so it is always given at least min_output",
+   "upstream": { "xai": "grok-4.7" },
+   "lanes": {
+    "xai": { "context": 500000, "max_output": 128000 }
+   }
+  },
+  {
    "id": "openai-fast",
    "tier": 0,
    "licence": "Pollinations provider terms (keyless)",
@@ -325,20 +679,24 @@
  "baselines": {
   "claude-opus-5-5": {
    "in": 4,
-   "out": 20
+   "out": 20,
+   "cached": 0.2
   },
   "claude-sonnet-5-5": {
    "in": 2,
-   "out": 10
+   "out": 10,
+   "cached": 0.1
   },
   "claude-haiku-5-5": {
    "in": 0.1,
    "out": 0.5,
-   "long": { "over": 100000, "in": 0.5, "out": 2.5 }
+   "cached": 0.01,
+   "long": { "over": 100000, "in": 0.5, "out": 2.5, "cached": 0.05 }
   },
   "claude-fable-5-2": {
    "in": 8,
-   "out": 40
+   "out": 40,
+   "cached": 0.2
   }
  },
  "default_baseline": "claude-sonnet-5-5",

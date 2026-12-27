@@ -434,12 +434,12 @@ async function scores() {
   $('scores').querySelector('tbody').replaceChildren(...(r.data.length ? r.data.map(m => row(m.model, m.picked, m.compared, Math.round(100 * m.picked / m.compared) + '%')) : [row('No comparisons yet.', '', '', '')]));
 }
 // Blind compare: the same messages go to two models. The chosen model is one of them, or two are drawn; which side each is on
-// is drawn too. The picked answer becomes part of the chat. Until then the page stays busy.
+// is drawn too; a paid model takes part only when it was chosen. The picked answer becomes part of the chat. Until then the page stays busy.
 async function compare(text) {
   if (busy()) return;
-  const all = [...$('model').options].map(o => o.value).filter(v => !isAuto(v)), draw = l => l.splice(Math.floor(Math.random() * l.length), 1)[0];
+  const all = [...$('model').options].filter(o => !o.dataset.paid).map(o => o.value).filter(v => !isAuto(v)), draw = l => l.splice(Math.floor(Math.random() * l.length), 1)[0];
   if (all.length < 2) return status('A comparison needs two models that are available.', true);
-  const mine = isAuto($('model').value) ? draw(all) : all.splice(all.indexOf($('model').value), 1)[0], two = [mine, draw(all)]; if (Math.random() < 0.5) two.reverse();
+  const chosen = $('model').value, mine = isAuto(chosen) ? draw(all) : chosen, two = [mine, draw(all.filter(v => v !== mine))]; if (Math.random() < 0.5) two.reverse();
   messages.push({ role: 'user', content: text }); const asked = add('user', text); $('msg').value = ''; $('go').disabled = true; calm(); status('Two models are answering…');
   const free = () => { $('go').disabled = false; $('msg').focus(); };
   const got = await Promise.all(two.map(async model => {
@@ -611,7 +611,7 @@ $('picture').addEventListener('click', async () => {
 $('scores').addEventListener('toggle', scores);
 
 fetch('/api/config').then(r => r.json()).then(c => {
-  for (const m of c.models.filter(m => m.live)) $('model').append(new Option(m.id.replace(/^[^/]+\//, ''), m.id));
+  for (const m of c.models.filter(m => m.live)) { const o = new Option(m.id.replace(/^[^/]+\//, '') + (m.paid ? ' (paid)' : ''), m.id); if (m.paid) o.dataset.paid = '1'; $('model').append(o); }
   syncStream(); python = c.python; $('guest').hidden = !c.guest; $('picture').hidden = !c.images;
 }).catch(() => status('Model list unavailable; Auto still works.', true));
 reset(); open();

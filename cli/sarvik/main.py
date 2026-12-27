@@ -205,9 +205,11 @@ def agree(a, plan):
 def setup(a):
     url, k = signed_in()
     url = api.clean_url(url)
-    ids = {m['id']: (m['kif'].get('limits') or {}).get('context') for m in api.call(url, '/v1/models', k)['data']}
-    # the router may pick any of them, so its window is the smallest; a model with a tiny one is only a last resort
-    ids[agents.AUTO] = min((n for n in ids.values() if n and n >= 100_000), default=100_000)
+    models = api.call(url, '/v1/models', k)['data']
+    ids = {m['id']: (m['kif'].get('limits') or {}).get('context') for m in models}
+    # the router may pick any model of its ladder, so its window is the smallest there; one with a tiny window is only a last resort
+    ladder = next((m['kif'].get('ladder') for m in models if m['id'] == agents.AUTO), None) or ids
+    ids[agents.AUTO] = min((n for n in map(ids.get, ladder) if n and n >= 100_000), default=100_000)
     plan = agents.plan_setup(a.agent, url, ids, k)
     print(f'To send {a.agent} through {url}:')
     agree(a, plan)

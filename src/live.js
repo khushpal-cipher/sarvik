@@ -24,14 +24,14 @@ export const RULE = [
 // stop sequence. An error carries released, and partial: what the model had said, which the provider may bill.
 // hold: nothing is released, the answer is only read as it comes, with the limits of a call that is not streamed.
 export async function liveAttempt({ m, sent, timer, stops, check, onRelease, write, hold = false }) {
-  const calls = [];
+  const calls = [], thoughts = [];
   let sm = null;
   let text = '', held = '', said = '', released = false, bad = hold, clock = null, finish = null, lane, base = {};
   const release = () => {
     clearTimeout(clock);
     released = true;
     onRelease(lane);
-    write({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: held }, finish_reason: null }] });
+    write({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: held, ...(thoughts.length && { thinking_blocks: thoughts }) }, finish_reason: null }] });
   };
   const look = () => { if (!released && !bad && !(bad = !!check(text))) release(); };
   const add = piece => {
@@ -45,11 +45,12 @@ export async function liveAttempt({ m, sent, timer, stops, check, onRelease, wri
   };
   try {
     const got = await streamModel(m, sent, timer, l => { // a held call can be made again: it starts from nothing
-      lane = l; sm = stops.length ? matcher(stops) : null; text = held = said = ''; finish = null; calls.length = 0;
+      lane = l; sm = stops.length ? matcher(stops) : null; text = held = said = ''; finish = null; calls.length = thoughts.length = 0;
     }, c => {
       base = { id: c.id, object: 'chat.completion.chunk', created: c.created, model: m.id };
       const ch = c.choices[0], d = ch.delta ?? {};
       said += (d.reasoning ?? d.reasoning_content ?? '') + (d.content ?? '');
+      thoughts.push(...d.thinking_blocks ?? []); // they come before the first text, so before anything is released
       add(d.content && sm ? sm.push(d.content) : d.content);
       if (sm?.hit) return false;
       for (const [i, t] of (d.tool_calls ?? []).entries()) {
@@ -63,7 +64,7 @@ export async function liveAttempt({ m, sent, timer, stops, check, onRelease, wri
     add(sm && !sm.hit ? sm.end() : '');
     const tools = sm?.hit ? [] : calls.filter(Boolean); // they would have come after the stop
     const resp = { id: got.id, object: 'chat.completion', created: got.created, model: m.id, usage: got.usage ?? undefined, choices: [{ index: 0,
-      message: { role: 'assistant', content: text || null, ...(tools.length && { tool_calls: tools }) },
+      message: { role: 'assistant', content: text || null, ...(thoughts.length && { thinking_blocks: thoughts }), ...(tools.length && { tool_calls: tools }) },
       finish_reason: sm?.hit ? 'stop' : finish, ...(sm?.hit && { stop_reason: sm.hit }) }] };
     return { resp: Object.defineProperty(resp, 'lane', { value: lane }), released, said, cut: !!got.cut };
   } catch (e) {
@@ -81,7 +82,8 @@ export function sendRest(sink, c) {
 }
 export const sendTail = (sink, c, kif) => sink.close({ id: c.id, object: 'chat.completion.chunk', created: c.created, model: c.model, choices: [], usage: c.usage, kif });
 export function sendWhole(sink, c) {
-  sink.write(chunk(c, { role: 'assistant', content: c.choices[0].message.content ?? '' }));
+  const m = c.choices[0].message;
+  sink.write(chunk(c, { role: 'assistant', content: m.content ?? '', ...(m.thinking_blocks && { thinking_blocks: m.thinking_blocks }) }));
   sendRest(sink, c);
   sendTail(sink, c, { ...c.kif, stream: BUFFERED });
 }

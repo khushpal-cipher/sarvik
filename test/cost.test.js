@@ -62,3 +62,12 @@ test('tests sent with a code request are run on the answer: only then is the sav
     assert.deepEqual([row.form_ok, row.correct_checked, row.saved_usd], [1, 1, r.kif.saved_usd]);
   } finally { up.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('GPT-6.3 Astra and Grok 4.7: the whole request costs the second price once the prompt is over the limit', async () => {
+  const { cost } = await import('../src/ledger.js'), { callMax } = await import('../src/pipeline.js');
+  const usd = (id, tin, extra) => +cost(price[id], tin, 1000, extra).toFixed(8);
+  assert.deepEqual([usd('gpt-6.3-astra', 272_000), usd('gpt-6.3-astra', 272_001)], [2.216, 4.412016]);
+  assert.deepEqual([usd('grok-4.7', 199_999), usd('grok-4.7', 200_000)], [0.405998, 0.812]);
+  assert.equal(usd('gpt-6.3-astra', 300_000, { cached: 200_000 }), +(1.6 + 0.16 + 0.06).toFixed(8));
+  assert.ok(callMax(price['gpt-6.3-astra'], { messages: [{ role: 'user', content: 'x'.repeat(300_000) }], max_tokens: 1000 }) > 6, 'a hold counts the dearer price');
+});

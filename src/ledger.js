@@ -14,16 +14,20 @@ export function sessionId(body, ctx) {
 }
 
 // Tokens times published price (USD per 1M), nothing modelled. Rounded to 8 decimals where it is summed.
-export const cost = (price, tin, tout) => tin * price.in / 1e6 + tout * price.out / 1e6;
+// long: the prices of the whole call once its prompt is over so many tokens. cached and written: the part of tin that came
+// from the provider's prompt cache or went into it, which some models price apart.
+export const cost = (price, tin, tout, { cached = 0, written = 0 } = {}) => {
+  const p = price.long && tin > price.long.over ? price.long : price;
+  return ((tin - cached - written) * p.in + cached * (p.cached ?? p.in) + written * (p.cache_write ?? p.in)) / 1e6 + tout * p.out / 1e6;
+};
 export const r8 = x => Math.round(x * 1e8) / 1e8;
 
 // attempts: every model call made for this request (classifier, failed tries, judge), each {price, tin, tout}.
 // final: tokens of the answer actually returned. Baseline prices the final answer only.
 // correct: a real check said the answer is right (gates.js). Only then is the difference a proven saving.
 export function settle({ attempts, final, baseline, factor = 1, correct, cacheHit }) {
-  const actual = cacheHit ? 0 : r8(attempts.reduce((s, a) => s + cost(a.price, a.tin, a.tout), 0));
-  const { long } = baseline, list = long && final.tin * factor > long.over ? long : baseline; // a second price for long prompts, for the whole call
-  const base = r8(cost(list, final.tin * factor, final.tout * factor));
+  const actual = cacheHit ? 0 : r8(attempts.reduce((s, a) => s + cost(a.price, a.tin, a.tout, a), 0));
+  const base = r8(cost(baseline, final.tin * factor, final.tout * factor, final));
   return { actual, baseline: base, saved: correct ? r8(base - actual) : 0 };
 }
 

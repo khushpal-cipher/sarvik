@@ -82,7 +82,7 @@ test('with anthropic-version the model list and one model come back in the Anthr
 // ---- item 15: unknown model names ----
 test('an unknown model name is a 404 with no upstream call; a Claude name is answered and says it was substituted', async () => {
   const n = bodies.length;
-  for (const model of ['grok-4.7', 'kif/not-a-model', 'gpt-4o']) {
+  for (const model of ['grok-9', 'kif/not-a-model', 'gpt-4o']) {
     const r = await chat({ model, ...ask('hi') }), { error } = await r.json();
     assert.deepEqual([r.status, error.code, error.param, error.type], [404, 'model_not_found', 'model', 'invalid_request_error'], model);
     assert.match(error.message, /\/v1\/models/);
@@ -101,9 +101,9 @@ test('an unknown model name is a 404 with no upstream call; a Claude name is ans
 test('KIF_UNKNOWN_MODEL=auto answers an unknown name as before, and still says so', async () => {
   process.env.KIF_UNKNOWN_MODEL = 'auto';
   try {
-    const r = await chat({ model: 'grok-4.7', ...ask('hi') });
+    const r = await chat({ model: 'grok-9', ...ask('hi') });
     assert.equal(r.status, 200);
-    assert.match(r.headers.get('x-kif-warning'), /grok-4\.7/);
+    assert.match(r.headers.get('x-kif-warning'), /grok-9/);
   } finally { delete process.env.KIF_UNKNOWN_MODEL; }
 });
 

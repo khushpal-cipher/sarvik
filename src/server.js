@@ -375,12 +375,12 @@ const liveFor = a => available(undefined, undefined, keysFor(a.team)); // what t
 function modelInfo(id, live) {
   const bare = bareModel(id), base = { object: 'model', created: 0, owned_by: SLUG };
   if (bare === 'auto') return { id: MODEL_PREFIX + 'auto', ...base, kif: { router: true, task_policy: POLICY,
-    ladder: [...live].sort((x, y) => x.tier - y.tier).map(m => MODEL_PREFIX + m.id) } };
+    ladder: live.filter(m => !m.named_only).sort((x, y) => x.tier - y.tier).map(m => MODEL_PREFIX + m.id) } };
   const m = config().models.find(x => x.id === bare);
   if (!m) return null;
   const l = live.find(x => x.id === bare);
   return { id: MODEL_PREFIX + m.id, ...base, kif: { tier: m.tier, licence: m.licence,
-    price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false,
+    price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false, ...(m.price.long && { long_prompt_price_usd_per_mtok: { over_tokens: m.price.long.over, input: m.price.long.in, output: m.price.long.out } }),
     limits: limitsOf(l ?? m), reasoning_effort: m.reasoning ? ['low', 'medium', 'high'] : [], live: !!l,
     endpoints: (l?.providers ?? []).map(p => ({ lane: p.name, upstream_model: p.model })) } }; // never p.key
 }
@@ -393,7 +393,7 @@ export function publicConfig() {
   const cfg = config(), live = available(), lanes = new Set(live.flatMap(m => m.providers.map(p => p.name)));
   return {
     models: [...cfg.models].sort((a, b) => a.tier - b.tier).map(m => ({ id: MODEL_PREFIX + m.id, tier: m.tier, licence: m.licence,
-      price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false, reasoning: !!m.reasoning, live: live.some(x => x.id === m.id) })),
+      price_usd_per_mtok: { input: m.price.in, output: m.price.out }, price_source: m.price_source ?? null, price_public: m.price_public !== false, reasoning: !!m.reasoning, paid: !!m.paid, live: live.some(x => x.id === m.id) })),
     task_policy: POLICY,
     providers: Object.entries(cfg.providers).map(([name, p]) => ({ name, live: lanes.has(name),
       keyless: !p.key_env && !p.url_env, enabled_by: p.key_env ?? p.url_env ?? null, // the variable's name, never its value

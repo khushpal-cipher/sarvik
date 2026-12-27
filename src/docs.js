@@ -187,6 +187,15 @@ ${table(['You send', 'What happens'], [
   [c(`${H}baseline: <model>`), 'The baseline the saving is measured against, if it is one of the baselines in models.json.'],
 ])}
 <p>A pinned model with no configured provider starts at the cheapest live model of at least its tier, and ${c('fallback')} says so. A request with an image goes only to a provider lane marked ${c('"vision": true')} in models.json (Groq's lane of qwen3.8-27b, or gemma3:4b in a local Ollama); if none is live, it is a ${c('400')}. A pinned model that cannot read images is replaced by the cheapest one that can, with ${c('fallback.reason: needs_vision')}; under ${c(H + 'gate: strict')} it is a ${c('400')} instead.</p>
+${h2('paid', 'Paid models')}
+<p>With ${c('OPENAI_API_KEY')}, ${c('ANTHROPIC_API_KEY')}, ${c('XAI_API_KEY')} or a paid ${c('GEMINI_API_KEY')} the gateway also reaches the models of those companies, and only when a request names one: Auto never picks them and never falls back to them. These connections have been tried only against a stand-in, not against the real providers.</p>
+<ul>
+  <li>A field the provider refuses, such as ${c('temperature')} on OpenAI's and Anthropic's, is left out, and ${c(H + 'warning')} says so.</li>
+  <li>Newer Claude models refuse a ${c('tool_choice')} that forces a call; it is sent as an instruction instead. ${c('gpt-6.3-astra')} takes no tools here: OpenAI offers them for it only on another endpoint.</li>
+  <li>A request to ${c('/v1/messages')} for a Claude model goes on as written, with its cache marks and signed thinking.</li>
+  <li>Prompt tokens read from the provider's cache, and prompts over a model's long-prompt limit, are counted at their own prices.</li>
+  <li>On a free key Google may use what it is sent to improve its products. A key that stores nothing is refused there with a ${c('403')} until ${c('KIF_GEMINI_PAID=1')} says the key is a paid one.</li>
+</ul>
 ${h2('router', 'How auto picks a tier')}
 <p>The first model is chosen in this order: the ${c(H + 'model')} header, a pinned ${c(M + '<id>')}, the task map, then the router. The task map is ${c('task-policy.json')}:</p>
 ${pre(`

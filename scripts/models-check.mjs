@@ -44,7 +44,7 @@ export function compare(cfg, lists) {
     const got = lists.openrouter['anthropic/' + id.replace(/-(\d+)-(\d+)$/, '-$1.$2')];
     if (!got) { bad.push(`gone: baseline ${id}, openrouter does not list it`); continue; }
     price('baseline ' + id, b, got, 'openrouter');
-    const here = JSON.stringify(b.long ?? null), there = JSON.stringify(got.long ?? null);
+    const { over, in: tin, out } = b.long ?? {}, here = JSON.stringify(b.long ? { over, in: tin, out } : null), there = JSON.stringify(got.long ?? null);
     if (here !== there) bad.push(`price: baseline ${id}, the price for long prompts is ${here} here and ${there} on openrouter`);
   }
   const known = new Set(cfg.models.flatMap(m => [...Object.values(m.upstream), m.price_from?.[1]]));

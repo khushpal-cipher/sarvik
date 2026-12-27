@@ -36,6 +36,16 @@
     <h2>Organisations</h2>
     <div class="wrap"><table id="orgs"></table></div>
 
+    <h2>Plans</h2>
+    <form id="plan">
+      <div><label for="plname">Plan name</label><input id="plname" required maxlength="60"></div>
+      <div><label for="plfee">Monthly fee, USD</label><input id="plfee" type="number" min="0" step="any" required></div>
+      <div><label for="plinc">Use included, USD a month</label><input id="plinc" type="number" min="0" step="any" required></div>
+      <div><label for="plover">Most past the plan, USD (empty for no bound)</label><input id="plover" type="number" min="0" step="any"></div>
+      <button type="submit">Save plan</button>
+    </form>
+    <div class="wrap"><table id="plans"></table></div>
+
     <section id="detail" hidden>
       <h2 id="dname"></h2>
       <form id="member">
@@ -62,6 +72,42 @@
       <div class="wrap"><table id="members"></table></div>
       <div class="wrap" id="invited"><table id="invites"></table></div>
       <div class="wrap" id="provided"><table id="providers"></table></div>
+
+      <h3>Plan and credit</h3>
+      <p id="bill"></p>
+      <form id="terms">
+        <div><label for="tplan">Plan</label><select id="tplan"></select></div>
+        <div><label for="tover">Go on past the plan, USD a month (0 stops there)</label><input id="tover" type="number" min="0" step="any"></div>
+        <div><label for="tcom">Commission on proven savings, %</label><input id="tcom" type="number" min="0" max="100" step="any"></div>
+        <button type="submit">Save plan and limits</button>
+      </form>
+      <form id="credit">
+        <div><label for="cusd">Add credit, USD (below 0 corrects)</label><input id="cusd" type="number" step="any" required></div>
+        <div><label for="cnote">Note</label><input id="cnote" maxlength="200"></div>
+        <button type="submit">Add credit</button>
+      </form>
+      <form id="topup">
+        <div><label for="ubelow">Top up when credit is below, USD (empty for never)</label><input id="ubelow" type="number" min="0" step="any"></div>
+        <div><label for="uadd">Add, USD</label><input id="uadd" type="number" min="0.01" step="any"></div>
+        <div><label for="umax">At most, USD a month</label><input id="umax" type="number" min="0.01" step="any"></div>
+        <button type="submit">Save top-up rule</button>
+      </form>
+      <div class="wrap"><table id="credits"></table></div>
+
+      <h3>Statements</h3>
+      <form id="buyer">
+        <div><label for="bname">Name on the statement</label><input id="bname" maxlength="300"></div>
+        <div><label for="baddr">Address</label><input id="baddr" maxlength="300"></div>
+        <div><label for="btax">Tax number</label><input id="btax" maxlength="300"></div>
+        <div><label for="brev">Tax</label><select id="brev"><option value="">Charged at the gateway's rate</option><option value="1">Reverse charge</option></select></div>
+        <button type="submit">Save billing details</button>
+      </form>
+      <form id="stmt">
+        <div><label for="smonth">Month</label><input id="smonth" type="month" pattern="20\d\d-\d\d" required></div>
+        <button type="submit">Open the PDF</button>
+        <button type="button" id="send">Give it a number and fix it</button>
+      </form>
+      <div class="wrap"><table id="statements"></table></div>
     </section>
   </div>
 </main>
@@ -92,7 +138,9 @@ function table(el, head, rows, empty) {
 async function load() {
   if (!sessionStorage.getItem('kif_admin')) return;
   try {
-    const { data } = await api('/api/orgs');
+    const { data } = await api('/api/orgs'), plans = (await api('/api/plans')).data;
+    table($('plans'), [['Plan'], ['Monthly fee', 1], ['Included', 1], ['Most past the plan', 1]], plans.map(p => [p.name, usd(p.monthly_fee_usd), usd(p.included_usd), p.max_over_usd == null ? 'no bound' : usd(p.max_over_usd)]), 'No plans yet. Without one, only the caps above hold.');
+    $('tplan').replaceChildren(new Option('No plan', ''), ...plans.map(p => new Option(p.name, p.name)));
     $('app').hidden = false; $('login').hidden = true;
     table($('orgs'), [['Organisation'], ['Members', 1], ['Monthly cap', 1], ['Spent this month', 1]], data.map(o => {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = o.name; b.addEventListener('click', () => open(o.name));
@@ -116,11 +164,38 @@ async function open(name) {
   table($('providers'), [['Own provider key'], ['Stored'], ['Remove']], o.provider_keys.map(k => [k.provider, new Date(k.created).toLocaleString(),
     act(`Remove the ${k.provider} key`, `Remove ${o.name}'s own ${k.provider} key? Their calls to ${k.provider} go out on the gateway's key from then on, if it has one.`,
       () => api(`/api/orgs/${encodeURIComponent(o.name)}/provider-keys/${k.provider}`, null, 'DELETE'), `Removed the ${k.provider} key.`)]), '');
+  await bills(o.name);
   $('invited').hidden = !o.invites.length;
   table($('invites'), [['Invited'], ['Monthly budget', 1], ['Link works until'], ['Withdraw']], o.invites.map(i => [i.person, usd(i.monthly_cap_usd), new Date(i.expires).toLocaleString(),
     act(`Withdraw ${i.person}`, `Withdraw the invite for ${i.person}? The link stops working at once.`,
       () => api(`/api/orgs/${encodeURIComponent(o.name)}/invites/${i.id}`, null, 'DELETE'), `Withdrew the invite for ${i.person}.`)]), '');
 }
+async function bills(name) {
+  const b = await api(`/api/orgs/${encodeURIComponent(name)}/billing`), u = b.top_up, x = b.buyer;
+  $('bill').textContent = [b.plan ? `On ${b.plan.name}: ${usd(b.used_usd)} used of ${usd(b.plan.included_usd)} this month${b.over_usd ? `, ${usd(b.over_usd)} past the plan` : ''}.` : 'No plan.',
+    'from_next_month' in b && (b.from_next_month ? `From next month: ${b.from_next_month.name}.` : 'The plan ends with this month.'), `Credit: ${usd(b.credit_usd)}.`,
+    u && (u.stopped ? 'Top-up has stopped after 3 refused payments; save the rule again to restart it.' : `Below ${usd(u.below_usd)} it tops up ${usd(u.add_usd)}, at most ${usd(u.month_max_usd)} a month.`),
+    b.payments && 'Payments are a stand-in: no money moves.'].filter(Boolean).join(' ');
+  $('tplan').value = (b.from_next_month ?? ('from_next_month' in b ? null : b.plan))?.name ?? ''; $('tplan').dataset.was = $('tplan').value;
+  $('tover').value = b.over_limit_usd; $('tcom').value = b.commission_pct;
+  $('ubelow').value = u?.below_usd ?? ''; $('uadd').value = u?.add_usd ?? ''; $('umax').value = u?.month_max_usd ?? '';
+  $('bname').value = x.name ?? ''; $('baddr').value = x.address ?? ''; $('btax').value = x.tax_number ?? ''; $('brev').value = x.reverse_charge ? '1' : '';
+  table($('credits'), [['Credit'], ['Amount', 1], ['Note'], ['When']], b.credit_rows.map(r => [r.kind, usd(r.amount_usd), r.note ?? '', new Date(r.created).toLocaleString()]), 'No credit yet.');
+  table($('statements'), [['Sent statement'], ['Month'], ['Sent'], ['Open']], b.statements.map(s => { const o = document.createElement('button'); o.type = 'button'; o.textContent = `Open ${s.month}`; o.addEventListener('click', () => pdf(s.month)); return [String(s.number).padStart(6, '0'), s.month, new Date(s.sent).toLocaleString(), o]; }), 'None sent yet.');
+}
+// the admin key goes in a header, so the PDF is fetched and shown from here
+async function pdf(month) {
+  const tab = window.open('', '_blank');
+  try {
+    const r = await fetch(`/api/orgs/${encodeURIComponent(current)}/statements/${month}.pdf`, { headers: { 'x-admin-key': sessionStorage.getItem('kif_admin') || '' } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message ?? 'Request failed (' + r.status + ').');
+    const u = URL.createObjectURL(await r.blob()); if (tab) tab.location = u; else location.href = u; status('');
+  } catch (e) { tab?.close(); status(e.message, true); }
+}
+const billForm = (id, path, body, done) => $(id).addEventListener('submit', async e => {
+  e.preventDefault();
+  try { await api(path === 'plans' ? '/api/plans' : `/api/orgs/${encodeURIComponent(current)}/${path}`, body()); if (id === 'plan' || id === 'credit') $(id).reset(); await load(); status(done); } catch (err) { status(err.message, true); }
+});
 // a button that asks first, acts, then reloads the page's figures
 function act(label, question, run, done) {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
@@ -177,6 +252,18 @@ $('provider').addEventListener('submit', async e => {
   const name = $('pname').value;
   try { await api(`/api/orgs/${encodeURIComponent(current)}/provider-keys/${name}`, { key: $('pkey').value }, 'PUT'); $('provider').reset(); await load(); status(`Stored the ${name} key for ${current}.`); }
   catch (err) { status(err.message, true); }
+});
+const num = id => $(id).value === '' ? null : Number($(id).value);
+billForm('plan', 'plans', () => ({ name: $('plname').value, monthly_fee_usd: num('plfee'), included_usd: num('plinc'), max_over_usd: num('plover') }), 'Saved the plan. Organisations already on it keep the figures they had.');
+billForm('terms', 'billing', () => ({ ...($('tplan').value !== $('tplan').dataset.was && { plan: $('tplan').value || null }), over_limit_usd: num('tover'), commission_pct: num('tcom') ?? 0 }), 'Saved the plan and limits.');
+billForm('credit', 'credit', () => ({ usd: num('cusd'), note: $('cnote').value }), 'Added the credit.');
+billForm('topup', 'billing', () => ({ top_up: $('ubelow').value === '' ? null : { below_usd: num('ubelow'), add_usd: num('uadd'), month_max_usd: num('umax') } }), 'Saved the top-up rule.');
+billForm('buyer', 'billing', () => ({ buyer: { name: $('bname').value, address: $('baddr').value, tax_number: $('btax').value, reverse_charge: !!$('brev').value } }), 'Saved the billing details.');
+$('stmt').addEventListener('submit', e => { e.preventDefault(); pdf($('smonth').value); });
+$('send').addEventListener('click', async () => {
+  const month = $('smonth').value; if (!$('stmt').reportValidity()) return;
+  if (!confirm(`Give ${current}'s statement for ${month} the next number? It can never change after that. Nothing is e-mailed.`)) return;
+  try { const s = await api(`/api/orgs/${encodeURIComponent(current)}/statements`, { month }); await load(); status(`The statement for ${month} is number ${s.number}.`); } catch (e) { status(e.message, true); }
 });
 fetch('/api/config').then(r => r.json()).then(c => $('pname').append(...c.providers.filter(p => p.org_key).map(p => new Option(p.name))));
 load();

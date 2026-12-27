@@ -31,7 +31,7 @@ export async function search(a, { query, limit = 5, since }) {
   if (since != null && !Object.hasOwn(FRESH, since)) throw err(400, `since must be ${Object.keys(FRESH).join(', ')}`, 'invalid_request');
 
   const price = Math.max(0, Number(process.env.KIF_SEARCH_USD) || 0), t0 = Date.now(); // 0 on a free plan
-  const hold = price && reserve(a.personId, a.personCap, price, holdTtlMs(), t0, { team: a.team, cap: a.orgCap }, { id: a.keyId, cap: a.monthlyCap });
+  const hold = price && reserve(a.personId, a.personCap, price, holdTtlMs(), t0, { team: a.team, cap: a.orgCap, room: a.room }, { id: a.keyId, cap: a.monthlyCap });
   if (hold && !hold.id) throw err(429, `a search costs $${price}, and the monthly limit of this ${hold.scope} does not allow it`, 'quota_exceeded');
   let results = null, why = 'could not be reached';
   try {

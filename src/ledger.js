@@ -1,6 +1,7 @@
 import { db } from './db.js';
 import { costByTag } from './status.js';
 import { createHash } from 'node:crypto';
+import { settled } from './billing.js';
 // The ledger never holds a customer name: the team is stored as a short hash, like the key id.
 export const personId = (team, person) => 'p_' + createHash('sha256').update(team + '\0' + person).digest('hex').slice(0, 12);
 export const teamId = team => team == null ? null : 't_' + createHash('sha256').update(String(team)).digest('hex').slice(0, 12);
@@ -31,12 +32,19 @@ export function settle({ attempts, final, baseline, factor = 1, correct, cacheHi
   return { actual, baseline: base, saved: correct ? r8(base - actual) : 0 };
 }
 
+// The row and what it takes from an organisation's credit (billing.js) are written together or not at all.
 export function record(r) {
-  db.prepare(`insert into requests (ts,team,key_id,tags,requested_model,baseline_model,tier_path,served_model,gates,
+  const ts = Date.now();
+  db.exec('savepoint ledger_row');
+  try { const id = insert({ ts, ...r }); settled(r.team, ts, id); db.exec('release ledger_row'); }
+  catch (e) { db.exec('rollback to ledger_row; release ledger_row'); throw e; }
+}
+function insert(r) {
+  return Number(db.prepare(`insert into requests (ts,team,key_id,tags,requested_model,baseline_model,tier_path,served_model,gates,
     tokens_in,tokens_out,actual_usd,cash_usd,baseline_usd,saved_usd,cache_hit,form_ok,correct_checked,escalations,gate_failed,latency_ms,upstream_ms,features,route_reason,correlation_id,attempts,person_id,sources,endpoint,tool_trail,compression,tokens_est,session_id)
     values (:ts,:team,:key_id,:tags,:requested_model,:baseline_model,:tier_path,:served_model,:gates,
     :tokens_in,:tokens_out,:actual_usd,0,:baseline_usd,:saved_usd,:cache_hit,:form_ok,:correct_checked,:escalations,:gate_failed,:latency_ms,:upstream_ms,:features,:route_reason,:correlation_id,:attempts,:person_id,:sources,:endpoint,:tool_trail,:compression,:tokens_est,:session_id)`)
-    .run({ ts: Date.now(), correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, tokens_est: null, session_id: null, correct_checked: 0, ...r });
+    .run({ correlation_id: null, attempts: null, person_id: null, sources: null, endpoint: null, tool_trail: null, compression: null, tokens_est: null, session_id: null, correct_checked: 0, ...r }).lastInsertRowid);
 }
 
 // Two levels: form_ok (complete, valid, compiles) and correct_checked (a real check says the answer is right). A saving
@@ -63,7 +71,7 @@ export const orgSpent = (team, since = monthStart()) =>
 // Check and hold under the write lock (BEGIN IMMEDIATE), so two requests, even from two processes on one
 // ledger, can never both take the same remaining budget. Holds older than ttl belong to a request that died
 // before settling; they stop counting and are cleared. The person (pid, cap), org { team, cap } and key { id, cap }
-// are checked together; a cap of null is no cap. The hold names all three, so it counts wherever a cap is looked at next.
+// are checked together; a cap of null is no cap. org.room (billing.js) is what a plan and credit leave. The hold names all three, so it counts wherever a cap is looked at next.
 export function reserve(pid, cap, amount, ttl, now = Date.now(), org = null, key = null) {
   db.exec('begin immediate');
   try {
@@ -74,6 +82,10 @@ export function reserve(pid, cap, amount, ttl, now = Date.now(), org = null, key
       if (max == null) continue;
       const u = used(scope, id, ttl, now), left = Math.max(0, max - u.spent - u.held);
       if (left < least.left) least = { left, scope, held: u.held };
+    }
+    if (org?.room) {
+      const { held } = used('org', team, ttl, now), left = org.room.left(held, now);
+      if (left < least.left) least = { left, scope: 'account', held };
     }
     // the reads and the insert share one write lock, so no other hold can land between them
     const out = amount <= least.left

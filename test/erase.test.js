@@ -125,7 +125,7 @@ test('the export holds what the delete would remove, no secret, no one else, and
     const secrets = s.read(d => [...d.prepare('select hash v from keys').all(), ...d.prepare('select hash v from invites').all(), ...d.prepare('select sealed v from provider_keys').all()].map(r => r.v));
     for (const v of [...secrets, s.AdaMARK, s.BobMARK]) assert.ok(!JSON.stringify([mine, all]).includes(v), 'no hash, sealed key or key');
     // a table added later must be named in src/erase.js, or here when it holds nothing about a person
-    const known = s.read(d => d.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%'").all().map(t => t.name).filter(t => !['erased', 'processes', 'running'].includes(t)));
+    const known = s.read(d => d.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%'").all().map(t => t.name).filter(t => !['erased', 'processes', 'running', 'plans'].includes(t)));
     assert.deepEqual(Object.keys(all.tables).sort(), known.sort());
     const { deleted, ledger_rows_kept_without_names: kept } = (await s.call('DELETE', '/v1/me/data', bearer(s.AdaMARK))).body;
     for (const [t, rows] of Object.entries(mine.tables)) if (!['requests', 'reservations', 'rate'].includes(t)) assert.equal(rows.length, deleted[t], t);

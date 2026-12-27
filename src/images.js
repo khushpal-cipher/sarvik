@@ -24,7 +24,7 @@ export async function picture(a, { prompt, model, n = 1, response_format = 'b64_
   if (n !== 1) throw err(400, 'n must be 1: one picture for each request', 'invalid_request');
   if (response_format !== 'b64_json') throw err(400, 'response_format must be b64_json', 'invalid_request');
 
-  const t0 = Date.now(), hold = reserve(a.personId, a.personCap, PRICE, holdTtlMs(), t0, { team: a.team, cap: a.orgCap }, { id: a.keyId, cap: a.monthlyCap });
+  const t0 = Date.now(), hold = reserve(a.personId, a.personCap, PRICE, holdTtlMs(), t0, { team: a.team, cap: a.orgCap, room: a.room }, { id: a.keyId, cap: a.monthlyCap });
   if (hold && !hold.id) throw err(429, `a picture costs $${PRICE}, and the monthly limit of this ${hold.scope} does not allow it`, 'quota_exceeded');
   let image = null, type, why = 'could not be reached';
   try {

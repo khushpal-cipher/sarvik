@@ -159,6 +159,7 @@ const TABLE = {
   'GET /api/kept/*': { path: '/api/kept/skill', expect: chatOnly(200) }, 'PUT /api/kept/*': { path: '/api/kept/skill/x', body: {}, expect: chatOnly(400) }, 'DELETE /api/kept/*': { path: '/api/kept/skill/x', expect: chatOnly(404) },
   'GET /api/chats': { expect: chatOnly(200) }, 'POST /api/chats/import': { body: {}, expect: chatOnly(400) }, 'GET /api/chats/*': { path: '/api/chats/no-such-chat', expect: chatOnly(404) }, 'PUT /api/chats/*': { path: '/api/chats/x', body: {}, expect: chatOnly(400) },
   'GET /api/stats': { expect: adminOnly(200) }, 'GET /api/orgs': { expect: adminOnly(200) }, 'POST /api/orgs': { body: { name: '../x' }, expect: adminOnly(400) },
+  'GET /api/plans': { expect: adminOnly(200) }, 'POST /api/plans': { body: {}, expect: adminOnly(400) },
   'GET /api/orgs/*': { path: '/api/orgs/rights', expect: [401, 403, 403, 200, 200, 403, 401, 200] },
   'POST /api/orgs/*': { path: '/api/orgs/nobody/members', body: { person: 'x' }, expect: adminOnly(404) },
   'PUT /api/orgs/*': { path: '/api/orgs/nobody/provider-keys/groq', body: { key: 'x' }, expect: adminOnly(404) },

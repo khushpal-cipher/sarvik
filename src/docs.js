@@ -743,6 +743,30 @@ ${h2('refusals', 'Refusals')}
 </ul>
 <p>The budgets apply on every spending door: chat completions, Responses, Messages and the MCP ${c('ask')} tool.</p>` },
 
+  { slug: 'billing', group: 'Teams and budgets', title: 'Plans, credit and statements',
+    desc: `Plans with an allowance on ${NAME}, spending past it, prepaid credit, automatic top-up with a stand-in payment service, and numbered monthly statements.`,
+    lede: 'An organisation can be put on a plan, given credit, and sent a statement for each month. The amounts come from the ledger. No payment provider is built in: nothing here takes or moves money.',
+    body: `
+${h2('order', 'What pays for a call')}
+<p>First the plan\'s allowance for the month, then prepaid credit, then spending past the plan up to a limit you set. When all three are used up, a call gets a ${c('429 quota_exceeded')} before any model is called. The room left is checked together with every cap, under the same lock, and running calls count. An organisation with neither a plan nor credit is not billed: only its caps hold.</p>
+<p>From 80% of the allowance every answer says so in ${c(H + 'warning')}, and again once all of it is used.</p>
+${h2('routes', 'Routes')}
+<p>Changes need ${c('x-admin-key')}. A key with the right ${c('usage:team')} can read its own organisation\'s billing and statements. The <a href="/orgs">organisations page</a> does the same through forms.</p>
+${table(['Route', 'Body', 'What it does'], [
+  [c('POST /api/plans'), c('{"name", "monthly_fee_usd", "included_usd", "max_over_usd"}'), `Makes or changes a plan. ${c('max_over_usd')} bounds what an organisation on it may spend past the allowance; ${c('null')} is no bound. ${c('GET')} lists the plans.`],
+  [c('GET /api/orgs/{name}/billing'), '', 'The plan, what is used and left, the credit and its last 50 rows, the top-up rule and the sent statements.'],
+  [c('POST /api/orgs/{name}/billing'), c('{"plan", "over_limit_usd", "top_up", "commission_pct", "buyer"}'), 'Changes only what is sent.'],
+  [c('POST /api/orgs/{name}/credit'), c('{"usd", "note"}'), 'Adds credit by hand. An amount below 0 corrects a mistake, down to an empty balance.'],
+  [c('GET /api/orgs/{name}/statements/2026-11'), '', `The statement of a month as JSON, or as a PDF with ${c('.pdf')} at the end. Until it is sent it is a draft.`],
+  [c('POST /api/orgs/{name}/statements'), c('{"month": "2026-11"}'), 'Gives the statement of a month that is over the next number and fixes it.'],
+])}
+<p>A first or dearer plan holds at once, for the whole month, with its full fee and allowance. A cheaper one, or ${c('null')}, begins next month. A plan\'s new figures reach an organisation when it is put on the plan again.</p>
+${h2('credit', 'Credit and top-up')}
+<p>Credit is a list of rows that are never changed or deleted; the balance is their sum. Do not write a person\'s name in a note: these rows stay when an organisation is erased.</p>
+<p>${c('"top_up": {"below_usd": 5, "add_usd": 20, "month_max_usd": 60}')} adds $20 when credit falls below $5, at most $60 a month, one payment at a time. After 3 refused payments it stops until the rule is saved again. A payment whose end is not known is asked again under the same id, never as a second one. This needs ${c('KIF_PAYMENTS=stand-in')}, which moves no money; ${c('stand-in-refuses')} refuses every payment.</p>
+${h2('statements', 'Statements')}
+<p>A statement lists use per person and model, adding up to the ledger, then the fee, use past the allowance, and the commission if one is set: a percentage of proven savings only, those of answers a real check found right. ${c('KIF_SELLER_NAME')}, ${c('KIF_SELLER_ADDRESS')}, ${c('KIF_SELLER_TAX_NUMBER')} and ${c('KIF_TAX_RATE')} fill the seller\'s side, ${c('buyer')} (${c('name')}, ${c('address')}, ${c('tax_number')}, ${c('reverse_charge')}) the other. Whether you may charge tax, and how, is a question for a tax adviser. A sent statement cannot be changed or deleted, also not by erasing the organisation, and its numbers have no gaps. Nothing is e-mailed.</p>` },
+
   { slug: 'usage', group: 'Teams and budgets', title: 'Usage and traces',
     desc: `Read the ${NAME} ledger back over HTTP: every call your key may see, page by page, filtered by time, model, session or tag, for yourself, a team or everyone.`,
     lede: 'Everything the ledger recorded, for the people whose calls are in it. It holds models, tokens, prices and rule names, never a prompt or an answer.',

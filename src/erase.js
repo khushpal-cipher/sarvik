@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { teamId } from './ledger.js';
 import { locked } from './orgs.js';
 import { uploadPrefix } from './uploads.js';
+import './billing.js';
 import './made.js'; // makes its table
 import './kept.js';
 import './remote.js';
@@ -30,9 +31,14 @@ const TABLES = {
   provider_keys: { team: 'team=:team', hide: ['sealed'] },
   people: { team: 'team=:team', person: 'id=:pid' },
   keys: { team: 'team=:team', person: 'person_id=:pid', hide: ['hash'], also: 'substr(hash,1,8) key_id' },
+  accounts: { team: 'team=:team' },
+  topups: { team: 'team=:tid' },
+  plan_terms: { team: 'team=:tid', keep: true }, // like the ledger rows: amounts under a hash, so bills still add up
+  credits: { team: 'team=:tid', keep: true },
+  statements: { team: 'team=:tid', keep: true }, // as they were sent, names and all
   orgs: { team: 'team=:team' },
 };
-const JSON_COLS = new Set(['messages', 'files', 'summary', 'key_ids', 'tags', 'tier_path', 'gates', 'features', 'attempts', 'sources', 'tool_trail', 'compression', 'response', 'result', 'access']);
+const JSON_COLS = new Set(['messages', 'files', 'summary', 'key_ids', 'tags', 'tier_path', 'gates', 'features', 'attempts', 'sources', 'tool_trail', 'compression', 'response', 'result', 'access', 'buyer']);
 
 // A call that was running when its key was erased must not write the text back. The database itself sees to it, for every
 // process on the file: what an erased key inserts is removed again, and its ledger row keeps the amounts only. The ids are
@@ -106,14 +112,15 @@ export function erase(who, confirm) {
   return locked(() => {
     const s = scope(who), name = s.person ?? s.team, rows = counts(s), lists = access(s, false);
     if (!lists && !Object.values(rows).some(Boolean)) throw bad(404, `nothing is stored for ${name}`);
-    const { requests, reservations, ...deleted } = rows;
-    const out = { organisation: s.team, ...(s.person && { person: s.person }), deleted: { ...deleted, access_lists: lists }, ledger_rows_kept_without_names: requests, not_covered: notCovered(s),
+    const { requests, reservations, ...rest } = rows, kept = list(s).filter(t => t.keep).map(t => t.name);
+    const deleted = Object.fromEntries(Object.entries(rest).filter(([t]) => !kept.includes(t)));
+    const out = { organisation: s.team, ...(s.person && { person: s.person }), deleted: { ...deleted, access_lists: lists }, ledger_rows_kept_without_names: requests, ...(kept.length && { billing_rows_kept: Object.fromEntries(kept.map(t => [t, rows[t]])) }), not_covered: notCovered(s),
       not_reached: 'copies made with scripts/backup.mjs, files you exported, what a model provider kept, and names in sources.json' };
     if (confirm == null) return { dry_run: true, ...out, to_erase: `send the same request with {"confirm": ${JSON.stringify(name)}}: it cannot be undone` };
     if (confirm !== name) throw bad(400, `"confirm" must be exactly ${JSON.stringify(name)}: nothing was erased`);
     db.prepare('insert or ignore into erased (key_id, created) select value, ? from json_each(?)').run(Date.now(), s.keys);
     access(s, true);
-    for (const t of list(s)) query(t.blank ? `update ${t.name} set ${t.blank} where ${t.where}` : `delete from ${t.name} where ${t.where}`, s).run();
+    for (const t of list(s)) if (!t.keep) query(t.blank ? `update ${t.name} set ${t.blank} where ${t.where}` : `delete from ${t.name} where ${t.where}`, s).run();
     return { dry_run: false, ...out };
   });
 }

@@ -342,7 +342,7 @@ $('send').addEventListener('submit', async e => {
       markWithdrawn(rep.withdrawn);
       const used = rep.sources.map(s => `${s.title} (${s.source}, version ${s.version})`);
       const n = v => Number(v ?? 0).toLocaleString('en-US'), tokens = rep.usage ? `${rep.estimated ? 'about ' : ''}${n(rep.usage.prompt_tokens)} tokens in and ${n(rep.usage.completion_tokens)} out` : 'no token count from the provider';
-      const how = rep.mode === 'raw' ? 'streamed token by token, no quality gate' : 'buffered: the quality gate checked the whole answer first';
+      const how = rep.mode === 'raw' ? 'streamed token by token, no quality gate' : 'buffered: the quality gate checked the form of the whole answer, not its facts';
       const meta = (rep.error ? `Stopped mid-stream: ${rep.error}. ` : '') + (rep.cache ? `Saved answer from ${rep.model} (cache, ${rep.cache}): no model was called, cost ${usd(rep.cost)}, ${took}.`
         : `Answered by ${rep.model} on ${laneName(rep.lane)}, ${tokens}, cost ${usd(rep.cost)}, ${took}, ${how}.`)
         + (rep.summarised ? ` The first ${rep.summarised} messages were sent as a summary, the newer ones word for word.` : '')

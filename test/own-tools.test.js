@@ -103,6 +103,9 @@ test('a person\'s own server: reading tools on, the token kept sealed, its tool 
 });
 
 test('the chat page sends the chosen tools, never with a raw stream, and names the one in use', () => {
+  const told = o => JSON.parse(request({ key: 'k', model: 'x/auto', messages: [{ role: 'user', content: 'hi', meta: 'm' }], chatId: 'c', ...o }).init.body).messages;
+  assert.deepEqual(told({ tools: ['web'] }), [{ role: 'user', content: 'hi' }], 'with web search nothing is added');
+  for (const o of [{}, { tools: ['files'] }, { tools: ['web'], model: 'x/m', stream: true }]) { const t = told(o); assert.deepEqual(t.map(m => m.role), ['system', 'user']); assert.match(t[0].content, /Web search is off/); }
   const h = o => new Headers(request({ key: 'k', model: 'x/auto', messages: [], chatId: 'c', ...o }).init.headers).get(`x-${SLUG}-tools`);
   assert.deepEqual([h({}), h({ tools: ['memory', 'mcp:tracker'] }), h({ tools: ['memory'], model: 'x/one', stream: true })], [null, 'memory,mcp:tracker', null]);
   assert.deepEqual(sayStep({ step: 'tool', tool: 'tracker__search' }), ['Using tracker: search']);

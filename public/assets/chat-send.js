@@ -8,16 +8,22 @@ let slug = null;
 export const useSlug = s => { slug = s; };
 const X = n => { if (!slug) throw new Error('call useSlug(<slug>) first'); return `x-${slug}-${n}`; };
 
+// Sent with every message while the model has no web search, so that it says so instead of making up a version or a price.
+const NO_WEB = 'Web search is off in this chat, so you cannot look up anything on the web. This matters only for facts that change with time, such as the latest version of something, a current price, a recent date or the news. '
+  + 'Unless this conversation, its documents or a tool gives you such a fact, do not state it, or a link to it, as if you knew it. Your answer must then say two things: that you cannot check it, and that ticking "Web search" under Tools on this page would let you. '
+  + 'Answer everything else from what you know, as usual, without mentioning this.';
+
 // The page streams only a pinned model with the quality gate off. An Auto reply is asked for whole, so the whole
 // answer is checked, and can still move to a stronger model, before the page shows any of it.
 // files: the upload sources attached in this chat; docs: also every ingested source ("*").
 export function request({ key, model, messages, chatId, docs = false, stream = false, steps = false, files = [], tools = [] }) {
   const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
+  const web = tools.includes('web') && !raw; // a raw stream runs no tools
   return { raw, init: { method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', [X('tags')]: 'feature=' + chatId,
       [X('data-version')]: 'chat', [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(tools.length && !raw && { [X('tools')]: tools.join(',') }), ...(raw && { [X('gate')]: 'off' }), ...(steps && { [X('steps')]: '1' }) },
     // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model
-    body: JSON.stringify({ model, messages: messages.map(({ meta, ...m }) => m), ...(raw && { stream: true }) }) } };
+    body: JSON.stringify({ model, messages: [...(web ? [] : [{ role: 'system', content: NO_WEB }]), ...messages.map(({ meta, ...m }) => m)], ...(raw && { stream: true }) }) } };
 }
 
 // With steps: true the reply opens at once and says what the gateway is doing. Hands each step to onStep as it arrives,

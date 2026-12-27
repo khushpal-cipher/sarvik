@@ -1,4 +1,4 @@
-// What a person keeps here for their agents: files, memories and skills. All three are named texts with one owner: the
+// What a person keeps here for their agents and for the chat page. All of it is named texts with one owner: the
 // person the key belongs to, or the key itself when it belongs to no person. Nobody else's key can list, read or change them.
 import { randomBytes } from 'node:crypto';
 import { db } from './db.js';
@@ -12,6 +12,8 @@ export const KINDS = { // the longest text of one, and how many one owner can ha
   file: { max: 256 * KB, count: 200, name: /^(?!.*(^|\/)\.{1,2}(\/|$))[\w][\w .()\/-]{0,199}$/, says: '1 to 200 letters, digits, spaces or . _ - ( ) /, such as notes/plan.md' },
   memory: { max: 2 * KB, count: 200 },
   skill: { max: 64 * KB, count: 100, name: /^[a-z0-9][a-z0-9-]{0,63}$/, says: '1 to 64 small letters, digits or -' },
+  // the chat page's own (public/assets/chat-setup.js), reached through /api/kept and not offered to a model as a tool
+  instructions: { max: 8 * KB, count: 1, name: /^standing$/, says: '"standing"' },
 };
 const bad = (status, message, code = 'invalid_request') => Object.assign(new Error(message), { status, code });
 const owner = a => a.personId ?? 'k_' + a.keyId;
@@ -37,9 +39,9 @@ export function put(a, kind, { name, about = null, body, replace = false }, now 
   return { name: id, bytes: Buffer.byteLength(body), replaced: !!old, ...iso({ created: old?.created ?? now, updated: now }) };
 }
 
-// All of one kind, newest change first. A memory is short, so it comes with its text; the others only with their size.
+// All of one kind, newest change first. A file or a skill comes with its size only; the rest are short and come with their text.
 export const list = (a, kind) => db.prepare('select name, about, body, created, updated from kept where owner=? and kind=? order by updated desc, id desc').all(owner(a), kind)
-  .map(({ body, about, ...r }) => ({ name: r.name, ...(about && { description: about }), ...(kind === 'memory' ? { text: body } : { bytes: Buffer.byteLength(body) }), ...iso(r) }));
+  .map(({ body, about, ...r }) => ({ name: r.name, ...(about && { description: about }), ...(kind === 'file' || kind === 'skill' ? { bytes: Buffer.byteLength(body) } : { text: body }), ...iso(r) }));
 
 export function get(a, kind, name) {
   const r = one.get(owner(a), kind, checkName(kind, name));

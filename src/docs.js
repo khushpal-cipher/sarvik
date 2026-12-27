@@ -29,6 +29,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [`${c('GET /v1/models')}, ${c('GET /v1/models/{id}')}`, `The model list. See <a href="/docs/models">Models and the auto router</a>.`, 'gateway key'],
   [c('POST /v1/feedback'), `Mark an answer of your organisation: ${c('{"request_id": "<its x-request-id>", "good": true}')}. No text is stored, and a second mark by the same key replaces the first. See <a href="/docs/models#measured">How Auto ranks models</a>.`, 'gateway key'],
   [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
+  [`${c('GET /api/kept/{kind}')}, ${c('GET|PUT|DELETE /api/kept/{kind}/{name}')}`, `What you set up for your chats. See <a href="/docs/setup">Your setup</a>.`, 'gateway key'],
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
   [c('GET /v1/documents/{id}'), `A document made here, for 15 minutes. See <a href="/docs/documents">PDFs and slides</a>.`, 'the key that made it'],
@@ -567,6 +568,26 @@ ${h2('report', 'What the answer reports')}
 ${h2('withdrawn', 'Answers based on a replaced version')}
 <p>Send each earlier reply back with its document ids as ${c(SLUG + '_sources')} (or ${c('kif_sources')}) on that assistant message. If one of those documents has since been replaced, the reply's text is swapped for a short note before anything goes upstream, and ${c('withdrawn')} in the metadata block (and ${c(H + 'withdrawn')}) lists the turn and the replaced versions. The field itself is never sent to the model. The chat page does this for you.</p>
 <p>On the <a href="/chat">chat page</a>, files are attached with the Attach button and stay with the saved chat.</p>` },
+
+  { slug: 'setup', group: 'Chat page', title: 'Your setup',
+    desc: `What you can set up for your chats on ${NAME}: standing instructions, memories and skills, where each one is kept, who can read it and how to delete it.`,
+    lede: 'The chat page can keep things for you and use them in every chat. They belong to the person your key belongs to: nobody else can list, read or change them.',
+    body: `
+${h2('kinds', 'What you can keep')}
+${table(['Kind', 'What it is'], [
+  [c('instructions'), 'One text of up to 8 KB that goes with every message you write on the chat page. Its name is ' + c('standing') + '.'],
+  [c('memory'), 'Short facts about you, up to 200. With "Send my memories" ticked, the newest ones go with each message, up to 4,000 characters.'],
+  [c('skill'), 'Instructions for a kind of task. Tick one to use it in the chat you are in.'],
+])}
+${h2('memory', 'Memories from your chats')}
+<p>It is off until you tick "Remember facts about me from what I write". A small model then reads each message you send, on its own, and looks for lasting facts about you. That is one more request, with its own cost. It never reads the answer, a file or a web page. The page says what it remembered, and every memory has a Delete button. It is told to leave out passwords, health, religion and politics, but a model can get that wrong: look at the list now and then.</p>
+${h2('routes', 'Routes')}
+${pre(`
+GET    /api/kept/skill              your skills, newest change first
+GET    /api/kept/skill/<name>       one of them
+PUT    /api/kept/skill/<name>       { "text": "...", "description": "...", "replace": true }
+DELETE /api/kept/skill/<name>       gone for good`)}
+<p>The same routes work for every kind above, and for ${c('file')}. A memory is given its own name, so send it to ${c('PUT /api/kept/memory/new')}. Without ${c('replace')}, a name that is taken is a ${c('409')}. A key that stores nothing (no-store) cannot keep any. All of it is in the export of your data and goes when that is deleted.</p>` },
 
   { slug: 'chats', group: 'Chat page', title: 'Saved chat history',
     desc: `Saved chats on ${NAME}: list, open and save routes under /api/chats, the id format, what is stored, how a chat cost comes from the ledger, and team scoping.`,

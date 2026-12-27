@@ -29,6 +29,7 @@ import { pick, withOwnTools } from './own-tools.js';
 import { listServers, saveServer, dropServer } from './remote.js';
 import { MAKERS } from './tools/make.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
+import * as kept from './kept.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
 import { renderDocs } from './docs.js';
@@ -472,6 +473,9 @@ function live(req, res, url) {
   res.on('close', () => { clearInterval(timer); const n = watching.get(id) - 1; n ? watching.set(id, n) : watching.delete(id); });
 }
 
+const keptAt = url => { const [kind, name] = url.pathname.slice('/api/kept/'.length).split('/').map(decodeURIComponent);
+  if (!Object.hasOwn(kept.KINDS, kind)) throw httpErr(404, 'not found', 'not_found'); return { kind, name }; };
+
 export const routes = {
   'GET /health': (req, res) => send(res, 200, { ok: true }),
   'GET /': (req, res) => page(res, 'home.html'),
@@ -512,6 +516,15 @@ export const routes = {
     send(res, 200, await saveServer(a, decodeURIComponent(url.pathname.slice('/api/mcp-servers/'.length)), await readJson(req))); },
   'DELETE /api/mcp-servers/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
     send(res, 200, dropServer(a, decodeURIComponent(url.pathname.slice('/api/mcp-servers/'.length)))); },
+  // What this key's person keeps here (src/kept.js), for the chat page: /api/kept/<kind> lists, /api/kept/<kind>/<name> is one.
+  // PUT takes { text, description, replace }; a memory is given its own name.
+  'GET /api/kept/*': (req, res, url) => { const a = auth(req), no = admit(a), { kind, name } = keptAt(url); if (no) return fail(res, ...no);
+    send(res, 200, name == null ? { data: kept.list(a, kind) } : kept.get(a, kind, name)); },
+  'PUT /api/kept/*': async (req, res, url) => { const a = auth(req), no = admit(a) ?? unsaved(a), { kind, name } = keptAt(url); if (no) return fail(res, ...no);
+    const { text, description, replace } = await readJson(req);
+    send(res, 200, kept.put(a, kind, { name, about: description, body: text, replace: replace === true })); },
+  'DELETE /api/kept/*': (req, res, url) => { const a = auth(req), no = admit(a), { kind, name } = keptAt(url); if (no) return fail(res, ...no);
+    send(res, 200, kept.drop(a, kind, name)); },
   // Saved chats, per team (src/chats.js): list, open one, save one (created on its first save)
   'GET /api/chats': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no); send(res, 200, { data: listChats(a.team) }); },
   'GET /api/chats/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
@@ -703,6 +716,7 @@ export function createApp() {
         || (url.pathname.startsWith('/api/mcp-servers/') && routes[req.method + ' /api/mcp-servers/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/v1/documents/') && routes['GET /v1/documents/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/api/signin/') && routes['GET /api/signin/*'])
+        || (url.pathname.startsWith('/api/kept/') && routes[`${req.method} /api/kept/*`])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
         || (url.pathname.startsWith('/api/keys/') && routes[`${req.method} /api/keys/*`])
         || (url.pathname.startsWith('/api/orgs/') && routes[`${req.method} /api/orgs/*`]);

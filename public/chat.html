@@ -18,16 +18,24 @@
   #total { font-variant-numeric: tabular-nums; font-size: var(--text-sm); color: var(--color-ink-2); }
   #history { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
   #history summary { cursor: pointer; font-size: var(--text-sm); font-weight: 600; }
-  #tools { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); }
-  #tools summary { cursor: pointer; font-weight: 600; }
-  #tools p { color: var(--color-ink-2); }
-  #tools > p { margin-top: var(--space-xs); }
-  #tools fieldset { min-width: 0; margin: var(--space-md) 0 0; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); }
-  #tools legend { padding: 0 var(--space-2xs); font-weight: 600; overflow-wrap: anywhere; }
-  #tools label.check { display: flex; margin: 0 0 var(--space-xs); overflow-wrap: anywhere; }
-  #tools label.check input { flex-shrink: 0; }
-  #tools fieldset details { margin-bottom: var(--space-sm); }
-  #tools fieldset summary { margin-bottom: var(--space-xs); }
+  .fold { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); }
+  .fold summary { cursor: pointer; font-weight: 600; }
+  .fold p { color: var(--color-ink-2); }
+  .fold > p { margin-top: var(--space-xs); }
+  .fold fieldset { min-width: 0; margin: var(--space-md) 0 0; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); }
+  .fold legend { padding: 0 var(--space-2xs); font-weight: 600; overflow-wrap: anywhere; }
+  .fold label.check { display: flex; margin: 0 0 var(--space-xs); overflow-wrap: anywhere; }
+  .fold label.check input { flex-shrink: 0; }
+  .fold fieldset details { margin-bottom: var(--space-sm); }
+  .fold fieldset summary { margin-bottom: var(--space-xs); }
+  .kept ul { list-style: none; margin: 0 0 var(--space-sm); padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); max-height: 14rem; overflow: auto; }
+  .kept li { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
+  .kept li > :first-child { flex: 1 1 240px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  .kept li button { font-size: var(--text-xs); }
+  .kept form { margin-top: var(--space-sm); }
+  .kept form > div { flex: 1 1 200px; min-width: 0; }
+  .kept form > div.wide { flex-basis: 100%; }
+  .kept form input, .kept form textarea, .kept form select { width: 100%; min-width: 0; }
   #connect { margin-top: var(--space-lg); }
   #connect h2, #connect p { flex-basis: 100%; margin: 0; }
   #connect h2 { font-size: var(--text-sm); line-height: 20px; }
@@ -98,7 +106,7 @@
       <label class="check" title="Pick a model first: this page asks for an Auto answer whole, so all of it is checked before it is shown"><input type="checkbox" id="stream" disabled> Stream token by token (pinned model, no quality gate)</label>
       <button type="button" class="quiet" id="new">New chat</button>
     </div>
-    <details id="tools"><summary>Tools</summary>
+    <details id="tools" class="fold"><summary>Tools</summary>
       <p>What the model may use while it answers. Each use is another request, with its own cost. Not with token by token streaming.</p>
       <fieldset><legend>Kept on this gateway</legend>
         <label class="check"><input type="checkbox" value="files"> Your files</label>
@@ -120,6 +128,31 @@
         <button type="submit" class="quiet">Connect</button>
         <p id="srv-status" role="status"></p>
       </form>
+    </details>
+    <details id="setup" class="fold"><summary>Your setup</summary>
+      <p>Kept on this gateway for you alone, as plain text. What a chat uses goes to the model with each message and counts as tokens in.</p>
+      <fieldset class="kept"><legend>Standing instructions</legend>
+        <form id="standing">
+          <div class="wide"><label for="standing-text">Sent with every message you write on this page</label><textarea id="standing-text" maxlength="8000" placeholder="Answer in short sentences. I work in metric units."></textarea></div>
+          <button type="submit" class="quiet">Save instructions</button>
+        </form>
+      </fieldset>
+      <fieldset class="kept" id="kept-memory"><legend>Memories</legend>
+        <label class="check"><input type="checkbox" id="use-memory"> Send my memories with each message</label>
+        <label class="check"><input type="checkbox" id="learn"> Remember facts about me from what I write (one more small request for each message)</label>
+        <ul></ul>
+        <form><div class="wide"><label for="memory-text">Add one yourself</label><input id="memory-text" name="text" required maxlength="500" autocomplete="off"></div><button type="submit" class="quiet">Remember</button></form>
+      </fieldset>
+      <fieldset class="kept" id="kept-skill"><legend>Skills</legend>
+        <p>Written instructions for a kind of task. Tick one to use it in this chat.</p>
+        <ul></ul>
+        <form>
+          <div><label for="skill-name">Name</label><input id="skill-name" name="name" required pattern="[a-z0-9][a-z0-9\-]{0,63}" title="Small letters, digits or -" autocomplete="off"></div>
+          <div><label for="skill-about">When to use it</label><input id="skill-about" name="description" maxlength="500" autocomplete="off"></div>
+          <div class="wide"><label for="skill-text">Instructions</label><textarea id="skill-text" name="text" required></textarea></div>
+          <button type="submit" class="quiet">Save skill</button> <button type="reset" class="quiet">Clear</button>
+        </form>
+      </fieldset>
     </details>
     <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
@@ -144,6 +177,7 @@
 </main>
 <script type="module">
 import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, useSlug } from '/assets/chat-send.js';
+import { setup } from '/assets/chat-setup.js';
 useSlug('{{SLUG}}');
 const $ = id => document.getElementById(id);
 // Money: 2 decimals from $1, 4 below, thousands separators; a non-zero amount under $0.0001 says so.
@@ -151,6 +185,7 @@ const usd = n => { n = Number(n || 0); const a = Math.abs(n); if (a && a < 0.000
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files;
 
 const status = (text, err) => { $('status').textContent = text; $('status').className = err ? 'error' : ''; };
+const yours = setup({ key: () => key, say: status });
 // The two failures that are not the model's: a refused key and a gateway that is not there. Both stay until the next try.
 const code = t => Object.assign(document.createElement('code'), { textContent: t });
 function alarm(title, before, lead, steps) {
@@ -310,7 +345,7 @@ $('connect').addEventListener('submit', async e => {
 });
 function open() {
   $('login').hidden = !!key; $('app').hidden = !key;
-  if (key) { $('msg').focus(); refresh(); servers(); }
+  if (key) { $('msg').focus(); refresh(); servers(); yours.load(); }
 }
 
 $('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); calm(); sessionStorage.setItem('kif_key', key); open(); });
@@ -325,7 +360,7 @@ $('send').addEventListener('submit', async e => {
   const act = activity(), back = () => { messages.pop(); mine.remove(); $('msg').value = text; }; // back: not answered, so it can be sent again as it was
   let live = null;
   try {
-    const q = request({ steps: true, key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files, tools: [...$('tools').querySelectorAll('input[value]:checked')].map(i => i.value) });
+    const q = request({ steps: true, key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files, tools: [...$('tools').querySelectorAll('input[value]:checked')].map(i => i.value), system: yours.system() });
     const r = await watch(await fetch('/v1/chat/completions', q.init), act.step);
     const h = n => r.headers.get(n);
     let byTag = JSON.parse(h('x-{{SLUG}}-cost-by-tag') || '{}');
@@ -355,7 +390,7 @@ $('send').addEventListener('submit', async e => {
     }
     const t = byTag['feature=' + chatId];
     if (t) showTotal(t);
-    if (r.ok) { const s = await saveChat({ key, chatId, messages, files }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } }
+    if (r.ok) { const s = await saveChat({ key, chatId, messages, files }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } yours.remember(text, chatId, t => add('note', t)); }
     else status('');
   } catch {
     const doing = act.doing(), after = act.secs(); act.end();

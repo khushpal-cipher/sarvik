@@ -39,6 +39,6 @@ export async function runOwn(name, args, a) {
     case 'skills_list': return kept.list(a, 'skill');
     case 'skill_get': return kept.get(a, 'skill', given.name);
     case 'skill_put': return kept.put(a, 'skill', { name: given.name, about: given.description, body: given.text, replace: given.replace === true });
-    case 'kept_delete': if (!Object.hasOwn(kept.KINDS, given.kind)) throw bad('kind is file, memory or skill'); return kept.drop(a, given.kind, given.name);
+    case 'kept_delete': if (!['file', 'memory', 'skill'].includes(given.kind)) throw bad('kind is file, memory or skill'); return kept.drop(a, given.kind, given.name);
   }
 }

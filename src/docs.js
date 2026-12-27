@@ -488,6 +488,8 @@ ${h2('slides', 'Slides')}
 ${h2('links', 'The link')}
 <p>${c('GET /v1/documents/{id}')} returns the file. The link works for 15 minutes, then the file is deleted. It opens only with the key that made the document, or with another key of the same person, sent like on any other call. Anyone else gets the same ${c('404')} as for a link that never existed, so a link that leaks opens nothing.</p>
 <p>One key can have 100 documents waiting. A key that stores nothing (${c('no_store')}) cannot make them. <a href="/docs/keys#data">Export and erase</a> covers them too.</p>
+${h2('read', 'Reading a PDF')}
+<p>The MCP tool ${c('read_pdf')} takes ${c('data')} (the PDF, base64, up to 5 MB) and an optional ${c('pages')} such as ${c('1-3,7')}, and returns the text page by page. No model is called and nothing is stored. When the tools run as a local process, ${c('path')} names a file on that machine instead. To ask questions about a PDF in the chat, <a href="/docs/files">attach it</a>.</p>
 ${h2('letters', 'Which letters a PDF can show')}
 <p>The PDF uses the fonts every reader has, so nothing is embedded and files stay small. Those fonts hold the letters of Western Europe. Other scripts, such as Hindi, Greek or Chinese, and emoji become ${c('?')}, and the reply says how many and which. The rupee sign is written as ${c('Rs')}.</p>` },
 
@@ -508,9 +510,10 @@ ${pre(`
 <p>${c('source')} is the name to send in ${c(H + 'sources')}. The ${c('<12 hex>')} part is a hash of your team.</p>
 ${h2('limits', 'Formats and limits')}
 <ul>
-  <li>Text files only: ${c('.txt .md .markdown .csv .tsv .json .html .htm .xml .yaml .yml .log')}. Anything else is ${c('400 unsupported_file')}; PDF, Word, spreadsheet and image files need a parser the gateway does not have yet.</li>
-  <li>Up to 256 KB (262,144 bytes); larger is ${c('413 payload_too_large')}.</li>
-  <li>The bytes must be UTF-8 text with no NUL bytes and some text in them. HTML loses its tags, scripts and styles.</li>
+  <li>Text files (${c('.txt .md .markdown .csv .tsv .json .html .htm .xml .yaml .yml .log')}) and PDFs (${c('.pdf')}). Anything else is ${c('400 unsupported_file')}; Word, spreadsheet and image files need a parser the gateway does not have yet.</li>
+  <li>A text file up to 256 KB (262,144 bytes); a PDF up to 5 MB (5,242,880 bytes) and 200 pages, with up to 256 KB of text in it. Larger is ${c('413 payload_too_large')}.</li>
+  <li>A PDF is read on this gateway, page by page, and each page keeps its number. The letters come in the order the file draws them, so a page in columns or a table can read out of order. A PDF with a password or restrictions, and one that holds only pictures of text, is ${c('400 unsupported_file')}.</li>
+  <li>The bytes of a text file must be UTF-8 text with no NUL bytes and some text in them. HTML loses its tags, scripts and styles.</li>
   <li>${c('chat')} and ${c('name')}: 1 to 100 letters, digits, spaces or ${c('. _ - ( )')}.</li>
 </ul>
 ${h2('versions', 'Versions')}

@@ -63,8 +63,18 @@ test('another file in the same chat is its own source: both are used, neither re
   assert.equal(db.prepare('select count(*) n from documents where source=? and superseded is null').get(src).n, 1);
 });
 
+test('an attached PDF is read page by page and the answer gets its text', async () => {
+  const { makePdf } = await import('../src/tools/pdf.js');
+  const r = await up('contract.pdf', makePdf('# Contract\n\nThe notice period is 45 days.').body);
+  assert.deepEqual([r.error, r.unchanged], [undefined, false]);
+  const { used } = await ask('What is the notice period?', [r.source]);
+  assert.deepEqual(used.map(u => u.title), ['contract.pdf']);
+  assert.match(JSON.stringify(bodies.at(-1)), /\[page 1 of 1\].*The notice period is 45 days\./);
+});
+
 test('refused with a clear message, never silently ignored: other formats, binary, not UTF-8, too large, bad name, no key', async () => {
-  assert.match((await up('brief.pdf', '%PDF-1.7 ...')).error, /cannot read "brief.pdf": only text files can be attached .*PDF, Word, spreadsheet and image files need a parser/);
+  assert.match((await up('brief.docx', 'PK')).error, /cannot read "brief.docx": only text and PDF files can be attached .*Word, spreadsheet and image files need a parser/);
+  assert.match((await up('brief.pdf', 'hello')).error, /cannot read "brief.pdf": this is not a PDF file/);
   assert.match((await up('notes.txt', new Uint8Array([104, 105, 0, 1, 2]))).error, /contains binary data/);
   assert.match((await up('latin.txt', new Uint8Array([0xff, 0xfe, 0x41]))).error, /not UTF-8 text/);
   assert.match((await up('empty.md', '   \n')).error, /has no text in it/);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { source, sync, allOf, readable } from './sources.js';
+import { readPdf, asText, MAX_PDF_BYTES } from './tools/readpdf.js';
 
 // Files attached in the chat. Each file is its own source, upload/<team>/<chat>/<file name>, so it goes through ingest()
 // with the same version and supersede rules as every other source: the same name uploaded again in the same chat
@@ -20,7 +21,8 @@ export const uploadSource = (team, chat, name) => uploadPrefix(team) + `${chat}/
 // The text of a file, or a 400/413 that says why not. Only formats readable without a parser package are accepted.
 export function extractText(name, bytes) {
   const ext = /\.[a-z0-9]+$/i.exec(name)?.[0].toLowerCase();
-  if (!TEXT.includes(ext)) throw bad(400, `cannot read "${name}": only text files can be attached (${TEXT.join(' ')}); PDF, Word, spreadsheet and image files need a parser this gateway does not have yet`, 'unsupported_file');
+  if (ext === '.pdf') return pdfText(name, bytes);
+  if (!TEXT.includes(ext)) throw bad(400, `cannot read "${name}": only text and PDF files can be attached (${TEXT.join(' ')} .pdf); Word, spreadsheet and image files need a parser this gateway does not have yet`, 'unsupported_file');
   if (bytes.length > MAX_UPLOAD_BYTES) throw bad(413, `"${name}" is ${bytes.length} bytes; the limit is ${MAX_UPLOAD_BYTES} bytes (256 KB)`, 'payload_too_large');
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw bad(400, `cannot read "${name}": it is not UTF-8 text`, 'unsupported_file'); }
@@ -28,6 +30,15 @@ export function extractText(name, bytes) {
   if (ext === '.html' || ext === '.htm') text = text.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[ \t]+/g, ' ');
   if (!text.trim()) throw bad(400, `"${name}" has no text in it`, 'unsupported_file');
+  return text;
+}
+
+function pdfText(name, bytes) {
+  let pages;
+  try { ({ pages } = readPdf(bytes)); } catch (e) { throw e.status ? bad(e.status, `cannot read "${name}": ${e.message}`, e.code) : e; }
+  if (!pages.some(p => p.text)) throw bad(400, `cannot read "${name}": ${pages.some(p => p.image) ? 'it is a scan, pictures of text with no text in the file' : 'it has no text in it'}`, 'unsupported_file');
+  const text = asText(pages), size = Buffer.byteLength(text);
+  if (size > MAX_UPLOAD_BYTES) throw bad(413, `the text in "${name}" is ${size} bytes; the limit is ${MAX_UPLOAD_BYTES} bytes (256 KB)`, 'payload_too_large');
   return text;
 }
 
@@ -45,7 +56,8 @@ export const uploads = source({
   connect(cfg) {
     const { file, data } = cfg;
     if (typeof data !== 'string' || !data) throw bad(400, '"data" must be the file, base64-encoded');
-    if (data.length > Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4) throw bad(413, `"${file}" is over the ${MAX_UPLOAD_BYTES} byte (256 KB) limit`, 'payload_too_large');
+    const pdf = /\.pdf$/i.test(file), max = pdf ? MAX_PDF_BYTES : MAX_UPLOAD_BYTES;
+    if (data.length > Math.ceil(max / 3) * 4 + 4) throw bad(413, `"${file}" is over the ${max} byte (${pdf ? '5 MB' : '256 KB'}) limit`, 'payload_too_large');
     return Object.assign(cfg, { bytes: Buffer.from(data, 'base64') }); // the config is the connection: ingestUpload reads bytes and chars back
   },
   list: ({ file }) => [{ ext_id: file }],

@@ -166,3 +166,42 @@ test('slides over MCP and by header come as a .pptx', async () => {
   assert.match(unzip(Buffer.from(await r.arrayBuffer()))['ppt/slides/slide1.xml'], /My deck/);
   assert.match((await (await chat(Q('hello'), { 'x-kif-document': 'pptx' })).json()).kif.document.name, /\.pptx$/);
 });
+
+// ---- item 128: reading a PDF ----
+const { readPdf, MAX_READ_PAGES } = await import('../src/tools/readpdf.js');
+const { deflateSync } = await import('node:zlib');
+const stm = (n, dict, body) => { const b = deflateSync(Buffer.from(body, 'latin1')); return Buffer.concat([Buffer.from(`${n} 0 obj<<${dict}/Filter/FlateDecode/Length ${b.length}>>stream\n`), b, Buffer.from('\nendstream endobj\n')]); };
+const pdfOf = (content, { font = '/Subtype/Type1/BaseFont/Helvetica', more = [], kids = '3 0 R' } = {}) => Buffer.concat([Buffer.from(`%PDF-1.5\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Kids[${kids}]>>endobj 3 0 obj<</Type/Page/Contents 4 0 R/Resources<</Font<</F 5 0 R>>/XObject<</X 6 0 R>>>>>>endobj 5 0 obj<</Type/Font${font}>>endobj\n`), stm(4, '', content), ...more]);
+const says = (...x) => readPdf(pdfOf(...x)).pages[0].text;
+
+test('a PDF made here reads back: every word, in order, pages counted', () => {
+  const words = Array.from({ length: 900 }, (_, i) => 'w' + i).join(' '), { pages } = readPdf(makePdf(`# Café “quoted”\n\n${words}`).body);
+  assert.ok(pages.length > 1); assert.match(pages[0].text, /^Café “quoted”\n/);
+  assert.equal(pages.map(p => p.text.replace(/^\d+ \/ \d+$|^\d+$/gm, '')).join(' ').replace(/\s+/g, ' ').match(/w\d+/g).join(' '), words);
+});
+
+test('what other programs write: maps to letters, two-byte codes, renamed glyphs, gaps as spaces, objects packed in a stream', () => {
+  assert.equal(says('BT /F 10 Tf 9 0 Td [(Wo)20(rd)-400(two)]TJ 0 -12 Td (a\\(b\\)\\101) Tj ET'), 'Word two\na(b)A');
+  assert.equal(says('BT /F 10 Tf <00010002> Tj ET', { font: '/Subtype/Type0/DescendantFonts[<</DW 500>>]/ToUnicode 7 0 R', more: [stm(7, '', '1 begincodespacerange <0000><ffff> endcodespacerange 1 beginbfrange <0001><0002><0928> endbfrange')] }), 'नऩ');
+  assert.equal(says('BT /F 10 Tf (\\001\\002\\003) Tj ET', { font: '/Subtype/Type1/Encoding<</Differences[1/eacute/fi/uni20B9]>>' }), 'éfi₹');
+  const packed = '1 0 2 33 <</Type/Catalog/Pages 2 0 R>>    <</Kids[3 0 R]>>'; // object 1 at 0, object 2 at 33
+  const b = Buffer.concat([Buffer.from('%PDF-1.5\n'), stm(9, '/Type/ObjStm/N 2/First 9', packed), Buffer.from('3 0 obj<</Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj 5 0 obj<</Subtype/Type1>>endobj\n'), stm(4, '', 'BT /F 10 Tf (packed) Tj ET')]);
+  assert.equal(readPdf(b).pages[0].text, 'packed');
+});
+
+test('a PDF that is locked, damaged, too long or built to exhaust the reader is a plain 400 or 413, quickly', () => {
+  const no = (b, re, status = 400) => { const t = Date.now(); assert.throws(() => readPdf(b), e => e.status === status && re.test(e.message)); assert.ok(Date.now() - t < 5000); };
+  no(Buffer.from('hello'), /not a PDF/); no(Buffer.from('%PDF-1.4'), /no pages/); no(Buffer.alloc(5 * 1024 * 1024 + 1), /limit is 5242880/, 413);
+  no(Buffer.concat([pdfOf(''), Buffer.from('trailer<</Encrypt 8 0 R>>')]), /password/);
+  no(pdfOf('', { kids: '3 0 R', more: [Buffer.from(`2 0 obj<</Kids[${Array.from({ length: MAX_READ_PAGES + 1 }, (_, i) => `${i + 10} 0 R`).join(' ')}]>>endobj ${Array.from({ length: MAX_READ_PAGES + 1 }, (_, i) => `${i + 10} 0 obj<</Type/Page>>endobj`).join(' ')}`)] }), /more than 200 pages/, 413);
+  no(pdfOf(' '.repeat(7e7)), /unpacks to more/); no(pdfOf('/X Do '.repeat(1e5), { more: [stm(6, '/Subtype/Form/Resources<</XObject<</X 6 0 R>>>>', '/X Do '.repeat(1e4))] }), /more on its pages|unpacks/); no(pdfOf('['.repeat(1e5)), /nested too deeply/);
+  no(pdfOf('BT /F 1 Tf (a) Tj', { font: '/Subtype/Type1/ToUnicode 7 0 R', more: [stm(7, '', '<0000><ffff><0041> endbfrange '.repeat(1e4))] }), /more on its pages/);
+});
+
+const toldBy = async (...x) => { const r = await mcp(...x); return r.result?.content[0].text ?? r.error.message; };
+test('read_pdf over MCP: chosen pages, and no reading of the gateway\'s own disk', async () => {
+  const data = makePdf('# One\n\nfirst\n\n' + 'x\n\n'.repeat(120)).body.toString('base64');
+  assert.match(await toldBy('read_pdf', { data }), /^\[page 1 of \d\]\nOne\n[^]*\[page 2 of/);
+  assert.doesNotMatch(await toldBy('read_pdf', { data, pages: '2' }), /One|page 1 of/);
+  assert.match(await toldBy('read_pdf', { data, pages: '9' }), /pages must be like/); assert.match(await toldBy('read_pdf', { path: '/etc/hosts' }), /only when this server runs as a local process/);
+});

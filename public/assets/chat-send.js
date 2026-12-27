@@ -108,10 +108,11 @@ export async function mark({ key, id, good, base = '' }) {
 
 // Attach a file to a chat: the gateway extracts its text and ingests it as a source of that chat. The size limit is
 // checked here first so a large file is refused without being sent. Returns the gateway's JSON, or { error }.
-export const MAX_UPLOAD_BYTES = 256 * 1024;
+export const MAX_UPLOAD_BYTES = 256 * 1024, MAX_PDF_BYTES = 5 * 1024 * 1024;
 const toBase64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 export async function attach({ key, chatId, name, bytes, base = '' }) {
-  if (bytes.length > MAX_UPLOAD_BYTES) return { error: `"${name}" is ${bytes.length} bytes; the limit is ${MAX_UPLOAD_BYTES} bytes (256 KB)` };
+  const pdf = /\.pdf$/i.test(name), max = pdf ? MAX_PDF_BYTES : MAX_UPLOAD_BYTES;
+  if (bytes.length > max) return { error: `"${name}" is ${bytes.length} bytes; the limit is ${max} bytes (${pdf ? '5 MB' : '256 KB'})` };
   const r = await fetch(base + '/api/chat/files', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
     body: JSON.stringify({ chat: chatId, name, data: toBase64(bytes) }) });
   const j = await r.json().catch(() => ({}));

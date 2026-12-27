@@ -267,7 +267,7 @@ A chat over about 6,000 tokens (`KIF_SUMMARY_OVER`) goes to the model as a summa
 
 ## MCP server
 
-`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio. Its tools: `ask` (an answer through the gateway plus its routing metadata: model, rule, cache, cost, saving), `make_pdf` and `make_slides` (a PDF or a .pptx deck, charts included, from Markdown), `whoami` (which key this is and what it has left), `call_usage` (the latest calls), `why_model` (why an earlier call went to its model), `usage_summary` (totals by model, day and tag), `status` (paid, list price, unchecked share, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
+`scripts/kif-mcp.mjs` is a zero-dependency MCP server over stdio. Its tools: `ask` (an answer through the gateway plus its routing metadata: model, rule, cache, cost, saving), `make_pdf` and `make_slides` (a PDF or a .pptx deck, charts included, from Markdown), `read_pdf` (the text of a PDF, page by page), `whoami` (which key this is and what it has left), `call_usage` (the latest calls), `why_model` (why an earlier call went to its model), `usage_summary` (totals by model, day and tag), `status` (paid, list price, unchecked share, cache hit rate, escalation rate, request count) and `cost_by_tag` (spend and savings by pr, ticket, feature and task). Point a client at it with command `node` and args `scripts/kif-mcp.mjs` (run from this folder, or give the absolute path; set `KIF_DB` if the ledger lives elsewhere):
 
 ```json
 {

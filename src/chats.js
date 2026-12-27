@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { teamId } from './ledger.js';
 import { costByTag } from './status.js';
@@ -37,9 +38,29 @@ export function saveChat(team, id, { messages, files = [], title, project } = {}
   return { id, title: name, created: old?.created ?? now, updated: now, ...cost(team, id) };
 }
 
-// GET /api/chats: this team's chats, newest first, each with its request count and cost from the ledger.
-export const listChats = team => db.prepare('select id, title, created, updated, project from chats where team=? order by updated desc, rowid desc limit 200')
-  .all(teamId(team)).map(c => ({ ...c, ...cost(team, c.id) }));
+// POST /api/chats/import: chats read out of another product's export. The id comes from the team and the original id, so the
+// same export twice adds nothing, and a chat continued here since is never written over.
+const add = db.prepare('insert into chats (id, team, title, created, updated, messages, files, key_ids) values (?,?,?,?,?,?,?,?) on conflict(id) do nothing');
+export function importChats(team, chats, keyId = null) {
+  if (!Array.isArray(chats) || chats.length > 200) throw bad(400, '"chats" must be an array of 200 chats at most');
+  const t = teamId(team), now = Date.now(), n = { added: 0, known: 0, too_long: 0 }, time = x => Number.isSafeInteger(x) && x > 0 && x <= now ? x : now;
+  const rows = chats.map((c, i) => {
+    if (typeof c?.from !== 'string' || typeof c.id !== 'string' || !c.id || !Array.isArray(c.messages) || !c.messages.length
+      || c.messages.some(m => !['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string')) throw bad(400, `chat ${i}: needs "from", "id" and "messages" with a role (user or assistant) and a text`);
+    const messages = c.messages.map(({ role, content }) => ({ role, content, ...(role === 'assistant' && { meta: 'Imported, not answered here.' }) }));
+    const title = typeof c.title === 'string' && c.title.trim() ? c.title.replace(/\s+/g, ' ').trim().slice(0, 100) : titleOf(messages);
+    return [`chat-i${createHash('sha256').update(JSON.stringify([t, c.from, c.id])).digest('hex').slice(0, 24)}`, t, title, time(c.created), time(c.updated), JSON.stringify(messages), '[]', JSON.stringify([keyId])];
+  });
+  db.exec('begin immediate');
+  try { for (const r of rows) if (r[5].length > MAX_MESSAGES_BYTES) n.too_long++; else n[add.run(...r).changes ? 'added' : 'known']++; db.exec('commit'); } catch (e) { db.exec('rollback'); throw e; }
+  return n;
+}
+
+// GET /api/chats: this team's chats, newest first, 200 at a time, each with its request count and cost from the ledger.
+// before: the id of the last chat of the page before; project: only that project's.
+const page = db.prepare(`select id, title, created, updated, project from chats where team=:t and (:project is null or project=:project)
+  and (:before is null or (updated, rowid) < (select updated, rowid from chats where id=:before and team=:t)) order by updated desc, rowid desc limit 200`);
+export const listChats = (team, { before = null, project = null } = {}) => page.all({ t: teamId(team), before, project }).map(c => ({ ...c, ...cost(team, c.id) }));
 
 // GET /api/chats/<id>: one chat with its messages, its attached files and its cost.
 export function getChat(team, id) {

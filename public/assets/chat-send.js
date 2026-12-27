@@ -138,7 +138,8 @@ export const dropFile = ({ key, source, base }) => api(key, '/api/chat/files/' +
 export const listServers = ({ key, base }) => api(key, '/api/mcp-servers', {}, base);
 export const saveServer = ({ key, name, base, ...body }) => api(key, '/api/mcp-servers/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify(body) }, base);
 export const dropServer = ({ key, name, base }) => api(key, '/api/mcp-servers/' + encodeURIComponent(name), { method: 'DELETE' }, base);
-export const listChats = ({ key, base }) => api(key, '/api/chats', {}, base);
+export const listChats = ({ key, before, project, base }) => api(key, '/api/chats?' + new URLSearchParams({ ...(before && { before }), ...(project && { project }) }), {}, base);
+export const sendImport = ({ key, chats, base }) => api(key, '/api/chats/import', { method: 'POST', body: JSON.stringify({ chats }) }, base);
 export const openChat = ({ key, chatId, base }) => api(key, '/api/chats/' + encodeURIComponent(chatId), {}, base);
 
 // What the person keeps on the gateway for this page: instructions, memories, skills (src/kept.js has the kinds and limits).

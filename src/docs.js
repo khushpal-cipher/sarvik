@@ -570,6 +570,19 @@ ${h2('withdrawn', 'Answers based on a replaced version')}
 <p>Send each earlier reply back with its document ids as ${c(SLUG + '_sources')} (or ${c('kif_sources')}) on that assistant message. If one of those documents has since been replaced, the reply's text is swapped for a short note before anything goes upstream, and ${c('withdrawn')} in the metadata block (and ${c(H + 'withdrawn')}) lists the turn and the replaced versions. The field itself is never sent to the model. The chat page does this for you.</p>
 <p>On the <a href="/chat">chat page</a>, files are attached with the Attach button and stay with the saved chat.</p>` },
 
+  { slug: 'voice', group: 'Chat page', title: 'Dictation and voice chat',
+    desc: `Dictation and voice chat on the ${NAME} chat page: what the button and the tick box do, which browsers have them, and where the sound of your voice goes.`,
+    lede: 'The chat page can listen and read aloud with what the browser has built in. No model on the gateway is used for it, and it costs nothing.',
+    body: `
+${h2('use', 'What it does')}
+<ul>
+  <li>Dictate puts what you say in the message box. You read it, change it and send it yourself.</li>
+  <li>Voice chat sends what you said when you stop talking, reads the answer aloud and listens again. Silence, an error or unticking the box ends it.</li>
+</ul>
+<p>A browser with no speech recognition does not show the two. Answers are read only by a voice that works on your computer; without one they stay on the screen.</p>
+${h2('sound', 'Where the sound goes')}
+<p>The gateway never gets the sound, only the text you send. The browser does the listening, and most browsers send the sound to a service of their maker. If the browser says it can recognise your language on the computer itself, the page asks it to do that.</p>` },
+
   { slug: 'setup', group: 'Chat page', title: 'Your setup',
     desc: `What you can set up for your chats on ${NAME}: instructions, memories, skills, projects, assistants, workflows and prompts, and who else can read them.`,
     lede: 'The chat page can keep things for you and use them in every chat. They belong to the person your key belongs to: nobody else can list, read or change them.',
@@ -600,12 +613,14 @@ DELETE /api/kept/skill/<name>       gone for good`)}
     lede: 'Chats are saved per team in the ledger file. A chat\'s cost is not stored with it: it is read from the ledger rows tagged with the chat\'s id.',
     body: `
 ${h2('routes', 'Routes')}
-<p>All three need a gateway key, and see only the key's own team.</p>
+<p>All four need a gateway key, and see only the key's own team.</p>
 ${table(['Route', 'Returns'], [
-  [c('GET /api/chats'), `${c('{"data": [{id, title, created, updated, requests, cost_usd}]}')}, newest first, up to 200.`],
+  [c('GET /api/chats'), `${c('{"data": [{id, title, created, updated, requests, cost_usd}]}')}, newest first, 200 at a time. ${c('more')} is true when the page is full: send ${c('?before=<id of the last one>')} for the next. ${c('?project=<id>')} lists one project's.`],
   [c('GET /api/chats/{id}'), c('{id, title, created, updated, messages, files, requests, cost_usd}')],
   [c('PUT /api/chats/{id}'), `Creates the chat on its first save, then updates it. Returns ${c('{id, title, created, updated, requests, cost_usd}')}.`],
 ])}
+${h2('import', 'Importing from ChatGPT or Claude')}
+<p>On the chat page, under Your chats, choose the ${c('conversations.json')} of a ChatGPT or Claude data export (unzipped). The browser reads it and sends ${c('POST /api/chats/import')} with ${c('{"chats": [{from, id, title, created, updated, messages}]}')}, up to 200 chats and 10 MB at a time. The answer counts them: ${c('{added, known, too_long}')}. A chat keeps its dates and gets an id made from its old one, so importing the same file again adds nothing and never writes over a chat you went on with here. Pictures, files and tool steps are left out. These two export formats are not documented by their makers and can change.</p>
 ${h2('save', 'Saving')}
 ${pre(`
 PUT /api/chats/chat-1a2b3c

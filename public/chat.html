@@ -194,7 +194,12 @@
       </fieldset>
     </details>
     <p id="using" hidden></p>
-    <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
+    <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul>
+      <button type="button" class="quiet" id="older" hidden>Show older chats</button>
+      <details id="import"><summary>Import chats from ChatGPT or Claude</summary>
+        <p>Ask that product for a copy of your data, unzip the file it sends you, and choose conversations.json (or conversations-000.json and the ones after it). The files are read in this browser and only the words of the chats are saved on this gateway. Like every saved chat, any key of your team can open them.</p>
+        <input type="file" id="import-file" accept=".json,application/json" multiple aria-label="conversations.json">
+      </details></details>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
     <div id="live" hidden>
       <div aria-hidden="true">
@@ -208,6 +213,9 @@
       <label for="msg" class="label">Message</label>
       <textarea id="msg" required></textarea>
       <button type="submit" id="go" class="primary">Send</button>
+      <button type="button" class="quiet" id="dictate" aria-pressed="false" hidden>Dictate</button>
+      <label class="check attach" id="voice-box" hidden><span>The browser turns your speech into text. Unless it can do that on this computer, the sound goes to the browser's maker, not to this gateway.</span>
+        <input type="checkbox" id="voice"> Voice chat: send what I say and read the answer aloud</label>
       <label class="check attach"><span>Attach a PDF or a text file (.txt .md .csv .json .html and similar), up to 5 MB: it becomes a source for this chat</span>
         <input type="file" id="file" accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.xml,.yaml,.yml,.log"></label>
     </form>
@@ -217,6 +225,8 @@
 </main>
 <script type="module">
 import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, useSlug } from '/assets/chat-send.js';
+import { readExport, importChats } from '/assets/chat-import.js';
+import { voice } from '/assets/chat-voice.js';
 import { setup } from '/assets/chat-setup.js';
 useSlug('{{SLUG}}');
 const $ = id => document.getElementById(id);
@@ -309,12 +319,14 @@ function add(cls, text, meta, turn) {
 }
 const showTotal = t => { $('total').textContent = t.requests ? `This chat: ${t.requests} request${t.requests === 1 ? '' : 's'}, ${usd(t.cost_usd)} from the ledger.` : 'This chat: no requests yet.'; };
 // The saved chats list: newest first, each with its cost from the ledger. Opening one restores its messages, files and total.
-async function refresh() {
-  const r = await listChats({ key }).catch(() => null);
+let shown = []; // the chats of the list, page after page
+async function refresh(before) {
+  const r = await listChats({ key, before, project: yours.project?.id }).catch(() => null);
   if (!r) return gatewayGone('The list of your chats could not be read.');
   if (r.status === 401) return keyRejected(r.error);
   if (r.error) return;
-  const items = r.data.filter(c => !yours.project || c.project === yours.project.id).map(c => {
+  shown = before ? [...shown, ...r.data] : r.data; $('older').hidden = !r.more;
+  const items = shown.map(c => {
     const li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button'; b.className = 'quiet' + (c.id === chatId ? ' current' : ''); b.dataset.chat = c.id;
     const p = !yours.project && c.project && yours.projectName(c.project);
@@ -323,6 +335,16 @@ async function refresh() {
   });
   $('chats').replaceChildren(...(items.length ? items : [Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No saved chats yet.' })]));
 }
+$('older').addEventListener('click', () => refresh(shown.at(-1).id));
+$('import-file').addEventListener('change', async () => {
+  const list = [...$('import-file').files], chats = [];
+  for (const f of list) { try { status(`Reading ${f.name}…`); chats.push(...readExport(await f.text())); } catch (e) { $('import-file').value = ''; return status(`${f.name} was not imported: ${e.message}.`, true); } }
+  $('import-file').value = '';
+  if (!chats.length || !confirm(`Save ${chats.length} chat${chats.length === 1 ? '' : 's'} on this gateway? Any key of your team can open them, and the page has no button to delete a chat.`)) return status('Nothing was imported.');
+  const r = await importChats({ key, chats, onProgress: (n, all) => status(`Importing: ${n} of ${all} chats…`) });
+  await refresh();
+  status(`${r.error ? `The import stopped: ${r.error}. So far: ` : ''}${r.added} chat${r.added === 1 ? '' : 's'} added${r.known ? `, ${r.known} were here already` : ''}${r.too_long ? `, ${r.too_long} are too long to keep` : ''}.`, !!r.error);
+});
 async function reopen(id) {
   if (busy()) return;
   const c = await openChat({ key, chatId: id });
@@ -455,6 +477,24 @@ async function ask(text, { learn = true } = {}) {
   finally { act.end(); $('go').disabled = false; $('msg').focus(); }
   return answered;
 }
+// Dictation puts what was said in the message box; voice chat also sends it, reads the answer aloud and listens again.
+let said = '';
+const mic = voice({ onText: t => { $('msg').value = said + t; }, onError: e => status('Not listening: ' + e + '.', true),
+  onState: on => { $('dictate').setAttribute('aria-pressed', String(on)); $('dictate').textContent = on ? 'Stop listening' : 'Dictate'; } });
+$('dictate').hidden = $('voice-box').hidden = !mic.canListen;
+const hear = () => { const b = $('msg').value; said = b && !/\s$/.test(b) ? b + ' ' : b; return mic.listen(); };
+$('dictate').addEventListener('click', async () => { if (mic.listening) return mic.stop(); status('Listening…'); if (await hear() != null) status(''); $('msg').focus(); });
+$('voice').addEventListener('change', async () => {
+  if (!$('voice').checked) { mic.stop(); return status(''); }
+  while ($('voice').checked && key) {
+    status('Listening. Untick Voice chat to stop.');
+    if (!await hear()) break; // silence, a stop or an error ends it, so a forgotten page does not listen on
+    const text = $('msg').value.trim(); if (!text || !await ask(text)) break;
+    if (!$('voice').checked) break;
+    if (mic.canSpeak) { status('Reading the answer aloud.'); await mic.speak(messages.at(-1).content); }
+  }
+  if ($('voice').checked) { $('voice').checked = false; if (!$('status').classList.contains('error')) status('Voice chat ended.'); }
+});
 $('send').addEventListener('submit', e => { e.preventDefault(); const text = $('msg').value.trim(); if (text) ask(text); });
 
 fetch('/api/config').then(r => r.json()).then(c => {

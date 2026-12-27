@@ -30,7 +30,7 @@ import { listServers, saveServer, dropServer } from './remote.js';
 import { MAKERS } from './tools/make.js';
 import { ingestUpload, dropUpload, sourcesFor } from './uploads.js';
 import * as kept from './kept.js';
-import { saveChat, listChats, getChat } from './chats.js';
+import { saveChat, listChats, getChat, importChats } from './chats.js';
 import { renderPage, asset } from './site.js';
 import { renderDocs } from './docs.js';
 import { calls, sessions, summary, one, byTag, endJob, trace as sessionTrace, reviews, newer, report, reportCsv } from './usage.js';
@@ -529,7 +529,9 @@ export const routes = {
   'DELETE /api/kept/*': (req, res, url) => { const a = auth(req), no = admit(a), { kind, name } = keptAt(url); if (no) return fail(res, ...no);
     send(res, 200, kept.drop(a, kind, name)); },
   // Saved chats, per team (src/chats.js): list, open one, save one (created on its first save)
-  'GET /api/chats': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no); send(res, 200, { data: listChats(a.team) }); },
+  'GET /api/chats': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+    const data = listChats(a.team, { before: url.searchParams.get('before'), project: url.searchParams.get('project') }); send(res, 200, { data, more: data.length === 200 }); },
+  'POST /api/chats/import': async (req, res) => { const a = auth(req), no = admit(a) ?? unsaved(a); if (no) return fail(res, ...no); send(res, 200, importChats(a.team, (await readJson(req)).chats, a.keyId)); },
   'GET /api/chats/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
     send(res, 200, getChat(a.team, decodeURIComponent(url.pathname.slice('/api/chats/'.length)))); },
   'PUT /api/chats/*': async (req, res, url) => { const a = auth(req), no = admit(a) ?? unsaved(a); if (no) return fail(res, ...no);

@@ -18,6 +18,21 @@
   #total { font-variant-numeric: tabular-nums; font-size: var(--text-sm); color: var(--color-ink-2); }
   #history { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
   #history summary { cursor: pointer; font-size: var(--text-sm); font-weight: 600; }
+  #tools { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); }
+  #tools summary { cursor: pointer; font-weight: 600; }
+  #tools p { color: var(--color-ink-2); }
+  #tools > p { margin-top: var(--space-xs); }
+  #tools fieldset { min-width: 0; margin: var(--space-md) 0 0; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); }
+  #tools legend { padding: 0 var(--space-2xs); font-weight: 600; overflow-wrap: anywhere; }
+  #tools label.check { display: flex; margin: 0 0 var(--space-xs); overflow-wrap: anywhere; }
+  #tools label.check input { flex-shrink: 0; }
+  #tools fieldset details { margin-bottom: var(--space-sm); }
+  #tools fieldset summary { margin-bottom: var(--space-xs); }
+  #connect { margin-top: var(--space-lg); }
+  #connect h2, #connect p { flex-basis: 100%; margin: 0; }
+  #connect h2 { font-size: var(--text-sm); line-height: 20px; }
+  #connect > div { flex: 1 1 200px; min-width: 0; }
+  #connect input { width: 100%; min-width: 0; }
   #chats { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); max-height: 12rem; overflow: auto; }
   #chats button { width: 100%; justify-content: flex-start; text-align: left; font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   #chats button.current { border-color: var(--color-ink); }
@@ -83,6 +98,25 @@
       <label class="check" title="Pick a model first: this page asks for an Auto answer whole, so all of it is checked before it is shown"><input type="checkbox" id="stream" disabled> Stream token by token (pinned model, no quality gate)</label>
       <button type="button" class="quiet" id="new">New chat</button>
     </div>
+    <details id="tools"><summary>Tools</summary>
+      <p>What the model may use while it answers. Each use is another request, with its own cost. Not with token by token streaming.</p>
+      <fieldset><legend>Kept on this gateway</legend>
+        <label class="check"><input type="checkbox" value="files"> Your files</label>
+        <label class="check"><input type="checkbox" value="memory"> Your memories</label>
+        <label class="check"><input type="checkbox" value="skills"> Your skills</label>
+        <label class="check"><input type="checkbox" value="connections"> The list of your sources</label>
+      </fieldset>
+      <div id="servers"></div>
+      <form id="connect">
+        <h2>Connect an MCP server</h2>
+        <p>Messages the model writes to a server leave this gateway. Only tools the server marks as reading are on at first.</p>
+        <div><label for="srv-name">Name</label><input id="srv-name" required pattern="[a-z0-9][a-z0-9\-]{0,19}" title="Up to 20 small letters, digits or -" autocomplete="off"></div>
+        <div><label for="srv-url">Address</label><input id="srv-url" type="url" required placeholder="https://example.com/mcp" autocomplete="off"></div>
+        <div><label for="srv-token">Token, if it needs one</label><input id="srv-token" type="password" autocomplete="off"></div>
+        <button type="submit" class="quiet">Connect</button>
+        <p id="srv-status" role="status"></p>
+      </form>
+    </details>
     <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
     <div id="live" hidden>
@@ -105,7 +139,7 @@
   </div>
 </main>
 <script type="module">
-import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, useSlug } from '/assets/chat-send.js';
+import { request, watch, readReply, sayStep, laneName, isAuto, attach, mark, saveChat, listChats, openChat, listServers, saveServer, dropServer, useSlug } from '/assets/chat-send.js';
 useSlug('{{SLUG}}');
 const $ = id => document.getElementById(id);
 // Money: 2 decimals from $1, 4 below, thousands separators; a non-zero amount under $0.0001 says so.
@@ -246,9 +280,33 @@ function thumbs(li, id) {
   }
   li.append(p);
 }
+// The connected MCP servers: use one in this chat, choose its tools, or remove it.
+async function servers(use) {
+  const r = await listServers({ key }).catch(() => ({ data: [] })), on = new Set([...$('servers').querySelectorAll('input[value]:checked')].map(i => i.value).concat(use ?? []));
+  $('servers').replaceChildren(...(r.data ?? []).map(s => {
+    const f = document.createElement('fieldset'), box = (text, o) => { const l = Object.assign(document.createElement('label'), { className: 'check' }); l.append(Object.assign(document.createElement('input'), { type: 'checkbox', ...o }), ' ' + text); return l; };
+    const say = x => { $('srv-status').textContent = x.error ? x.error : 'Saved.'; };
+    f.append(Object.assign(document.createElement('legend'), { textContent: `${s.name} (${new URL(s.url).host})` }), box('Use in this chat', { value: 'mcp:' + s.name, checked: on.has('mcp:' + s.name) }));
+    const d = document.createElement('details'), picks = s.tools.map(t => box(`${t.name}${t.reads_only ? '' : ' (can change things)'}`, { checked: t.on, name: t.name }));
+    const n = () => picks.filter(p => p.firstChild.checked).map(p => p.firstChild.name), count = () => { d.firstChild.textContent = `${n().length} of ${s.tools.length} tools on`; };
+    d.append(document.createElement('summary'), ...picks); count();
+    for (const p of picks) p.firstChild.addEventListener('change', async () => { count(); say(await saveServer({ key, name: s.name, tools: n() }).catch(() => ({ error: 'Could not reach the gateway.' }))); });
+    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Remove ' + s.name });
+    x.addEventListener('click', async () => { say(await dropServer({ key, name: s.name }).catch(() => ({ error: 'Could not reach the gateway.' }))); servers(); });
+    f.append(d, x); return f;
+  }));
+}
+$('connect').addEventListener('submit', async e => {
+  e.preventDefault(); $('srv-status').textContent = 'Connecting…';
+  const name = $('srv-name').value.trim(), token = $('srv-token').value.trim();
+  const r = await saveServer({ key, name, url: $('srv-url').value.trim(), ...(token && { token }) }).catch(() => ({ error: 'Could not reach the gateway.' }));
+  $('srv-token').value = '';
+  $('srv-status').textContent = r.error ? 'Not connected: ' + r.error : `Connected: ${r.tools.length} tools, ${r.tools.filter(t => t.on).length} on.`;
+  if (!r.error) { $('connect').reset(); servers('mcp:' + name); }
+});
 function open() {
   $('login').hidden = !!key; $('app').hidden = !key;
-  if (key) { $('msg').focus(); refresh(); }
+  if (key) { $('msg').focus(); refresh(); servers(); }
 }
 
 $('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); calm(); sessionStorage.setItem('kif_key', key); open(); });
@@ -263,7 +321,7 @@ $('send').addEventListener('submit', async e => {
   const act = activity(), back = () => { messages.pop(); mine.remove(); $('msg').value = text; }; // back: not answered, so it can be sent again as it was
   let live = null;
   try {
-    const q = request({ steps: true, key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files });
+    const q = request({ steps: true, key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files, tools: [...$('tools').querySelectorAll('input[value]:checked')].map(i => i.value) });
     const r = await watch(await fetch('/v1/chat/completions', q.init), act.step);
     const h = n => r.headers.get(n);
     let byTag = JSON.parse(h('x-{{SLUG}}-cost-by-tag') || '{}');
@@ -284,6 +342,7 @@ $('send').addEventListener('submit', async e => {
       const meta = (rep.error ? `Stopped mid-stream: ${rep.error}. ` : '') + (rep.cache ? `Saved answer from ${rep.model} (cache, ${rep.cache}): no model was called, cost ${usd(rep.cost)}, ${took}.`
         : `Answered by ${rep.model} on ${laneName(rep.lane)}, ${tokens}, cost ${usd(rep.cost)}, ${took}, ${how}.`)
         + (rep.summarised ? ` The first ${rep.summarised} messages were sent as a summary, the newer ones word for word.` : '')
+        + (rep.tools ? ` Tools used: ${rep.tools}.` : '')
         + (used.length ? ` Sources: ${used.join('; ')}.` : '');
       messages.push({ role: 'assistant', content: rep.text, meta, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
       if (live) { live.querySelector('.text').replaceChildren(inline(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }

@@ -15,6 +15,7 @@ const GATEWAY = {
   KIF_RPM: ['600', 'Requests a minute for one person over all their keys, or for a key that belongs to no person.'],
   KIF_TEAM_RPM: ['600', 'Requests a minute for a whole team.'],
   KIF_CONCURRENCY: ['64', 'Calls of one key that may run at the same moment. 0 turns the limit off.'],
+  KIF_MCP_LOCAL: ['0', 'With 1, people may connect MCP servers over http and on private addresses. Without it only https and public addresses.'],
   KIF_MAX_BODY_MB: ['32', 'The largest request body in MB on the model endpoints. Elsewhere it is 10 at most.'],
   KIF_FIRST_OUTPUT_TIMEOUT_MS: ['300000', 'How long a model may take to give its first output.'],
   KIF_STALL_TIMEOUT_MS: ['60000', 'How long a stream may go quiet before it is ended.'],

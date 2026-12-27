@@ -475,6 +475,20 @@ ${table(['Tools', 'What they do'], [
   [c('kept_delete'), 'Deletes one file, memory or skill, for good.'],
 ])}
 <p>They belong to the person the key belongs to, so all of that person's keys see the same ones and nobody else's key does. A key that belongs to no person keeps its own. A key that stores nothing (no-store) cannot keep any. They are in the export of a person's data and go when it is deleted. They are stored as plain text in the gateway's ledger file: do not keep a password in them.</p>
+${h2('chat', 'Letting a request use them')}
+<p>Send ${c(H + 'tools')} with a chat, Responses or Messages request and the gateway runs these tools itself while the model answers, so any client can use them. The value is a list of ${c('files')}, ${c('memory')}, ${c('skills')}, ${c('connections')}, ${c('settings')}, ${c('mcp')} (every server you connected) and ${c('mcp:<name>')} (one). Without the header the gateway adds no tools.</p>
+${pre(`
+${H}tools: memory,files,mcp:tracker`)}
+<p>Each time the model uses tools it is asked again, up to 6 times. Every round is a request of its own in the ledger, under the same caps; the cost in the answer is all of them together, and ${c('tools_run')} in the metadata lists what ran. A result over 20,000 characters is cut. Nothing here can delete. A tool of your own with the same name is used instead of ours. It cannot be combined with ${c(H + 'gate: off')}, and a streamed answer arrives whole.</p>
+${h2('servers', 'Your own MCP servers')}
+<p>Connect one on the <a href="/chat">chat page</a> under Tools, or with a request:</p>
+${pre(`
+PUT ${BASE}/api/mcp-servers/tracker
+Authorization: Bearer ${K}...
+
+{ "url": "https://example.com/mcp", "token": "...", "tools": ["search", "get_issue"] }`)}
+<p>Leave ${c('tools')} out and only the tools the server marks as reading are on. That mark is the server's own word: connect servers you trust, because what a tool returns goes to the model. ${c('GET /api/mcp-servers')} lists yours and ${c('DELETE /api/mcp-servers/{name}')} removes one. Up to 10 servers, 50 tools each. The token is stored encrypted, which needs ${c('KIF_SECRET_KEY')} on the gateway, and is never shown again.</p>
+<p>The address must be https and public; ${c('KIF_MCP_LOCAL=1')} on the gateway also allows http and private addresses. A server that asks for an OAuth sign-in cannot be connected, only one that takes a fixed token or none.</p>
 ${h2('about', 'Connections and settings')}
 <p>${c('connections_list')} names the shared sources this person may read, with their type, how many documents they hold and when they last synced. ${c('settings_get')} gives the settings of the key and of the gateway that are in force, and ${c('settings_explain')} says what one does, its default and how to change it. A setting that holds a key, a password, an address or a path is never shown.</p>
 ${h2('more', 'The other tools')}
@@ -687,6 +701,7 @@ ${table(['Header', 'Value'], [
   [c(H + 'fallback'), `${c('none')}, or ${c('<from model>:<reason>')} when the first choice failed.`],
   [c(H + 'cost-by-tag'), `JSON: spend and savings so far for this request's ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} tags.`],
   [c(H + 'sources-used'), `JSON list of ${c('{doc, source, id, title, version}')} when documents were sent.`],
+  [c(H + 'tools-run'), `The tools the gateway ran for this answer, when ${c(H + 'tools')} asked for some. See <a href="/docs/agent-tools#chat">Tools over MCP</a>.`],
   [c(H + 'document-url'), `The file made from this answer, when ${c(H + 'document')} asked for one. See <a href="/docs/documents#header">PDFs and slides</a>.`],
   [c(H + 'withdrawn'), 'JSON list of earlier replies withdrawn because their documents were replaced.'],
   [c(H + 'warning'), 'Auto routing with the gate off: no gate checked this answer.'],

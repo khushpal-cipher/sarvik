@@ -11,11 +11,11 @@ const X = n => { if (!slug) throw new Error('call useSlug(<slug>) first'); retur
 // The page streams only a pinned model with the quality gate off. An Auto reply is asked for whole, so the whole
 // answer is checked, and can still move to a stronger model, before the page shows any of it.
 // files: the upload sources attached in this chat; docs: also every ingested source ("*").
-export function request({ key, model, messages, chatId, docs = false, stream = false, steps = false, files = [] }) {
+export function request({ key, model, messages, chatId, docs = false, stream = false, steps = false, files = [], tools = [] }) {
   const raw = stream && !isAuto(model), sources = [...(docs ? ['*'] : []), ...files].join(',');
   return { raw, init: { method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', [X('tags')]: 'feature=' + chatId,
-      [X('data-version')]: 'chat', [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(raw && { [X('gate')]: 'off' }), ...(steps && { [X('steps')]: '1' }) },
+      [X('data-version')]: 'chat', [X('summary')]: chatId, ...(sources && { [X('sources')]: sources }), ...(tools.length && !raw && { [X('tools')]: tools.join(',') }), ...(raw && { [X('gate')]: 'off' }), ...(steps && { [X('steps')]: '1' }) },
     // meta is the page's own note on a reply (model, cost), saved with the chat but never sent to the model
     body: JSON.stringify({ model, messages: messages.map(({ meta, ...m }) => m), ...(raw && { stream: true }) }) } };
 }
@@ -60,6 +60,7 @@ export function sayStep(s) {
     case 'lane': return [`Choosing a lane for ${s.model}`];
     case 'call': return [`Calling ${s.model} on ${laneName(s.lane)}${s.try > 1 ? `, try ${s.try}` : ''}`,
       `${s.after ? `The try before this one failed: ${s.after}. ` : ''}The gateway gives this lane ${secs} s to ${s.whole ? 'answer' : 'start'}.`];
+    case 'tool': return [`Using ${s.tool.replace('__', ': ')}`];
     case 'check': return ['Checking the answer'];
     case 'failed': return [s.checked ? `The answer from ${s.model} did not pass the check` : `${s.model} did not answer`, s.reason];
     case 'grade': return [`${s.model} is grading the answer, for the records only`];
@@ -72,7 +73,7 @@ export function sayStep(s) {
 // summarised: how many old messages went to the model as a summary. Returns { summarised, mode, text, error, cost, model, cache, costByTag, sources, withdrawn }.
 export async function readReply(r, onDelta = () => {}, onStep = () => {}) {
   const h = n => r.headers.get(n);
-  const common = { id: h('x-request-id'), summarised: Number(h(X('summary')) ?? 0), model: h(X('model')), lane: h(X('lane')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };
+  const common = { id: h('x-request-id'), summarised: Number(h(X('summary')) ?? 0), model: h(X('model')), lane: h(X('lane')), tools: h(X('tools-run')), sources: JSON.parse(h(X('sources-used')) || '[]'), withdrawn: JSON.parse(h(X('withdrawn')) || '[]') };
   if (h(X('stream')) !== 'raw') {
     const b = await r.json();
     return { ...common, usage: b.usage, estimated: !!b[slug]?.cost_estimated, mode: 'buffered', text: b.choices?.[0]?.message?.content ?? '', error: null, cost: Number(h(X('cost-usd'))),
@@ -126,5 +127,8 @@ const api = async (key, path, init = {}, base = '') => {
   return r.ok ? j : { error: j.error?.message ?? `request failed (${r.status})`, status: r.status };
 };
 export const saveChat = ({ key, chatId, messages, files = [], base }) => api(key, '/api/chats/' + encodeURIComponent(chatId), { method: 'PUT', body: JSON.stringify({ messages, files }) }, base);
+export const listServers = ({ key, base }) => api(key, '/api/mcp-servers', {}, base);
+export const saveServer = ({ key, name, base, ...body }) => api(key, '/api/mcp-servers/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify(body) }, base);
+export const dropServer = ({ key, name, base }) => api(key, '/api/mcp-servers/' + encodeURIComponent(name), { method: 'DELETE' }, base);
 export const listChats = ({ key, base }) => api(key, '/api/chats', {}, base);
 export const openChat = ({ key, chatId, base }) => api(key, '/api/chats/' + encodeURIComponent(chatId), {}, base);

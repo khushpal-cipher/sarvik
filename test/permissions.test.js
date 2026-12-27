@@ -152,6 +152,7 @@ const TABLE = {
   'GET /v1/me/export': { expect: [401, 403, 403, 403, 403, 409, 401, 401] }, 'DELETE /v1/me/data': { expect: [401, 403, 403, 403, 403, 409, 401, 401] },
   'POST /v1/feedback': { body: {}, expect: chatOnly(400) },
   'POST /api/chat/files': { body: {}, expect: chatOnly(400) },
+  'GET /api/mcp-servers': { expect: chatOnly(200) }, 'PUT /api/mcp-servers/*': { path: '/api/mcp-servers/x', body: {}, expect: chatOnly(400) }, 'DELETE /api/mcp-servers/*': { path: '/api/mcp-servers/x', expect: chatOnly(404) },
   'GET /api/chats': { expect: chatOnly(200) }, 'GET /api/chats/*': { path: '/api/chats/no-such-chat', expect: chatOnly(404) }, 'PUT /api/chats/*': { path: '/api/chats/x', body: {}, expect: chatOnly(400) },
   'GET /api/stats': { expect: adminOnly(200) }, 'GET /api/orgs': { expect: adminOnly(200) }, 'POST /api/orgs': { body: { name: '../x' }, expect: adminOnly(400) },
   'GET /api/orgs/*': { path: '/api/orgs/rights', expect: [401, 403, 403, 200, 200, 403, 401, 200] },

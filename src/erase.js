@@ -4,6 +4,7 @@ import { locked } from './orgs.js';
 import { uploadPrefix } from './uploads.js';
 import './made.js'; // makes its table
 import './kept.js';
+import './remote.js';
 
 // Export and delete, for a whole organisation or one person, from one list of tables, so nothing is in one and not in
 // the other. What belongs to a person is what their keys wrote. Ledger rows are not deleted: bills must still add up, so
@@ -21,6 +22,7 @@ const TABLES = {
   jobs: { team: 'team=:tid', person: `key_id in ${KEYS}` },
   made: { team: 'team=:tid', person: `person_id=:pid or key_id in ${KEYS}` },
   kept: { team: 'team=:tid', person: `person_id=:pid or key_id in ${KEYS}` },
+  mcp_servers: { team: 'team=:tid', person: `person_id=:pid or key_id in ${KEYS}`, hide: ['sealed'] },
   requests: { team: 'team=:tid', person: `person_id=:pid or key_id in ${KEYS}`, blank: BLANK },
   reservations: { team: 'team=:tid', person: `person_id=:pid or key_id in ${KEYS}`, blank: `person_id='', key_id=null` }, // a running call's hold still counts for the organisation
   rate: { team: `id=:tid or id in (select 'k_' || value from json_each(:keys)) or id in (select id from people where team=:team)`, person: `id=:pid or id in (select 'k_' || value from json_each(:keys))` }, // before people
@@ -44,6 +46,7 @@ create trigger if not exists erased_feedback_1 after insert on feedback when new
 create trigger if not exists erased_jobs_1 after insert on jobs when new.key_id in (select key_id from erased) begin delete from jobs where team=new.team and job=new.job; end;
 create trigger if not exists erased_made_1 after insert on made when new.key_id in (select key_id from erased) begin delete from made where id=new.id; end;
 create trigger if not exists erased_kept_1 after insert on kept when new.key_id in (select key_id from erased) begin delete from kept where id=new.id; end;
+create trigger if not exists erased_mcp_servers_1 after insert on mcp_servers when new.key_id in (select key_id from erased) begin delete from mcp_servers where id=new.id; end;
 create trigger if not exists erased_sources_1 after insert on sources when new.key_id in (select key_id from erased) begin delete from sources where name=new.name; end;
 create trigger if not exists erased_documents_1 after insert on documents when new.source like 'upload/%' and not exists (select 1 from sources where name=new.source) begin delete from documents where id=new.id; end;`);
 

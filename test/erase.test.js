@@ -58,7 +58,7 @@ test('a person: the count changes nothing, the wrong name changes nothing, then 
     assert.equal(dry.status, 200);
     const { dry_run, deleted, ledger_rows_kept_without_names, not_covered } = dry.body;
     assert.deepEqual([dry_run, ledger_rows_kept_without_names], [true, 1]);
-    assert.deepEqual(deleted, { chats: 1, documents: 1, sources: 1, answers: 1, idempotency: 1, feedback: 1, jobs: 1, made: 1, kept: 2, rate: deleted.rate, invites: 0, people: 1, keys: 1, access_lists: 1 });
+    assert.deepEqual(deleted, { chats: 1, documents: 1, sources: 1, answers: 1, idempotency: 1, feedback: 1, jobs: 1, made: 1, kept: 2, mcp_servers: 0, rate: deleted.rate, invites: 0, people: 1, keys: 1, access_lists: 1 });
     assert.deepEqual(not_covered, { chats_started_by_others: 1, chats_without_a_name: 0, files_without_a_name: 0, answers_without_a_name: 0 });
     assert.equal((await s.call('DELETE', '/v1/me/data', bearer(s.AdaMARK), { confirm: 'BobMARK' })).status, 400);
     assert.deepEqual([s.holds('adaWORD').length > 0, s.holds('AdaMARK').length > 0], [true, true], 'nothing is gone yet, and the check can see it');

@@ -25,6 +25,8 @@ import { jiraStatus } from './connectors/jira.js';
 import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
 import { handle as mcpHandle, OWN_TOOLS, MAKE_TOOLS, KEPT_TOOLS } from './mcp.js';
 import { keep, open } from './made.js';
+import { pick, withOwnTools } from './own-tools.js';
+import { listServers, saveServer, dropServer } from './remote.js';
 import { MAKERS } from './tools/make.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
 import { saveChat, listChats, getChat } from './chats.js';
@@ -137,7 +139,7 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-fallback': k.fallback && (k.fallback.used ? `${k.fallback.from}:${k.fallback.reason}` : 'none'),
   'x-kif-cost-by-tag': k.cost_by_tag && JSON.stringify(k.cost_by_tag),
   'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
-  'x-kif-document-url': k.document?.url,
+  'x-kif-document-url': k.document?.url, 'x-kif-tools-run': k.tools_run?.map(t => t.name + (t.ok ? '' : ' (failed)')).join(', '),
   'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
   'x-kif-max-tokens-lowered': k.max_tokens_lowered && `${k.max_tokens_lowered.from}->${k.max_tokens_lowered.to}`,
   'x-kif-summary': k.summary?.used ? k.summary.messages_summarised : undefined, 'x-kif-warning': k.warning,
@@ -263,6 +265,10 @@ async function gateway(req, res, door, toChat, onErr) {
   // x-kif-document: pdf makes the answer into a file as well; the link comes back in the metadata (and a header, except on a live stream)
   const kind = h(req, 'x-kif-document');
   if (kind && !MAKERS[kind]) return onErr(400, `x-kif-document must be ${Object.keys(MAKERS).join(' or ')}`, 'invalid_request');
+  const wantTools = h(req, 'x-kif-tools');
+  if (wantTools && req.headers['x-kif-gate'] === 'off') return onErr(400, 'x-kif-tools needs the quality gate on: a raw stream goes straight to the client, so no tool can be run in between', 'invalid_request');
+  let ownTools = null;
+  if (wantTools) try { ownTools = pick(wantTools, a); } catch (e) { if (!e.status) throw e; return onErr(e.status, e.message, e.code); }
   if (kind && a.noStore) return onErr(403, 'this key stores nothing (no-store), and a document has to be kept for 15 minutes to be fetched', 'permission_denied');
   const attach = kind && (text => { const d = MAKERS[kind](text); return { ...linked(req, keep(a, { ...d, ext: kind })), pages: d.pages, ...(d.missing && { missing: d.missing }) }; });
   const dropped = door === 'anthropic' ? droppedTools(body) : door === 'responses' ? hostedTools(body) : [];
@@ -278,7 +284,7 @@ async function gateway(req, res, door, toChat, onErr) {
     sink = steady(tokenSink(door, res, body, 'raw'));
   }
   // a checked stream goes live after its opening (live.js); strict keeps the wait, so its verdict can still be a status
-  const live = body.stream && !sink && req.headers['x-kif-gate'] !== 'strict' ? steady(tokenSink(door, res, body, 'live')) : undefined;
+  const live = body.stream && !sink && !ownTools && req.headers['x-kif-gate'] !== 'strict' ? steady(tokenSink(door, res, body, 'live')) : undefined;
   // Retrieval runs before any budget hold, so every hold's maximum covers the retrieved text too.
   const { body: fresh, withdrawn } = withdrawStale(toChat(body));
   const want = h(req, 'x-kif-sources');
@@ -289,8 +295,11 @@ async function gateway(req, res, door, toChat, onErr) {
   if (refuse) return onErr(...refuse);
   try {
     // the documents' version ids are part of the idempotency fingerprint: a replay after an update is refused, not served stale
-    const r = await idempotent(req, a, door, docs.length ? { body: sentBody, docs: docs.map(d => d.id) } : sentBody,
-      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live, attach, step: res.step }));
+    const print = docs.length || ownTools ? { body: sentBody, docs: docs.map(d => d.id), ...(ownTools && { tools: wantTools }) } : sentBody;
+    const r = await idempotent(req, a, door, print, async () => {
+      const ctx = { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live, step: res.step };
+      return ownTools ? withOwnTools(chat, ownTools, b => handleChat(b, ctx), res.step, attach) : handleChat(chat, { ...ctx, attach });
+    });
     if (r.body?.error?.code === 'quota_exceeded') r.headers = { ...r.headers, 'retry-after': retryAfter() };
     return { r, body };
   } finally { for (const id of holds) release(id); }
@@ -497,6 +506,12 @@ export const routes = {
     const r = await ingestUpload({ chat, name, data, team: a.team, keyId: a.keyId, see: b => see({ ...b, model: MODEL_PREFIX + 'auto' }) });
     send(res, 200, r);
   },
+  // A person's own MCP servers for the chat (src/remote.js): { url, token, tools } connects one, { tools } alone changes which are on
+  'GET /api/mcp-servers': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no); send(res, 200, { data: listServers(a) }); },
+  'PUT /api/mcp-servers/*': async (req, res, url) => { const a = auth(req), no = admit(a) ?? unsaved(a); if (no) return fail(res, ...no);
+    send(res, 200, await saveServer(a, decodeURIComponent(url.pathname.slice('/api/mcp-servers/'.length)), await readJson(req))); },
+  'DELETE /api/mcp-servers/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+    send(res, 200, dropServer(a, decodeURIComponent(url.pathname.slice('/api/mcp-servers/'.length)))); },
   // Saved chats, per team (src/chats.js): list, open one, save one (created on its first save)
   'GET /api/chats': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no); send(res, 200, { data: listChats(a.team) }); },
   'GET /api/chats/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
@@ -685,6 +700,7 @@ export function createApp() {
         || (req.method === 'GET' && url.pathname.startsWith('/cli/') && routes['GET /cli/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
         || (req.method === 'GET' && routes[`GET ${/^\/v1\/usage\/(calls|sessions|tags)\/(?=.)/.exec(url.pathname)?.[0]}*`])
+        || (url.pathname.startsWith('/api/mcp-servers/') && routes[req.method + ' /api/mcp-servers/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/v1/documents/') && routes['GET /v1/documents/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/api/signin/') && routes['GET /api/signin/*'])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])

@@ -32,6 +32,9 @@
   .kept li { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
   .kept li > :first-child { flex: 1 1 240px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
   .kept li button { font-size: var(--text-xs); }
+  .kept li > .file { flex-basis: 100%; color: var(--color-muted); }
+  #using { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; padding: var(--space-sm) 0; font-size: var(--text-sm); }
+  #using[hidden] { display: none; }
   .kept form { margin-top: var(--space-sm); }
   .kept form > div { flex: 1 1 200px; min-width: 0; }
   .kept form > div.wide { flex-basis: 100%; }
@@ -137,6 +140,42 @@
           <button type="submit" class="quiet">Save instructions</button>
         </form>
       </fieldset>
+      <fieldset class="kept" id="kept-project"><legend>Projects</legend>
+        <p>Chats, files and instructions that belong together. While one is open, a file you attach goes to the project and every chat in it can use it.</p>
+        <ul></ul>
+        <form>
+          <div class="wide"><label for="project-name">Name</label><input id="project-name" name="name" required maxlength="80" autocomplete="off"></div>
+          <div class="wide"><label for="project-text">Instructions for its chats, if any</label><textarea id="project-text" name="text" maxlength="8000"></textarea></div>
+          <button type="submit" class="quiet">Save project</button> <button type="reset" class="quiet">Clear</button>
+        </form>
+      </fieldset>
+      <fieldset class="kept" id="kept-assistant"><legend>Assistants</legend>
+        <p>Instructions together with a model and tools. The model and the tools chosen on this page when you save are kept with it.</p>
+        <ul></ul>
+        <form>
+          <div><label for="assistant-name">Name</label><input id="assistant-name" name="name" required maxlength="80" autocomplete="off"></div>
+          <div><label for="assistant-about">What it is for</label><input id="assistant-about" name="description" maxlength="500" autocomplete="off"></div>
+          <div class="wide"><label for="assistant-text">Instructions</label><textarea id="assistant-text" name="text" required maxlength="8000"></textarea></div>
+          <button type="submit" class="quiet">Save assistant</button> <button type="reset" class="quiet">Clear</button>
+        </form>
+      </fieldset>
+      <fieldset class="kept" id="kept-workflow"><legend>Workflows</legend>
+        <p>Messages sent one after the other in this chat, up to 10. Each step is a request with its own cost, and sees the answers before it.</p>
+        <ul></ul>
+        <form>
+          <div class="wide"><label for="workflow-name">Name</label><input id="workflow-name" name="name" required maxlength="80" autocomplete="off"></div>
+          <div class="wide"><label for="workflow-text">Steps, with an empty line between them. Write [input] where the text of the message box goes.</label><textarea id="workflow-text" name="text" required maxlength="12000" rows="5"></textarea></div>
+          <button type="submit" class="quiet">Save workflow</button> <button type="reset" class="quiet">Clear</button>
+        </form>
+      </fieldset>
+      <fieldset class="kept" id="kept-prompt"><legend>Saved prompts</legend>
+        <ul></ul>
+        <form>
+          <div class="wide"><label for="prompt-name">Name</label><input id="prompt-name" name="name" required maxlength="80" autocomplete="off"></div>
+          <div class="wide"><label for="prompt-text">Prompt</label><textarea id="prompt-text" name="text" required maxlength="12000"></textarea></div>
+          <button type="submit" class="quiet">Save prompt</button> <button type="button" class="quiet" id="from-box">Take it from the message box</button> <button type="reset" class="quiet">Clear</button>
+        </form>
+      </fieldset>
       <fieldset class="kept" id="kept-memory"><legend>Memories</legend>
         <label class="check"><input type="checkbox" id="use-memory"> Send my memories with each message</label>
         <label class="check"><input type="checkbox" id="learn"> Remember facts about me from what I write (one more small request for each message)</label>
@@ -154,6 +193,7 @@
         </form>
       </fieldset>
     </details>
+    <p id="using" hidden></p>
     <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul></details>
     <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
     <div id="live" hidden>
@@ -168,7 +208,7 @@
       <label for="msg" class="label">Message</label>
       <textarea id="msg" required></textarea>
       <button type="submit" id="go" class="primary">Send</button>
-      <label class="check attach"><span>Attach a PDF (up to 5 MB) or a text file (.txt .md .csv .json .html and similar, up to 256 KB): it becomes a source for this chat</span>
+      <label class="check attach"><span>Attach a PDF or a text file (.txt .md .csv .json .html and similar), up to 5 MB: it becomes a source for this chat</span>
         <input type="file" id="file" accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.xml,.yaml,.yml,.log"></label>
     </form>
   </div>
@@ -185,7 +225,16 @@ const usd = n => { n = Number(n || 0); const a = Math.abs(n); if (a && a < 0.000
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files;
 
 const status = (text, err) => { $('status').textContent = text; $('status').className = err ? 'error' : ''; };
-const yours = setup({ key: () => key, say: status });
+// While an answer is on its way the chat stays open, or the answer would end up in another one.
+const busy = () => $('go').disabled && (status('An answer is still on its way. Wait for it first.', true), true);
+const toolBoxes = () => [...$('tools').querySelectorAll('input[value]')];
+const yours = setup({ key: () => key, say: status, page: {
+  get box() { return $('msg'); }, get model() { return $('model').value; }, get tools() { return toolBoxes().filter(i => i.checked).map(i => i.value); },
+  pick({ model, tools }) {
+    if ([...$('model').options].some(o => o.value === model)) $('model').value = model; else if (model) status(`${model} is not available now; the model stays as it is.`, true);
+    syncStream(); if (Array.isArray(tools)) for (const i of toolBoxes()) i.checked = tools.includes(i.value);
+  },
+  ask: (text, o) => ask(text, o), busy, fresh: () => { reset(); status(''); }, chats: () => refresh() } });
 // The two failures that are not the model's: a refused key and a gateway that is not there. Both stay until the next try.
 const code = t => Object.assign(document.createElement('code'), { textContent: t });
 function alarm(title, before, lead, steps) {
@@ -265,20 +314,22 @@ async function refresh() {
   if (!r) return gatewayGone('The list of your chats could not be read.');
   if (r.status === 401) return keyRejected(r.error);
   if (r.error) return;
-  const items = r.data.map(c => {
+  const items = r.data.filter(c => !yours.project || c.project === yours.project.id).map(c => {
     const li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button'; b.className = 'quiet' + (c.id === chatId ? ' current' : ''); b.dataset.chat = c.id;
-    b.textContent = `${c.title} · ${c.requests} request${c.requests === 1 ? '' : 's'}, ${usd(c.cost_usd)}`;
+    const p = !yours.project && c.project && yours.projectName(c.project);
+    b.textContent = `${p ? p + ': ' : ''}${c.title} · ${c.requests} request${c.requests === 1 ? '' : 's'}, ${usd(c.cost_usd)}`;
     b.addEventListener('click', () => reopen(c.id)); li.append(b); return li;
   });
   $('chats').replaceChildren(...(items.length ? items : [Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No saved chats yet.' })]));
 }
 async function reopen(id) {
+  if (busy()) return;
   const c = await openChat({ key, chatId: id });
   if (c.error) return status('Could not open that chat: ' + c.error, true);
   reset(); chatId = c.id; messages = c.messages; files = c.files;
   messages.forEach((m, i) => add(m.role === 'user' ? 'user' : 'assistant', m.content, m.meta, m.role === 'assistant' ? i : null));
-  showTotal(c); status(''); refresh();
+  showTotal(c); status(''); await yours.follow(c.project);
 }
 // Streaming is offered only for a pinned model; an Auto answer is asked for whole.
 const syncStream = () => { const auto = isAuto($('model').value); $('stream').disabled = auto; if (auto) $('stream').checked = false; };
@@ -286,11 +337,13 @@ $('model').addEventListener('change', syncStream);
 $('file').addEventListener('change', async () => {
   const f = $('file').files[0]; if (!f) return;
   status('Reading ' + f.name + '…');
-  const r = await attach({ key, chatId, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }).catch(() => ({ error: 'Could not reach the gateway.' }));
+  const into = yours.project; // a file attached while a project is open belongs to the project
+  const r = await attach({ key, chatId: into?.id ?? chatId, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }).catch(() => ({ error: 'Could not reach the gateway.' }));
   $('file').value = '';
   if (r.error) { status('Not attached: ' + r.error, true); return; }
-  if (!files.includes(r.source)) files.push(r.source);
-  add('note', `Attached ${r.name} (${r.chars} characters, version ${r.version.slice(0, 8)})` + (r.replaced ? ': this replaces the earlier upload of the same name, which is no longer used.' : r.unchanged ? ': same content as before, nothing changed.' : '. It is a source for the rest of this chat.')
+  if (into) await yours.addFile(r.source); else if (!files.includes(r.source)) files.push(r.source);
+  add('note', `Attached ${r.name} (${r.chars} characters, version ${r.version.slice(0, 8)})` + (r.replaced ? ': this replaces the earlier upload of the same name, which is no longer used.' : r.unchanged ? ': same content as before, nothing changed.' : into ? `. It is a source for every chat in ${into.name}.` : '. It is a source for the rest of this chat.')
+    + (r.parts > 8 ? ` It is long, so each message gets the 8 parts of its ${r.parts} that are closest to the question.` : '')
     + (r.scans ? ` ${r.scans.read} scanned page(s) were read by a model for $${r.scans.cost_usd.toFixed(6)}: check names and numbers.` : ''));
   status('');
 });
@@ -349,18 +402,19 @@ function open() {
 }
 
 $('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); calm(); sessionStorage.setItem('kif_key', key); open(); });
-$('new').addEventListener('click', () => { reset(); status(''); refresh(); $('msg').focus(); });
+$('new').addEventListener('click', () => { if (busy()) return; reset(); status(''); refresh(); $('msg').focus(); });
 $('msg').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('send').requestSubmit(); } });
 
-$('send').addEventListener('submit', async e => {
-  e.preventDefault();
-  const text = $('msg').value.trim(); if (!text) return;
+// One message and its answer. True when an answer came back.
+async function ask(text, { learn = true } = {}) {
+  if ($('go').disabled) return false; // one at a time
+  let answered = false;
   messages.push({ role: 'user', content: text }); const mine = add('user', text); $('msg').value = '';
   $('go').disabled = true; status(''); calm();
   const act = activity(), back = () => { messages.pop(); mine.remove(); $('msg').value = text; }; // back: not answered, so it can be sent again as it was
   let live = null;
   try {
-    const q = request({ steps: true, key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files, tools: [...$('tools').querySelectorAll('input[value]:checked')].map(i => i.value), system: yours.system() });
+    const q = request({ steps: true, key, model: $('model').value, messages, chatId, docs: $('docs').checked, stream: $('stream').checked, files: [...files, ...(yours.project?.files ?? [])], tools: toolBoxes().filter(i => i.checked).map(i => i.value), system: yours.system() });
     const r = await watch(await fetch('/v1/chat/completions', q.init), act.step);
     const h = n => r.headers.get(n);
     let byTag = JSON.parse(h('x-{{SLUG}}-cost-by-tag') || '{}');
@@ -386,11 +440,12 @@ $('send').addEventListener('submit', async e => {
       messages.push({ role: 'assistant', content: rep.text, meta, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
       if (live) { live.querySelector('.text').replaceChildren(inline(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }
       else live = add('assistant', rep.text, meta, messages.length - 1);
+      answered = !rep.error;
       if (rep.id && !rep.error) thumbs(live, rep.id);
     }
     const t = byTag['feature=' + chatId];
     if (t) showTotal(t);
-    if (r.ok) { const s = await saveChat({ key, chatId, messages, files }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } yours.remember(text, chatId, t => add('note', t)); }
+    if (r.ok) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } if (learn) yours.remember(text, chatId, t => add('note', t)); }
     else status('');
   } catch {
     const doing = act.doing(), after = act.secs(); act.end();
@@ -398,7 +453,9 @@ $('send').addEventListener('submit', async e => {
     await gatewayGone(doing ? `The connection broke after ${after}, while the gateway was at: ${doing}. No whole answer came back.` : 'Your message did not get an answer. It is back in the box.');
   }
   finally { act.end(); $('go').disabled = false; $('msg').focus(); }
-});
+  return answered;
+}
+$('send').addEventListener('submit', e => { e.preventDefault(); const text = $('msg').value.trim(); if (text) ask(text); });
 
 fetch('/api/config').then(r => r.json()).then(c => {
   for (const m of c.models.filter(m => m.live)) $('model').append(new Option(m.id.replace(/^[^/]+\//, ''), m.id));

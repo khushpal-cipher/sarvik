@@ -28,7 +28,7 @@ import { keep, open } from './made.js';
 import { pick, withOwnTools } from './own-tools.js';
 import { listServers, saveServer, dropServer } from './remote.js';
 import { MAKERS } from './tools/make.js';
-import { ingestUpload, sourcesFor } from './uploads.js';
+import { ingestUpload, dropUpload, sourcesFor } from './uploads.js';
 import * as kept from './kept.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
@@ -132,6 +132,7 @@ export const ctxFrom = async (req, a) => ({ ...a,
 
 // The kif block, flattened into headers so a client that never parses the body still sees it.
 const hv = v => String(v).replace(/[^\x20-\x7e]/g, '?').slice(0, 4000);
+const listed = list => { while (JSON.stringify(list).length > 4000) list.pop(); return JSON.stringify(list); }; // a list cut in the middle could not be read
 export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-model': k.served_by?.model, 'x-kif-lane': k.served_by?.lane, 'x-kif-region': k.served_by?.region,
   'x-kif-routing-mode': k.routing_mode, 'x-kif-rule': k.rule, 'x-kif-reasoning-effort': k.reasoning_effort,
@@ -139,7 +140,7 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-cost-usd': k.cost_usd?.toFixed(8), 'x-kif-saved-usd': k.saved_usd?.toFixed(8), 'x-kif-baseline-model': k.baseline_model_id,
   'x-kif-fallback': k.fallback && (k.fallback.used ? `${k.fallback.from}:${k.fallback.reason}` : 'none'),
   'x-kif-cost-by-tag': k.cost_by_tag && JSON.stringify(k.cost_by_tag),
-  'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
+  'x-kif-sources-used': k.sources && listed(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
   'x-kif-document-url': k.document?.url, 'x-kif-tools-run': k.tools_run?.map(t => t.name + (t.ok ? '' : ' (failed)')).join(', '),
   'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
   'x-kif-max-tokens-lowered': k.max_tokens_lowered && `${k.max_tokens_lowered.from}->${k.max_tokens_lowered.to}`,
@@ -510,6 +511,8 @@ export const routes = {
     const r = await ingestUpload({ chat, name, data, team: a.team, keyId: a.keyId, see: b => see({ ...b, model: MODEL_PREFIX + 'auto' }) });
     send(res, 200, r);
   },
+  'DELETE /api/chat/files/*': (req, res, url) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no);
+    send(res, 200, dropUpload(a.team, decodeURIComponent(url.pathname.slice('/api/chat/files/'.length)))); },
   // A person's own MCP servers for the chat (src/remote.js): { url, token, tools } connects one, { tools } alone changes which are on
   'GET /api/mcp-servers': (req, res) => { const a = auth(req), no = admit(a); if (no) return fail(res, ...no); send(res, 200, { data: listServers(a) }); },
   'PUT /api/mcp-servers/*': async (req, res, url) => { const a = auth(req), no = admit(a) ?? unsaved(a); if (no) return fail(res, ...no);
@@ -716,6 +719,7 @@ export function createApp() {
         || (url.pathname.startsWith('/api/mcp-servers/') && routes[req.method + ' /api/mcp-servers/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/v1/documents/') && routes['GET /v1/documents/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/api/signin/') && routes['GET /api/signin/*'])
+        || (url.pathname.startsWith('/api/chat/files/') && routes[req.method + ' /api/chat/files/*'])
         || (url.pathname.startsWith('/api/kept/') && routes[`${req.method} /api/kept/*`])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
         || (url.pathname.startsWith('/api/keys/') && routes[`${req.method} /api/keys/*`])

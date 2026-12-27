@@ -544,12 +544,12 @@ content-type: application/json
 { "chat": "chat-1a2b3c", "name": "refund-policy.md", "data": "<the file, base64>" }`)}
 ${pre(`
 { "source": "upload/<12 hex>/chat-1a2b3c/refund-policy.md", "name": "refund-policy.md",
-  "bytes": 2048, "chars": 2031, "document": 41, "version": "...", "replaced": false, "unchanged": false }`)}
+  "bytes": 2048, "chars": 2031, "parts": 2, "document": 41, "version": "...", "replaced": false, "unchanged": false }`)}
 <p>${c('source')} is the name to send in ${c(H + 'sources')}. The ${c('<12 hex>')} part is a hash of your team.</p>
 ${h2('limits', 'Formats and limits')}
 <ul>
   <li>Text files (${c('.txt .md .markdown .csv .tsv .json .html .htm .xml .yaml .yml .log')}) and PDFs (${c('.pdf')}). Anything else is ${c('400 unsupported_file')}; Word, spreadsheet and image files need a parser the gateway does not have yet.</li>
-  <li>A text file up to 256 KB (262,144 bytes); a PDF up to 5 MB (5,242,880 bytes) and 200 pages, with up to 256 KB of text in it. Larger is ${c('413 payload_too_large')}.</li>
+  <li>A text file or a PDF up to 5 MB (5,242,880 bytes); a PDF up to 200 pages. Larger is ${c('413 payload_too_large')}.</li>
   <li>A PDF is read on this gateway, page by page, and each page keeps its number. The letters come in the order the file draws them, so a page in columns or a table can read out of order. A PDF with a password or restrictions is ${c('400 unsupported_file')}.</li>
   <li>A scanned page is a picture, with no text in the file. The first 10 of them are sent to a model that reads images, as normal requests under your key with a cost and a ledger row; ${c('scans')} in the answer says how many were read and what it cost. A model can misread a name or a number, and the text it wrote is marked. Fax pictures (CCITT, JBIG2) and JPEG 2000 cannot be read.</li>
   <li>The bytes of a text file must be UTF-8 text with no NUL bytes and some text in them. HTML loses its tags, scripts and styles.</li>
@@ -557,11 +557,12 @@ ${h2('limits', 'Formats and limits')}
 </ul>
 ${h2('versions', 'Versions')}
 <p>Each file goes through the same ingestion as every other source. Uploading the same name in the same chat again makes a new version (${c('replaced: true')}); the old version loses its text and can never be retrieved again. The same bytes again change nothing (${c('unchanged: true')}). Other files in the chat stay.</p>
+<p>${c('DELETE /api/chat/files/{source}')}, with the source name URL-encoded, deletes a file's text for good. Any key of the team that attached it can do that.</p>
 ${h2('use', 'Using files in a request')}
 <p>Name the sources in ${c(H + 'sources')}, comma separated:</p>
 ${pre(`
 ${H}sources: upload/<12 hex>/chat-1a2b3c/refund-policy.md,upload/<12 hex>/chat-1a2b3c/prices.csv`)}
-<p>Attached files are always sent in full (current version): you picked them, so a low match score never drops one. Any other source you name is searched by meaning, and ${c('*')} searches every ingested source except uploads. An upload source works only for the team that made it; another team naming it gets nothing.</p>
+<p>Attached files are sent in full (current version) while they are short: you picked them, so a low match score never drops one. A file is kept in parts of up to 2,000 characters, and when the files named in a request have more than 8 parts together, the 8 closest to the question are sent, in the order they stand in the files. A question about a whole long file, such as a summary, then sees only those parts. Any other source you name is searched by meaning, and ${c('*')} searches every ingested source except uploads. An upload source works only for the team that made it; another team naming it gets nothing.</p>
 <p>Every other source is read only by the people its config allows: ${c('"access": {"teams": [...], "people": [{"team", "person"}]}')}. A listed team admits every key of that team; a listed person only that person's keys. A source with no access list is closed to everyone until one is set. A source name with no recorded owner (never synced, or of a type this gateway has no adapter for) is never retrieved either.</p>
 ${h2('report', 'What the answer reports')}
 <p>${c(H + 'sources-used')} is a JSON list of ${c('{doc, source, id, title, version}')}, and ${c('sources')} in the metadata block has the same entries plus a match ${c('score')} (${c('null')} for an attached file). The ledger row keeps them too.</p>
@@ -570,7 +571,7 @@ ${h2('withdrawn', 'Answers based on a replaced version')}
 <p>On the <a href="/chat">chat page</a>, files are attached with the Attach button and stay with the saved chat.</p>` },
 
   { slug: 'setup', group: 'Chat page', title: 'Your setup',
-    desc: `What you can set up for your chats on ${NAME}: standing instructions, memories and skills, where each one is kept, who can read it and how to delete it.`,
+    desc: `What you can set up for your chats on ${NAME}: instructions, memories, skills, projects, assistants, workflows and prompts, and who else can read them.`,
     lede: 'The chat page can keep things for you and use them in every chat. They belong to the person your key belongs to: nobody else can list, read or change them.',
     body: `
 ${h2('kinds', 'What you can keep')}
@@ -578,7 +579,12 @@ ${table(['Kind', 'What it is'], [
   [c('instructions'), 'One text of up to 8 KB that goes with every message you write on the chat page. Its name is ' + c('standing') + '.'],
   [c('memory'), 'Short facts about you, up to 200. With "Send my memories" ticked, the newest ones go with each message, up to 4,000 characters.'],
   [c('skill'), 'Instructions for a kind of task. Tick one to use it in the chat you are in.'],
+  [c('project'), 'Chats, files and instructions that belong together. While one is open the list shows only its chats, and a file you attach goes to the project. Deleting a project deletes its files; its chats stay.'],
+  [c('assistant'), 'Instructions together with a model and a choice of tools. Use one and it stays on, also in a new chat, until you stop it.'],
+  [c('workflow'), 'Up to 10 messages that are sent one after the other in the chat you are in. ' + c('[input]') + ' in a step stands for the text in the message box. A step that fails ends the run.'],
+  [c('prompt'), 'A text to put in the message box with one click.'],
 ])}
+<p>The text of a project, an assistant and a workflow is JSON: ${c('{"id", "instructions", "files"}')}, ${c('{"instructions", "model", "tools"}')} and ${c('{"steps": []}')}. The gateway keeps it as it is; the chat page reads it. A project belongs to you, but its files and chats are open to every key of your team that knows their names, like all files and chats.</p>
 ${h2('memory', 'Memories from your chats')}
 <p>It is off until you tick "Remember facts about me from what I write". A small model then reads each message you send, on its own, and looks for lasting facts about you. That is one more request, with its own cost. It never reads the answer, a file or a web page. The page says what it remembered, and every memory has a Delete button. It is told to leave out passwords, health, religion and politics, but a model can get that wrong: look at the list now and then.</p>
 ${h2('routes', 'Routes')}

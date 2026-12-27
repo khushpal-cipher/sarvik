@@ -153,6 +153,7 @@ const TABLE = {
   'POST /v1/feedback': { body: {}, expect: chatOnly(400) },
   'POST /api/chat/files': { body: {}, expect: chatOnly(400) },
   'GET /api/mcp-servers': { expect: chatOnly(200) }, 'PUT /api/mcp-servers/*': { path: '/api/mcp-servers/x', body: {}, expect: chatOnly(400) }, 'DELETE /api/mcp-servers/*': { path: '/api/mcp-servers/x', expect: chatOnly(404) },
+  'DELETE /api/chat/files/*': { path: '/api/chat/files/upload%2Fnone', expect: chatOnly(404) },
   'GET /api/kept/*': { path: '/api/kept/skill', expect: chatOnly(200) }, 'PUT /api/kept/*': { path: '/api/kept/skill/x', body: {}, expect: chatOnly(400) }, 'DELETE /api/kept/*': { path: '/api/kept/skill/x', expect: chatOnly(404) },
   'GET /api/chats': { expect: chatOnly(200) }, 'GET /api/chats/*': { path: '/api/chats/no-such-chat', expect: chatOnly(404) }, 'PUT /api/chats/*': { path: '/api/chats/x', body: {}, expect: chatOnly(400) },
   'GET /api/stats': { expect: adminOnly(200) }, 'GET /api/orgs': { expect: adminOnly(200) }, 'POST /api/orgs': { body: { name: '../x' }, expect: adminOnly(400) },

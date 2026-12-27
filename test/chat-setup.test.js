@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { issueKey } from '../src/orgs.js';
 import { personId } from '../src/ledger.js';
-const { useSlug, request, told, learn, listKept, getKept, putKept, dropKept } = await import('../public/assets/chat-send.js');
+const { useSlug, request, told, learn, listKept, getKept, putKept, dropKept, steps, fill, saveChat, openChat, listChats } = await import('../public/assets/chat-send.js');
 useSlug((await import('../src/brand.js')).SLUG);
 test.after(close);
 
@@ -55,4 +55,31 @@ test('memory from chats: only the person\'s message is read, a secret or a known
   assert.deepEqual((await listKept({ key: ada, kind: 'memory', base })).data.map(x => x.text), ['The person lives in Pune.']);
   assert.deepEqual(await dropKept({ key: ada, kind: 'memory', name: m.name, base }), { deleted: m.name });
   assert.ok((await learn({ key: 'nope', text: 'x', chatId: 'chat-setup', base })).error);
+});
+
+test('projects, assistants, workflows and prompts are kept under a readable name, one person each', async () => {
+  for (const kind of ['project', 'assistant', 'workflow', 'prompt']) {
+    const name = `Réunion du lundi / ${kind}`;
+    assert.equal((await putKept({ key: ada, kind, name, text: '{"id":"project-1"}', base })).error, undefined, kind);
+    assert.deepEqual((await listKept({ key: ada, kind, base })).data.map(i => [i.name, i.text]), [[name, '{"id":"project-1"}']]);
+    assert.deepEqual((await listKept({ key: bob, kind, base })).data, []);
+    for (const bad of [' x', 'a\nb', 'x'.repeat(81)]) assert.equal((await putKept({ key: ada, kind, name: bad, text: 'x', base })).status, 400, kind + JSON.stringify(bad));
+  }
+});
+
+test('a chat remembers its project, and a chat without one stays without', async () => {
+  const messages = [{ role: 'user', content: 'hi' }];
+  await saveChat({ key: ada, chatId: 'chat-in-project', messages, project: 'project-1a2b', base }); await saveChat({ key: ada, chatId: 'chat-in-project', messages, base });
+  await saveChat({ key: ada, chatId: 'chat-alone', messages, base });
+  assert.equal((await openChat({ key: ada, chatId: 'chat-in-project', base })).project, 'project-1a2b');
+  const by = Object.fromEntries((await listChats({ key: ada, base })).data.map(c => [c.id, c.project])); assert.deepEqual([by['chat-in-project'], by['chat-alone']], ['project-1a2b', null]);
+  assert.equal((await saveChat({ key: ada, chatId: 'chat-x', messages, project: 'x', base })).status, 400);
+});
+
+test('the instructions of an assistant and a project are told apart, and a workflow is split into steps', () => {
+  const [a, p] = told({ assistant: { name: 'Editor', instructions: 'Fix spelling.' }, project: { name: 'Book', instructions: 'British English.' } });
+  assert.match(a, /assistant called "Editor"[^\n]*\nFix spelling\./); assert.match(p, /project "Book"[^\n]*\nBritish English\./);
+  assert.deepEqual(told({ project: { name: 'Book', instructions: '' } }), []);
+  assert.deepEqual(steps('One\nstill one\n \n\nTwo [input]\n'), ['One\nstill one', 'Two [input]']);
+  assert.equal(fill('Sum [input] and [input]', '$& $1'), 'Sum $& $1 and $& $1');
 });

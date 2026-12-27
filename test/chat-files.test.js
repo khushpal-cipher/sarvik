@@ -80,7 +80,7 @@ test('refused with a clear message, never silently ignored: other formats, binar
   assert.match((await up('empty.md', '   \n')).error, /has no text in it/);
   const big = new Uint8Array(MAX_UPLOAD_BYTES + 1).fill(97);
   const n = bodies.length;
-  assert.match((await up('big.txt', big)).error, /limit is 262144 bytes \(256 KB\)/, 'the page refuses before sending');
+  assert.match((await up('big.txt', big)).error, /limit is 5242880 bytes \(5 MB\)/, 'the page refuses before sending');
   const direct = await fetch(base + '/api/chat/files', { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
     body: JSON.stringify({ chat: 'chat-files', name: 'big.txt', data: Buffer.from(big).toString('base64') }) });
   assert.equal(direct.status, 413, 'the gateway refuses it too');
@@ -145,4 +145,32 @@ test('a text-only model asked to read an image: a vision model answers and says 
   assert.equal(s.status, 400);
   assert.match((await s.json()).error.message, /gpt-oss-20b cannot take images/);
   assert.equal(bodies.length, n);
+});
+
+test('a file longer than one request can carry is kept in parts: the closest ones are sent, in order, and nothing is cut silently', async () => {
+  const { passages, MAX_UPLOAD_BYTES: max } = await import('../src/uploads.js');
+  assert.equal(max, MAX_UPLOAD_BYTES, 'the page and the gateway have one limit');
+  const text = Array.from({ length: 400 }, (_, i) => `Shop ${i} sells ordinary household goods and opens in the morning.`).join('\n\n');
+  const parts = passages(text); assert.ok(parts.length > 8 && parts.every(p => p.length <= 2000)); assert.equal(parts.join('\n\n'), text, 'no character is lost');
+  const paged = passages(['[page 1 of 2]', 'a '.repeat(1500), '[page 2 of 2]', 'b '.repeat(1500)].join('\n'));
+  assert.match(paged[1], /^\[page 1 of 2, continued\]\na/); assert.match(paged.at(-1), /^\[page 2 of 2, continued\]\nb/);
+  const odd = passages('😀'.repeat(2100)); assert.equal(odd.join(''), '😀'.repeat(2100), 'a character is never halved');
+
+  const long = text.replace('Shop 300 sells ordinary household goods and opens in the morning.', 'The zebra umbrella warranty lasts nineteen months.');
+  const r = await up('long.txt', long); assert.deepEqual([r.error, r.parts, r.replaced], [undefined, passages(long).length, false]);
+  const { used } = await ask('How long does the zebra umbrella warranty last?', [r.source]);
+  assert.equal(used.length, 8); assert.match(sentContext(), /nineteen months/);
+  const order = used.map(u => Number(/part (\d+)/.exec(u.title)[1])); assert.deepEqual(order, order.toSorted((a, b) => a - b));
+  assert.deepEqual([(await up('long.txt', long)).unchanged, (await up('long.txt', long)).replaced], [true, false]);
+  const short = await up('long.txt', 'Now it is short.'); assert.deepEqual([short.replaced, short.parts], [true, 1]);
+  assert.equal(db.prepare('select count(*) n from documents where source=? and superseded is null').get(r.source).n, 1, 'the parts of the old version are gone');
+
+  // 3 to 8 parts: all of them, also past the 4,000 characters one document may have
+  const mid = await up('mid.txt', text.slice(0, 9000) + ' The last word is marmalade.'); await ask('hello', [mid.source]); assert.match(sentContext(), /marmalade/);
+
+  const { dropFile } = await import('../public/assets/chat-send.js');
+  assert.equal((await dropFile({ key: addKey('kif_other_team2', 'other2'), source: mid.source, base })).status, 404);
+  assert.deepEqual(await dropFile({ key: KEY, source: mid.source, base }), { deleted: mid.source });
+  assert.equal(db.prepare('select count(*) n from documents where source=? and content is not null').get(mid.source).n, 0);
+  assert.deepEqual((await ask('hello', [mid.source])).used, []);
 });

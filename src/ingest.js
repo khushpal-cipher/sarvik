@@ -60,23 +60,22 @@ export const currentVersions = source => new Map(db.prepare('select ext_id, vers
 
 const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 // Current documents close in meaning to the question: at most k, each at least min and within `near` of the
-// best match. Only rows with text are searched, so a superseded version can never match. A row indexed by
+// best match (near: null for no such limit). Only rows with text are searched, so a superseded version can never match. A row indexed by
 // another embedder (the model was added or removed since) is re-indexed here, once.
 const reindex = db.prepare('update documents set embed=?, embedder=? where id=?');
 // Thresholds differ by embedder: word hashing scores low even on a good match.
 const CUT = { 'potion-base-8M': { min: 0.3, near: 0.75 }, hash512: { min: 0.08, near: 0 } };
 export function retrieve(question, { sources = '*', k = 3, ...o } = {}) {
-  const only = sources === '*' ? null : new Set(sources.split(',').map(s => s.trim()).filter(Boolean));
+  const only = sources === '*' ? null : JSON.stringify(sources.split(',').map(s => s.trim()).filter(Boolean));
   const e = embedder(), q = e.vec(question), { min, near } = { ...CUT[e.name], ...o };
-  const hits = db.prepare('select id, source, ext_id, version, title, content, embed, embedder from documents where superseded is null and content is not null').all()
-    .filter(r => !only || only.has(r.source))
+  const hits = db.prepare('select id, source, ext_id, version, title, content, embed, embedder from documents where superseded is null and content is not null and (:only is null or source in (select value from json_each(:only)))').all({ only })
     .map(r => {
       let v = JSON.parse(r.embed);
       if (r.embedder !== e.name) { v = e.vec(docText(r)); reindex.run(JSON.stringify(v), e.name, r.id); }
       return { ...r, score: +dot(q, v).toFixed(3) };
     })
     .filter(r => r.score >= min).sort((a, b) => b.score - a.score);
-  return hits.filter(r => r.score >= hits[0].score * near).slice(0, k).map(({ embed, embedder, ...r }) => r);
+  return hits.filter(r => near == null || r.score >= hits[0].score * near).slice(0, k).map(({ embed, embedder, ...r }) => r);
 }
 
 // The retrieved text goes in as a system message, so the cache key (which covers every message but the

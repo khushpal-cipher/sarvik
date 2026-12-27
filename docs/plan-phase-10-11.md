@@ -431,3 +431,77 @@ From the plan's section 8 (Left out because it needs money):
 From the plan's section 8 (Left out because it needs money):
 
 - **218. Company-only fine-tuned models (paid half).** Costs money: Hosted tuning and serving. Cost: Together: Qwen3.5 9B $0.34, Qwen3.8 27B $1.05 per 1M training tokens, $4.00 minimum a job; serving price not verified. One-off per job, recurring to serve. Unlocks: Tuned models large enough to matter. Source: [Together pricing](https://www.together.ai/pricing), read 2026-12-24.
+
+## Section 6. Free test setup (recovered: full text)
+
+**Existing tests, as run today (RAN).** The 42 test files split into four parts at the same time, each with `node --disable-warning=ExperimentalWarning --test <files>`: 67, 46, 70 and 63 tests, 246 in all, 246 passed, 0 failed. One file: `node --disable-warning=ExperimentalWarning --test test/errors.test.js`. All in one go: `npm test`.
+
+**Run [the product] locally, away from your real records.**
+
+```bash
+KIF_DB=/tmp/[the product]-test.db KIF_ADMIN_KEY=local-test-admin KIF_KEYLESS=0 PORT=8899 node --disable-warning=ExperimentalWarning --env-file=.env src/server.js
+```
+
+```bash
+KIF_DB=/tmp/[the product]-test.db node --disable-warning=ExperimentalWarning scripts/keys.js create test
+```
+
+**The Claude Code run that worked today.** Use an empty folder, and a scratch home so your own settings stay untouched.
+
+```bash
+HOME=<scratch>/home CLAUDE_CONFIG_DIR=<scratch>/home ANTHROPIC_BASE_URL=http://127.0.0.1:8899 ANTHROPIC_AUTH_TOKEN=<[the product] key> ANTHROPIC_MODEL=[the product]/auto ANTHROPIC_DEFAULT_HAIKU_MODEL=[the product]/gpt-oss-20b CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_MAX_OUTPUT_TOKENS=1500 claude -p "<task>" --tools "Bash,Read,Edit" --allowedTools "Bash(node test.mjs)" "Edit" "Read" --permission-mode acceptEdits
+```
+
+**Settings by name.** In use now: `GROQ_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, `KIF_DB`, `KIF_ADMIN_KEY`, `KIF_KEYLESS`, `KIF_EMBED_URL`, `KIF_JUDGE_RATE`, `KIF_RPM`, `KIF_MIN_TIER`, `KIF_OFFLINE`, `OLLAMA_URL`, `KIF_UPSTREAM_TIMEOUT_MS`, `KIF_BACKOFF_MS`, `FAKE_UPSTREAM_URL`, `OPENROUTER_API_KEY` (not set in your `.env`). New in this plan: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `TAVILY_API_KEY`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `GEMINI_API_KEY`, `KIF_EU_ONLY`, `KIF_CONCURRENCY`, `KIF_MAX_BODY_MB`, `KIF_UNKNOWN_MODEL`, `KIF_LINK_SECRET`, `KIF_SECRET_KEY`.
+
+**Free limits, from the providers' own pages, read 2026-12-24.**
+
+| Lane | Free limits | Signup, card, end date | Your data |
+|---|---|---|---|
+| [Groq](https://console.groq.com/docs/rate-limits) | gpt-oss-20b, gpt-oss-120b, qwen3.8-27b: 10 requests a minute, 100 a day, 8,000 tokens a minute, 200,000 a day, each. Whisper: 10 a minute, 100 a day, 2 hours of audio a day | You have it. No end date stated | [Not kept by default, up to 30 days for abuse checks, can be switched off; stored in the US](https://console.groq.com/docs/your-data). Answered from "bom" (RAN) |
+| [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) | 10,000 neurons a day (its own unit), then calls fail instead of billing. [300 requests a minute](https://developers.cloudflare.com/workers-ai/platform/limits/). Several big models need the paid plan | Signup needed; its [plans page](https://www.cloudflare.com/plans/) says "no credit card required" (read, not tried). NOT RUN | [Not used for training](https://developers.cloudflare.com/workers-ai/platform/data-usage/) |
+| [OpenRouter free models](https://openrouter.ai/docs/api_reference/limits) | 20 requests a minute, 50 a day; 1,000 a day once $10 of credit has ever been bought | Signup needed; whether it asks for a card NOT CHECKED. Never add a paid model as fallback, that bills | Depends on the host behind each model; some may train on it. A separate switch exists |
+| [Google AI Studio](https://ai.google.dev/gemini-api/docs/pricing) | Gemini 3.8 Flash and smaller; the numbers per model are shown only after sign-in | Signup needed | [Used to improve products, people may read it; not allowed for serving users in the EEA, UK or Switzerland](https://ai.google.dev/gemini-api/terms) |
+| [OVHcloud without a key](https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started) | Page says 2 a minute per model; RAN today: 1 call, then 429 with 7.8 days to wait | No signup. A key needs a payment method, so it fails your rule | "We do not store user data" |
+| [Tavily search](https://docs.tavily.com/documentation/api-credits) | 1,000 credits a month | Signup needed, no card | NOT CHECKED |
+| [Turso database](https://turso.tech/pricing) | 5 GB, 500 million rows read and 10 million written a month | Signup needed, no card | Region is chosen at creation (NOT CHECKED) |
+
+**Looked at and rejected under your rule:** GitHub Models (closed 2026-07-30), Mistral free mode (no API use), Cerebras (needs a payment method), Hugging Face (needs bought credits), SambaNova (its [limits page](https://docs.sambanova.ai/) describes a free tier without a payment method, but its plans page tells free users to add one and buy credits; contradictory, so not counted), Scaleway (hosted in Paris, 1,000,000 free tokens, then bills), Fly.io (monthly allowance needs a card). A free frontier model: none found.
+
+**Staying under the limits.**
+- Everything about [the product]'s own logic runs against the fake in `test/helpers.js`. Real calls are for the last step of an entry only.
+- Set `KIF_JUDGE_RATE=0` in real runs, otherwise extra calls are used up.
+- 8,000 tokens a minute is about two trimmed Claude Code turns. One small agent task used about 51,000 tokens (RAN), so plan on three a day on gpt-oss-120b.
+- The eval runner reads the remaining-limit headers, waits, saves each answer and continues the next day.
+- Never run the agent check and the eval on the same model on the same day.
+
+**Local models on this Mac (RAN: hardware and file sizes; NOT CHECKED: whether one is any use).** Qwen3.5 4B is 2.74 GB, Qwen3.5 9B 5.68 GB, Gemma 4 E4B 4.98 GB; gpt-oss-20b at 11.62 GB leaves too little memory and disk. No model program is installed. A 9B model may answer chats; I expect it to fail many agent tasks. For local agent work your computer would need 32 GB of memory or more and about 40 GB of free disk; that figure is my judgement, not a measurement.
+
+**What I ran for this plan (all today, scratch folders, repo unchanged).**
+
+| What | Result |
+|---|---|
+| 246 existing tests in four parallel parts | 246 passed |
+| Claude Code, default tools, [the product], fake model | File written, 2 turns; request 51,066 bytes, 12 tools |
+| That same request sent to free Groq | 413, 11,150 tokens against a limit of 8,000 |
+| Claude Code, three tools, own system prompt, [the product], free Groq | Planted bug fixed, `PASS`, 11 turns, 128 s, 11 answers and 14 refusals |
+| The same with a short system prompt | `PASS`, 6 turns, 62 s, 3 refusals |
+| Claude Code as MCP client | `[the product]-http ... Connected`; tool call not tried |
+| Image to qwen3.8-27b on free Groq | "Blue." for a blue square |
+| Forced tool choice on Groq, five cases | Four worked; "Say hello." gave tool_use_failed |
+| max_tokens 200,000 and n=2 on Groq | 400 with a clear message that [the product] hides |
+| OVHcloud without a key: 16,000-token prompt with a tool, and an image | Worked once per model, then 429 |
+
+
+## Section 7. Not closable by building (recovered: full text)
+
+These are not a matter of money alone. Items that need money are in section 8.
+
+- **110. All requests under EU law.** Where a request is computed can be routed (107). Which law applies depends on your company's seat, the providers' companies and their contracts. RAN today: Anthropic's own docs offer only "global" and "us" as inference regions, and Groq stores its data in the US. Free now: do not claim it. Run [the product] with a local model on a machine in the EU for the only setup where no foreign provider is involved.
+- **113. No-training commitment.** A promise to customers is a contract term, and it is only as true as each provider's terms. Free now: list per lane what its own terms say (Groq: not retained by default, up to 30 days for abuse checks, a zero-retention switch exists. Cloudflare: not used for training. Gemini free tier: may be used for improvement). Item 112 generates that table; a lawyer should read any promise you make from it.
+- **114. Data processing agreement.** A legal contract between you, your customers and each provider. Free now: the European Commission publishes standard clauses you can start from (NOT CHECKED today); collect the providers' own agreements. Someone qualified must review it before you sign.
+- **212. Use your existing model subscription.** [the competitor]'s side unproven. Whether a Claude or ChatGPT subscription may be used through a third-party gateway is for those companies' terms to say, not for code. I have not checked those terms. Free now: keep the subscription beside [the product]. public/setup.html:53 already says a gateway saves nothing on a flat fee. Items 176 and 178 let you switch an agent to [the product] and back.
+- **213. Free trial offer.** [the competitor]'s side unproven. A business offer; there is no paid plan to try yet. Free now: a key with an expiry date and a dollar cap already works as a trial (scripts/keys.js create --expires --cap). The model calls in it still cost whoever holds the provider account.
+- **220. Cloud and vendor programmes.** [the competitor]'s side unproven. Membership in vendor programmes is a business application, not a feature. Free now: some start-up programmes cost nothing to apply to (terms NOT CHECKED); most want a company and a website. It adds no function to [the product].
+- **71. Composer 2.5** and **74. Gemini 3.8 Pro.** Listed as NO WORK: no public API and no such model were found on the pages read, so neither code nor money closes them today.
+- **Partly in this group although their code is planned:** 112 (a lawyer has not read the notice), 162 and 164 (consent and professional secrecy), 170 (you must register the apps), 209 (tax rules), 107 and 111 (a region label is the provider's word).

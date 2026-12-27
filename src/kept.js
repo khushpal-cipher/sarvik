@@ -7,13 +7,15 @@ import { teamId } from './ledger.js';
 db.exec(`create table if not exists kept (id integer primary key, team text not null, owner text not null, key_id text not null, person_id text,
   kind text not null, name text not null, about text, body text not null, created integer not null, updated integer not null, unique (owner, kind, name));`);
 
-const KB = 1024;
+const KB = 1024, TITLE = { name: /^(?!\s)[^\x00-\x1f\x7f]{1,80}$/, says: '1 to 80 characters' };
 export const KINDS = { // the longest text of one, and how many one owner can have
   file: { max: 256 * KB, count: 200, name: /^(?!.*(^|\/)\.{1,2}(\/|$))[\w][\w .()\/-]{0,199}$/, says: '1 to 200 letters, digits, spaces or . _ - ( ) /, such as notes/plan.md' },
   memory: { max: 2 * KB, count: 200 },
   skill: { max: 64 * KB, count: 100, name: /^[a-z0-9][a-z0-9-]{0,63}$/, says: '1 to 64 small letters, digits or -' },
   // the chat page's own (public/assets/chat-setup.js), reached through /api/kept and not offered to a model as a tool
   instructions: { max: 8 * KB, count: 1, name: /^standing$/, says: '"standing"' },
+  project: { max: 32 * KB, count: 50, ...TITLE }, assistant: { max: 16 * KB, count: 50, ...TITLE },
+  workflow: { max: 16 * KB, count: 50, ...TITLE }, prompt: { max: 16 * KB, count: 200, ...TITLE },
 };
 const bad = (status, message, code = 'invalid_request') => Object.assign(new Error(message), { status, code });
 const owner = a => a.personId ?? 'k_' + a.keyId;

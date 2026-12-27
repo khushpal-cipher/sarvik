@@ -1,5 +1,7 @@
 # Dependencies
 node_modules/
+__pycache__/
+cli/dist/
 
 # Secrets: every .env variant (an example file without values may be committed)
 .env

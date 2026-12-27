@@ -12,9 +12,10 @@ const root = new URL('..', import.meta.url).pathname;
 // brand.js is the one place. README.md is generated from its template (checked below). PLAN.md is the dated v1 design
 // record that discusses the name itself (meaning, trademark check), not a product surface.
 // package.json cannot import the constant; the last test checks its name matches.
-const ALLOWED = new Set(['src/brand.js', 'README.md', 'PLAN.md', 'package.json']);
+// cli/pyproject.toml is the same case as package.json: cli/tests checks its name.
+const ALLOWED = new Set(['src/brand.js', 'README.md', 'PLAN.md', 'package.json', 'cli/pyproject.toml']);
 const SKIP_DIR = new Set(['node_modules', '.git', 'bench', 'secrets']); // secrets/ holds git-ignored credential files, not product text
-const TEXT = /\.(js|mjs|json|md|html|css|txt)$|^\.gitignore$/;
+const TEXT = /\.(js|mjs|json|md|html|css|txt|py|toml)$|^\.gitignore$/;
 
 function* files(dir) {
   for (const f of readdirSync(dir)) {

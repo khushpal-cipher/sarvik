@@ -4,6 +4,7 @@ import { report, render, costByTag, sinceMs } from './status.js';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { NAME, SLUG, DB_FILE, MODEL_PREFIX } from './brand.js';
+import { OWN, runOwn } from './tools/own.js';
 
 const PROTOCOL = '2025-06-18';
 const since = { type: 'string', description: 'Window such as 1h, 24h or 7d. Default: everything.' };
@@ -12,6 +13,8 @@ const scope = { type: 'string', enum: ['own', 'team', 'all'], description: 'Whos
 export const OWN_TOOLS = ['call_usage', 'why_model', 'usage_summary'];
 // These make or read a document. They need chat, the right that also covers files and saved chats.
 export const MAKE_TOOLS = ['make_pdf', 'make_slides', 'read_pdf'];
+// What a person keeps here, is connected to and has set (tools/own.js). They need chat too.
+export const KEPT_TOOLS = OWN.map(t => t.name);
 const DOC_TEXT = 'Markdown, 200,000 characters at most. A chart is a block that starts with ```chart, ends with ``` and holds JSON: {"type": "bar", "title": "Spend", "labels": ["Jan", "Feb"], "series": [{"name": "Paid", "values": [3, 2]}]}. "type" is bar, line or pie.';
 export const TOOLS = [
   { name: 'ask', description: `Ask the ${NAME} gateway. Returns the answer, then the ${NAME} metadata (model, rule, cache, cost, saving).`,
@@ -27,6 +30,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { data: { type: 'string', description: 'The PDF, base64.' }, path: { type: 'string', description: 'A PDF on this machine, in place of data. Only when this server runs as a local process.' },
       pages: { type: 'string', description: 'Which pages, such as 1-3,7. Default: all.' },
       scans: { type: 'boolean', description: 'Send scanned pages, 10 at most, to a model that reads images. Each is a normal request with a cost. Default: false.' } } } },
+  ...OWN.map(({ group, ...t }) => t),
   { name: 'whoami', description: 'Which key this is: its team, person and rights, and what it has spent and has left this month.', inputSchema: { type: 'object', properties: {} } },
   { name: 'call_usage', description: 'The latest calls, one by one: model, tokens, cost, session and request id.',
     inputSchema: { type: 'object', properties: { since, scope, limit: { type: 'integer', description: 'How many, 1 to 200. Default 20.' }, before: { type: 'integer', description: 'The "next" of the page before.' },
@@ -87,7 +91,7 @@ async function readPdfTool(a, local, chat) {
 }
 
 async function call(name, a = {}, ctx = {}) {
-  if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(name === 'ask' || MAKE_TOOLS.includes(name) ? 'this key does not have the right "chat"'
+  if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(['ask', ...MAKE_TOOLS, ...KEPT_TOOLS].includes(name) ? 'this key does not have the right "chat"'
     : OWN_TOOLS.includes(name) ? 'this key does not have the right "usage:own"' : `tool "${name}" reads the whole ledger: over HTTP it needs the admin key (x-admin-key)`), { rpc: -32602 });
   if (name === 'ask') {
     if (typeof a.prompt !== 'string' || !a.prompt) throw Object.assign(new Error('prompt is required'), { rpc: -32602 });
@@ -104,6 +108,8 @@ async function call(name, a = {}, ctx = {}) {
     const d = MAKERS[ext](a.text, { title: a.title, strict: true }), kept = await (ctx.keep ?? saveHere)({ title: d.title, ext, body: d.body });
     return text([kept.url ? `${kept.name}, ${d.pages} ${ext === 'pdf' ? 'page' : 'slide'}(s), ${kept.bytes} bytes: ${kept.url}\nThe link works until ${kept.expires_at}, and only with the key that made it: curl -H "Authorization: Bearer <key>" -o ${kept.name} ${kept.url}` : `${kept.name}, ${d.pages} ${ext === 'pdf' ? 'page' : 'slide'}(s), saved as ${kept.path}`, ...(d.missing ? [d.missing] : [])].join('\n'));
   }
+  // stdio: a local process with no key keeps its things as itself
+  if (KEPT_TOOLS.includes(name)) return text(JSON.stringify(await runOwn(name, a, ctx.reader ?? { team: 'mcp', keyId: 'mcp', scopes: ['admin'] }), null, 1));
   if (name === 'whoami') return text(JSON.stringify(ctx.whoami ? ctx.whoami() : { local: true, ledger: dbPath(), scopes: ['admin'], note: 'a local process without a key: it reads the whole ledger file' }, null, 1));
   if (OWN_TOOLS.includes(name)) {
     if (!ctx.reader && !existsSync(dbPath())) return text('No ledger yet: no requests recorded.');

@@ -24,6 +24,7 @@ for (const [tags, actual, extra] of [[{ pr: '431', task: 'code' }, 0.001, {}], [
     saved_usd: 0.01 - actual, cache_hit: 0, form_ok: 1, correct_checked: 1, escalations: 0, gate_failed: 0, latency_ms: 5, upstream_ms: 4,
     features: '{}', route_reason: 'policy:code->qwen3.8-27b', ...extra });
 
+const KEPT = ['files_list', 'file_read', 'file_write', 'memory_list', 'memory_add', 'skills_list', 'skill_get', 'skill_put', 'kept_delete', 'connections_list', 'settings_get', 'settings_explain'];
 test('initialize, tools/list, tools/call status and cost_by_tag, and a JSON-RPC error for an unknown method', () => {
   const [init, list, status, tags, unknown] = rpc(
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } },
@@ -34,7 +35,7 @@ test('initialize, tools/list, tools/call status and cost_by_tag, and a JSON-RPC 
     { jsonrpc: '2.0', id: 5, method: 'no/such/method' });
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.deepEqual(init.result.capabilities, { tools: {} });
-  assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'make_pdf', 'make_slides', 'read_pdf', 'whoami', 'call_usage', 'why_model', 'usage_summary', 'status', 'cost_by_tag']);
+  assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'make_pdf', 'make_slides', 'read_pdf', ...KEPT, 'whoami', 'call_usage', 'why_model', 'usage_summary', 'status', 'cost_by_tag']);
   const s = status.result.content[0];
   assert.equal(s.type, 'text');
   assert.match(s.text, /3 req · paid \$0\.003000 · the same answers at \S+ list price \$0\.030000 · failed or unchecked 0 of 3, 0% of spend · not checked for correctness 0 of 3, 0% · quality not compared · cache 33\.3% · escalation 50%/);

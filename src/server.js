@@ -23,7 +23,7 @@ import { POLICY, bareModel } from './taskpolicy.js';
 import { githubStatus } from './connectors/github.js';
 import { jiraStatus } from './connectors/jira.js';
 import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
-import { handle as mcpHandle, OWN_TOOLS, MAKE_TOOLS } from './mcp.js';
+import { handle as mcpHandle, OWN_TOOLS, MAKE_TOOLS, KEPT_TOOLS } from './mcp.js';
 import { keep, open } from './made.js';
 import { MAKERS } from './tools/make.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
@@ -320,7 +320,7 @@ async function mcpHttp(req, res) {
   let msg;
   try { msg = await readJson(req); } catch (e) { return send(res, e.status ?? 400, rpcErr(-32700, e.message)); }
   if (Array.isArray(msg)) return send(res, 400, rpcErr(-32600, 'JSON-RPC batches are not supported: send one message per POST'));
-  const tools = ['whoami', ...(allow(a, 'chat') ? ['ask', ...MAKE_TOOLS] : []), ...(allow(a, 'usage:own') ? OWN_TOOLS : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
+  const tools = ['whoami', ...(allow(a, 'chat') ? ['ask', ...MAKE_TOOLS, ...KEPT_TOOLS] : []), ...(allow(a, 'usage:own') ? OWN_TOOLS : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
   const ctx = await ctxFrom(req, a);
   // a key without usage:own learns who it is and what it may do, not what was spent
   const whoami = () => allow(a, 'usage:own') ? me(a) : { key_id: a.keyId, team: a.team, person: a.person, scopes: a.scopes, expires_at: a.expires && new Date(a.expires).toISOString() };

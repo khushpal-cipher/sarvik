@@ -460,6 +460,25 @@ ${h2('streaming', 'Streaming')}
 ${h2('codex', 'Codex')}
 <p>Codex works through this endpoint: the block for its settings file is on <a href="/setup#h-codex">the setup page</a>. Measured on 2026-12-24 with Codex 0.180.0 and free Groq and Cloudflare keys: a small planted bug fixed three times out of three, in 16 to 35 seconds.</p>` },
 
+  { slug: 'agent-tools', group: 'Chat API', title: 'Tools over MCP',
+    desc: `Give an agent the ${NAME} tools over MCP: ask a model, make and read documents, keep files, memories and skills, and see its own usage and its settings.`,
+    body: `
+<p>The gateway is also an MCP server, at ${c('POST /mcp')}, with a gateway key. For Claude Code:</p>
+${pre(`
+claude mcp add --transport http ${SLUG} ${BASE}/mcp --header "Authorization: Bearer ${K}..."`)}
+<p>Each key is offered only the tools its rights allow. A tool that calls a model runs under that key's caps and budgets and is a row in the ledger; the others cost nothing.</p>
+${h2('kept', 'Files, memories and skills')}
+${table(['Tools', 'What they do'], [
+  [c('files_list') + ' ' + c('file_read') + ' ' + c('file_write'), 'Text files kept on the gateway: up to 256 KB each and 200 of them. Writing over one needs ' + c('replace: true') + '.'],
+  [c('memory_list') + ' ' + c('memory_add'), 'Short facts to remember, up to 2 KB each and 200 of them. The same fact twice is kept once.'],
+  [c('skills_list') + ' ' + c('skill_get') + ' ' + c('skill_put'), 'Written instructions for a kind of task, up to 64 KB each and 100 of them. The list shows the names and when to use each one.'],
+  [c('kept_delete'), 'Deletes one file, memory or skill, for good.'],
+])}
+<p>They belong to the person the key belongs to, so all of that person's keys see the same ones and nobody else's key does. A key that belongs to no person keeps its own. A key that stores nothing (no-store) cannot keep any. They are in the export of a person's data and go when it is deleted. They are stored as plain text in the gateway's ledger file: do not keep a password in them.</p>
+${h2('about', 'Connections and settings')}
+<p>${c('connections_list')} names the shared sources this person may read, with their type, how many documents they hold and when they last synced. ${c('settings_get')} gives the settings of the key and of the gateway that are in force, and ${c('settings_explain')} says what one does, its default and how to change it. A setting that holds a key, a password, an address or a path is never shown.</p>
+${h2('more', 'The other tools')}
+<p>${c('ask')} sends a question through the router. ${c('make_pdf')}, ${c('make_slides')} and ${c('read_pdf')} are on <a href="/docs/documents">PDFs and slides</a>. ${c('whoami')}, ${c('call_usage')}, ${c('why_model')} and ${c('usage_summary')} show the key's own limits and calls, see <a href="/docs/usage">Usage and traces</a>.</p>` },
   { slug: 'documents', group: 'Chat API', title: 'PDFs and slides',
     desc: `Make PDFs and slide decks with charts from Markdown through ${NAME}, over MCP or with one header, and fetch them from a link that needs your gateway key.`,
     lede: 'An agent can hand back a finished document instead of a wall of text. The gateway makes the file itself: no other service sees it, and no model is called for it.',

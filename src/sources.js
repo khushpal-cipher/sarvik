@@ -78,3 +78,11 @@ export async function sync(adapter, config, { env = process.env } = {}) {
 // always sent whole, such as a file attached in the chat.
 const whole = db.prepare('select id, source, ext_id, version, title, content from documents where source=? and superseded is null and content is not null');
 export const allOf = name => whole.all(name).map(d => ({ ...d, score: null }));
+
+// The shared sources this person may read, for connections_list. Files attached in a chat are not among them.
+export async function connections(who) {
+  const rows = db.prepare(`select s.name, s.type, s.updated, (select count(*) from documents d where d.source=s.name and d.superseded is null) documents
+    from sources s where s.type <> 'upload' order by s.name`).all();
+  const ok = who.scopes?.includes('admin') ? rows.map(r => r.name) : await readable(rows.map(r => r.name), who);
+  return rows.filter(r => ok.includes(r.name)).map(r => ({ ...r, updated: new Date(r.updated).toISOString() }));
+}

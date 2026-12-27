@@ -38,6 +38,7 @@ await syncSource({ name: 'store-hours', type: 'gsheets', spreadsheets: [{ id: 's
 const S3_FX = fileURLToPath(new URL('./fixtures/ingest/s3.json', import.meta.url));
 ingest('kb-bucket', load({ name: 'kb-bucket', type: 's3', fixture: S3_FX, access: { people: [{ team: 'acme', person: 'bob' }] } }));
 
+const KEPT = ['files_list', 'file_read', 'file_write', 'memory_list', 'memory_add', 'skills_list', 'skill_get', 'skill_put', 'kept_delete', 'connections_list', 'settings_get', 'settings_explain'];
 test('each source name resolves to the adapter that owns it', async () => {
   assert.deepEqual(await Promise.all(['policy-docs', 'store-hours', 'kb-bucket'].map(async n => (await ownerOf(n)).type)), ['gdocs', 'gsheets', 's3']);
   assert.equal(await ownerOf('no-such-source'), null);
@@ -200,7 +201,7 @@ test('MCP over HTTP offers each key the tools its rights allow, and refuses the 
   const rpc = async (k, method, params) => (await call('POST', '/mcp', { authorization: 'Bearer ' + k }, { jsonrpc: '2.0', id: 1, method, params })).json();
   const OWN = ['call_usage', 'why_model', 'usage_summary'];
   const tools = async k => (await rpc(k, 'tools/list')).result.tools.map(t => t.name);
-  assert.deepEqual(await Promise.all(['chat', 'usage:own', 'usage:team', 'admin', 'old'].map(n => tools(WHO[n]))), [['ask', 'make_pdf', 'make_slides', 'read_pdf', 'whoami'], ['whoami', ...OWN], ['whoami', ...OWN], ['whoami', ...OWN, 'status', 'cost_by_tag'], ['ask', 'make_pdf', 'make_slides', 'read_pdf', 'whoami', ...OWN]]);
+  assert.deepEqual(await Promise.all(['chat', 'usage:own', 'usage:team', 'admin', 'old'].map(n => tools(WHO[n]))), [['ask', 'make_pdf', 'make_slides', 'read_pdf', ...KEPT, 'whoami'], ['whoami', ...OWN], ['whoami', ...OWN], ['whoami', ...OWN, 'status', 'cost_by_tag'], ['ask', 'make_pdf', 'make_slides', 'read_pdf', ...KEPT, 'whoami', ...OWN]]);
   assert.match((await rpc(WHO.admin, 'tools/call', { name: 'ask', arguments: { prompt: 'hi' } })).error.message, /right "chat"/);
   assert.match((await rpc(WHO.chat, 'tools/call', { name: 'status', arguments: {} })).error.message, /needs the admin key/);
 });

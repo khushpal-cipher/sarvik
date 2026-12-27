@@ -37,6 +37,18 @@ npm start                             # listens on 127.0.0.1:8787; set HOST / PO
 npm test
 ```
 
+## Command line
+
+```sh
+uv tool install ./cli      # or: pipx install ./cli
+sarvik login             # keeps your key in the system key store; --browser signs in on a page
+sarvik doctor            # says what is wrong and how to fix it
+sarvik setup claude      # or codex, pi, omp, hermes, openclaw; asks first, "sarvik undo claude" puts it back
+sarvik usage --by model  # or session, tag, day
+```
+
+Or paste one sentence into an agent: `Read http://127.0.0.1:8787/agent-setup and follow it.` Details, and what was checked for each agent: `/docs/command-line` on the gateway. The sections below do the same by hand.
+
 ## Use from Claude Code
 
 This works on free keys, with Claude Code's default tools. It is a setup that has been run, start to finish, on a small planted bug:

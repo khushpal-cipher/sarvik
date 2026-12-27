@@ -1,7 +1,7 @@
 """The commands. Each is one function; run() picks it."""
-import argparse, getpass, json, os, sys, time, webbrowser
+import argparse, getpass, json, os, re, sys, time, webbrowser
 from urllib.parse import urlencode
-from . import ENV, NAME, SLUG, __version__, api, store
+from . import ENV, NAME, SLUG, __version__, agents, api, store
 from .store import Problem
 
 DEFAULT_URL = 'http://127.0.0.1:8787'
@@ -103,6 +103,8 @@ def doctor(a):
         url = api.clean_url(url)
         api.call(url, '/health', timeout=5)
         line(True, f'the gateway answers at {url}')
+        newer = update(url)
+        line(None if newer else True, newer or 'up to date with the gateway', f'install it again: {url}/docs/command-line')
     except Problem as e:
         line(False, str(e), 'start it, or sign in with the right address')
         return 1
@@ -132,6 +134,27 @@ def doctor(a):
     line(bool(lanes), f'{len(data) - 1} models this key can use, answered by {", ".join(lanes) or "nobody"}', 'set a provider key on the gateway, or start Ollama there')
     print('\nNothing is wrong.' if not bad else f'\n{bad} to fix.')
     return 1 if bad else 0
+
+
+def update(url):
+    """The gateway ships this tool, so its version is the one to compare with. Nobody else is asked."""
+    v = api.call(url, '/api/config', timeout=5).get('version')
+    num = lambda x: [int(n) for n in re.findall(r'\d+', x)[:3]]
+    return f'the gateway has version {v} of this tool, this is {__version__}' if v and num(v) > num(__version__) else None
+
+
+def notice():
+    """At most once a day, on the error channel, only in a terminal, and never in the way of the command."""
+    try:
+        d = store.load()
+        if not sys.stderr.isatty() or not d.get('url') or time.time() - d.get('looked', 0) < 86400:
+            return
+        store.save({**d, 'looked': int(time.time())})
+        new = update(d['url'])
+        if new:
+            print(f'\nUpdate: {new}. {d["url"]}/docs/command-line', file=sys.stderr)
+    except (Problem, OSError, ValueError, TypeError):
+        pass
 
 
 def models(a):
@@ -168,6 +191,61 @@ def usage(a):
         (name(r), r['calls'], r['tokens_in'], r['tokens_out'], usd(r['cost_usd'])) + ((r['last'][:16].replace('T', ' '),) if extra else ()) for r in rows], right=(1, 2, 3, 4))
 
 
+def agree(a, plan):
+    for path, now, after, _ in plan:
+        print(f'  {path}: {agents.what(path, now, after)}')
+    if a.yes:
+        return
+    if not sys.stdin.isatty():
+        raise Problem('nothing was changed: add --yes to agree without being asked')
+    if input('Make these changes? [y/N] ').strip().lower() not in ('y', 'yes'):
+        raise Problem('nothing was changed')
+
+
+def setup(a):
+    url, k = signed_in()
+    url = api.clean_url(url)
+    ids = {m['id']: (m['kif'].get('limits') or {}).get('context') for m in api.call(url, '/v1/models', k)['data']}
+    # the router may pick any of them, so its window is the smallest; a model with a tiny one is only a last resort
+    ids[agents.AUTO] = min((n for n in ids.values() if n and n >= 100_000), default=100_000)
+    plan = agents.plan_setup(a.agent, url, ids, k)
+    print(f'To send {a.agent} through {url}:')
+    agree(a, plan)
+    agents.apply(a.agent, plan, url)
+    print(f'Done. {agents.AGENTS[a.agent][3]}\nTo put everything back: {SLUG} undo {a.agent}')
+    if a.agent == 'claude' and (os.environ.get('ANTHROPIC_AUTH_TOKEN') or os.environ.get('ANTHROPIC_API_KEY')):
+        print('ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY is set in this terminal and would win over the gateway key: unset it first.')
+
+
+def undo(a):
+    plan = agents.plan_undo(a.agent)
+    print(f'To put {a.agent} back as it was:')
+    agree(a, plan)
+    agents.apply(a.agent, plan)
+    print('Done.')
+
+
+def list_agents(a):
+    rows = [('agent', 'on this machine', 'set up', '')]
+    for n in agents.AGENTS:
+        here, done, note = agents.state(n)
+        rows.append((n, 'yes' if here else 'no', 'yes' if done else 'no', note))
+    table(rows)
+
+
+def statusline(a):
+    """One line, never an error: it sits in someone else's screen."""
+    try:
+        url, k = signed_in()
+        t = api.call(url, '/v1/usage?since=24h', k, timeout=4)
+        last = api.call(url, '/v1/usage/calls?limit=1', k, timeout=4)['data']
+        n = t['totals']
+        out = f'{SLUG}: {usd(n["cost_usd"])} in 24 h, {n["calls"]} call{"" if n["calls"] == 1 else "s"}' + (f', last {last[0]["model"]}' if last and last[0].get('model') else '')
+    except Problem as e:
+        out = f'{SLUG}: ' + ('gateway not running' if getattr(e, 'status', None) == 0 else 'not signed in' if not isinstance(e, api.ApiError) else f'gateway answered {e.status}')
+    print(''.join(c for c in out if c.isprintable()))
+
+
 def parser():
     p = argparse.ArgumentParser(prog=SLUG, description=f'{NAME} command line')
     p.add_argument('--version', action='version', version=__version__)
@@ -194,6 +272,12 @@ def parser():
     s.add_argument('--scope', choices=['own', 'team', 'all'], help='whose calls; default your own')
     s.add_argument('--limit', type=int, default=20)
     s.add_argument('--json', action='store_true')
+    for f, h in ((setup, 'send a coding agent through the gateway, after showing what changes'), (undo, 'put an agent back as it was')):
+        s = cmd(f, h)
+        s.add_argument('agent', choices=list(agents.AGENTS))
+        s.add_argument('--yes', action='store_true', help='agree without being asked')
+    cmd(list_agents, 'show which agents are here and which are set up', 'agents')
+    cmd(statusline, 'one line for an agent\'s status bar')
     return p
 
 
@@ -202,6 +286,8 @@ def run(argv=None):
     try:
         code = a.f(a)
         sys.stdout.flush()
+        if a.cmd not in ('key', 'statusline', 'doctor'):
+            notice()
     except Problem as e:
         print(f'{SLUG}: {e}', file=sys.stderr)
         code = 1

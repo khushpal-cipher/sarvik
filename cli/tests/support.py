@@ -51,6 +51,8 @@ class GatewayCase(unittest.TestCase):
             if m:
                 cls.url = m[1]
                 return
+            if cls.gw.poll() is not None:
+                break
             time.sleep(0.05)
         raise RuntimeError((cls.dir / 'log').read_text())
 

@@ -39,6 +39,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [c('GET /api/stats'), 'The ledger totals behind the dashboard.', 'admin key'],
   [`${c('GET /api/config')}, ${c('GET /api/settings')}`, 'Models, prices, providers and the settings in use. No secret values, only the names of the variables.', 'none'],
   [c('POST /mcp'), 'The MCP tools over HTTP, from a local origin only.', 'gateway key'],
+  [`${c('GET /install.sh')}, ${c('GET /agent-setup')}, ${c('GET /device')}`, `Installing and signing in the command line tool. See <a href="/docs/command-line">Command line and agents</a>.`, 'none'],
   [c('GET /health'), `Returns ${c('{"ok": true}')}.`, 'none'],
 ])}
 ${h2('metadata', 'What every answer carries')}
@@ -47,6 +48,51 @@ ${h2('rename', 'Names from before the rename')}
 <p>The old API names keep working: ${c('kif/<id>')} model ids, ${c('x-kif-*')} headers (read, and also sent on every response), ${c('kif')} and ${c('kif_*')} body fields, and keys that start with ${c('kif_')}. New names win when a request sends both.</p>
 ${h2('scope', 'What these pages cover')}
 <p>Each page describes what the code does today, with the request and response fields it actually reads and writes. Where a feature has a known gap, the page says so.</p>` },
+
+  { slug: 'command-line', group: 'Start', title: 'Command line and agents',
+    desc: `Install the ${NAME} command line tool, sign in, check the setup, list models, read your usage, and connect Claude Code, Codex, pi, omp, Hermes or OpenClaw.`,
+    lede: 'One small program for the terminal. It signs in to the gateway, says what is wrong with a setup, and connects a coding agent in one command that can be undone.',
+    body: `
+${h2('install', 'Install')}
+<p>It needs Python 3.9 or newer and nothing else. From this repository:</p>
+${pre('uv tool install ./cli')}
+<p>${c('pipx install ./cli')} does the same. Once the person who runs the gateway has built the package (${c('npm run cli:build')}), any machine that reaches the gateway installs it with one line:</p>
+${pre(`curl -fsS ${BASE}/install.sh | sh`)}
+<p>The script checks the package against a SHA-256 checksum before it installs anything. Checksum and package come from the same gateway, so this catches a broken download, not a gateway someone has taken over. The tool is not published anywhere else.</p>
+${h2('sign-in', 'Sign in')}
+${pre(`${SLUG} login                    # asks for your gateway key
+${SLUG} login --browser          # opens a page of the gateway instead
+${SLUG} login gateway.example.com`)}
+<p>The key goes to the macOS keychain or the Linux desktop key store. Without one it goes to a file only you can read, and the tool says which. The key is never accepted as an argument, where other programs could read it, and it is sent only over https or to your own machine. In a script, pipe it in with ${c('--key-stdin')}, or set ${c(SLUG.toUpperCase() + '_URL')} and ${c(SLUG.toUpperCase() + '_KEY')}.</p>
+<p>With ${c('--browser')} the terminal shows a code of eight letters. Type it on ${c('/device')} next to your key. Codes last 10 minutes and work once. Never type a code someone sent you: it would give them your access.</p>
+${h2('providers', 'Sign in with Google or GitHub')}
+<p>Off until whoever runs the gateway registers an app at Google or GitHub and sets ${c('GOOGLE_SIGNIN_CLIENT_ID')} and ${c('GOOGLE_SIGNIN_CLIENT_SECRET')}, or the two ${c('GITHUB_SIGNIN_')} variables. The app's return address is ${c(BASE + '/api/signin/google/callback')} (or ${c('github')}); set ${c('KIF_PUBLIC_URL')} when the gateway has another address. The page then offers the button. It works for a member whose name in the organisation is their email address, and only if the provider says the address is verified. They get a new key under their own budget. Tested against a stand-in, not yet against Google or GitHub.</p>
+${h2('commands', 'Commands')}
+${table(['Command', 'What it does'], [
+  [c('doctor'), 'Checks address, key, rights, budget and models, and says how to fix each fault. Its exit code is 1 when something is wrong.'],
+  [c('models'), 'Every model your key can use, with price, context and who answers. Add --json for a program.'],
+  [`${c('usage')} ${c('--by session|model|tag|day')}`, `What your calls cost at list price, the last 7 days by default. ${c('--since')}, ${c('--scope')} and ${c('--limit')} narrow it.`],
+  [`${c('setup')}, ${c('undo')}, ${c('agents')}`, 'Connect a coding agent, put it back, and see which are connected.'],
+  [`${c('whoami')}, ${c('logout')}`, 'Whose key this is; remove it from this machine.'],
+  [c('statusline'), 'One line with the cost and calls of the last 24 hours, for a status bar.'],
+])}
+<p>When the gateway has a newer version of the tool, ${c('doctor')} says so, and other commands do at most once a day. Only your gateway is asked.</p>
+${h2('agents', 'Connect a coding agent')}
+${pre(`${SLUG} setup claude     # or codex, pi, omp, hermes, openclaw
+${SLUG} undo claude`)}
+<p>It lists the files and settings it would change and asks first. ${c('undo')} restores each file byte for byte; if you edited a file in between, only the tool's own settings are taken out. A file with comments in JSON, or a form it does not know, is left alone and it says so.</p>
+${table(['Agent', 'Your key', 'All models in its picker', 'Status line', 'Checked'], [
+  ['Claude Code', 'asked for when needed', 'yes', 'cost and calls', 'a real run fixed a bug; the picker was not seen on screen'],
+  ['OpenClaw', `in ${c('~/.openclaw/.env')}`, 'yes', 'no', 'its own checker accepts the settings; no conversation was run'],
+  ['Codex', 'asked for when needed', 'no, name one with -m', 'model, provider and context only: it has no item for other figures', 'settings only'],
+  ['pi', 'asked for when needed', 'yes', 'cost and calls', 'settings only'],
+  ['omp', 'asked for when needed', 'yes', 'cost and calls', 'settings only'],
+  ['Hermes', 'asked for when needed', `${c('/model custom:gateway:<model>')}`, 'no: it has no place for other figures', 'settings only'],
+])}
+<p>"Settings only" means the files follow the agent's documentation and were read back, but the agent itself was not run with them.</p>
+${h2('sentence', 'Or let the agent do it')}
+<p>Paste this into the agent. It reads the steps from your gateway, shows you the changes and asks before it makes them:</p>
+${pre(`Read ${BASE}/agent-setup and follow it.`)}` },
 
   { slug: 'keys', group: 'Start', title: 'Keys and authentication',
     desc: `Create ${NAME} gateway keys, send them as a Bearer token or x-api-key, and read the refusals for bad, expired, capped or rate-limited keys and the admin key.`,

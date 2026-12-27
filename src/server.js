@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
 import { db, temporary } from './db.js';
 import { handleChat, errBody, EFFORT, holdTtlMs, BUDGET_MAX_TOKENS, images, imageTokens } from './pipeline.js';
@@ -12,6 +13,7 @@ import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from
 import { take, enterCall, leave, alive, ME } from './limits.js';
 import { erase, exportData } from './erase.js';
 import * as device from './device.js';
+import { installer, agentSetup, wheel } from './cli.js';
 import { keysFor, storable, saveProviderKey, dropProviderKey, listProviderKeys } from './secrets.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier, locked } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
@@ -45,6 +47,7 @@ const docsPage = (res, slug, q) => {
   res.writeHead(d.status, { 'content-type': 'text/html; charset=utf-8' });
   res.end(d.html);
 };
+const plain = (res, text) => { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(text); };
 const page = (res, file) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(renderPage(file));
@@ -359,6 +362,7 @@ function modelInfo(id, live) {
 // The same model in the Anthropic list's item shape, for a client that sends anthropic-version. No release date is known.
 const anthropicModel = m => ({ type: 'model', id: m.id, display_name: bareModel(m.id), created_at: '1970-01-01T00:00:00Z' });
 
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 export function publicConfig() {
   const cfg = config(), live = available(), lanes = new Set(live.flatMap(m => m.providers.map(p => p.name)));
   return {
@@ -369,6 +373,7 @@ export function publicConfig() {
       keyless: !p.key_env && !p.url_env, enabled_by: p.key_env ?? p.url_env ?? null, // the variable's name, never its value
       org_key: storable(p) })), // an organisation can store its own key for it
     provider_order: ['configured key', 'local Ollama (if running)', 'keyless (last resort)'],
+    version: VERSION, // the command line tool compares its own with it
     offline: offline(), sign_in: device.signInWith(),
     baselines: Object.keys(cfg.baselines), default_baseline: cfg.default_baseline,
   };
@@ -458,6 +463,11 @@ export const routes = {
   'GET /usage': (req, res) => page(res, 'usage.html'),
   'GET /orgs': (req, res) => page(res, 'orgs.html'),
   'GET /join': (req, res) => page(res, 'join.html'),
+  // the command line tool: its installer, the package it fetches, and what a coding agent reads to connect itself (src/cli.js)
+  'GET /install.sh': (req, res) => plain(res, installer(req.headers.host)),
+  'GET /agent-setup': (req, res) => plain(res, agentSetup(req.headers.host)),
+  'GET /cli/*': (req, res, url) => { const w = wheel(); if (!w || url.pathname !== `/cli/${w.file}`) return fail(res, 404, 'not found');
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': w.body.length }); res.end(w.body); },
   'GET /device': (req, res) => page(res, 'device.html'),
   'GET /docs': (req, res) => docsPage(res, ''),
   'GET /docs/*': (req, res, url) => docsPage(res, url.pathname.slice('/docs/'.length).replace(/\/$/, ''), url.searchParams.get('q') ?? ''),
@@ -655,6 +665,7 @@ export function createApp() {
       const key = `${req.method} ${url.pathname}`;
       const handler = routes[key] || (req.method === 'GET' && url.pathname.startsWith('/v1/models/') && routes['GET /v1/models/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
+        || (req.method === 'GET' && url.pathname.startsWith('/cli/') && routes['GET /cli/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
         || (req.method === 'GET' && routes[`GET ${/^\/v1\/usage\/(calls|sessions|tags)\/(?=.)/.exec(url.pathname)?.[0]}*`])
         || (req.method === 'GET' && url.pathname.startsWith('/api/signin/') && routes['GET /api/signin/*'])

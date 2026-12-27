@@ -12,6 +12,7 @@ class Name(unittest.TestCase):
         text = (CLI / 'pyproject.toml').read_text()
         self.assertIn(f'\nname = "{pkg.SLUG}"\n', text)
         self.assertIn(f'\nversion = "{pkg.__version__}"\n', text)
+        self.assertEqual(json.loads((ROOT / 'package.json').read_text())['version'], pkg.__version__, 'the update notice compares the two')
         for f in (CLI / SLUG).glob('*.py'):
             self.assertNotIn(SLUG, f.read_text().lower(), f'{f.name} spells the name out: use SLUG')
 
@@ -73,6 +74,16 @@ class Commands(GatewayCase):
         self.assertIn('chmod 600', self.cli('doctor', code=1))
         self.assertIn('no gateway answers', self.cli('doctor', code=1, **{SLUG.upper() + '_URL': 'http://127.0.0.1:1'}))
         self.assertIn('WRONG the gateway answered 401', self.cli('doctor', code=1, **{SLUG.upper() + '_KEY': 'nope'}))
+
+    def test_an_older_tool_is_told_about_the_newer_one(self):
+        main = import_module(SLUG + '.main')
+        old = main.__version__
+        self.addCleanup(setattr, main, '__version__', old)
+        self.assertIsNone(main.update(self.url))
+        main.__version__ = '0.0.9'
+        self.assertIn('0.0.9', main.update(self.url))
+        main.__version__ = '99.0.0'
+        self.assertIsNone(main.update(self.url), 'newer than the gateway is not an update')
 
     def test_models_and_usage_show_what_the_gateway_has(self):
         self.sign_in(self.key)

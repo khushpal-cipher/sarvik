@@ -5,6 +5,7 @@
 !scripts
 !package.json
 !package-lock.json
+!cli/dist/*.whl
 !models.json
 !task-policy.json
 !router-weights.json

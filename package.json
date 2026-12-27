@@ -13,6 +13,7 @@
     "models:check": "node --env-file-if-exists=.env scripts/models-check.mjs",
     "readme": "node scripts/readme.mjs",
     "test:fresh": "node --disable-warning=ExperimentalWarning scripts/test-fresh.mjs",
+    "cli:build": "uv build --wheel --quiet --out-dir cli/dist cli",
     "test:cli": "python3 -m unittest discover -s cli/tests",
     "test:all": "npm test && npm run -s test:cli && npm run -s test:fresh"
   },

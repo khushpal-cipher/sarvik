@@ -64,7 +64,7 @@ test('the files the image gets are enough to start, make a key, answer and back 
   const lines = readFileSync(join(root, '.dockerignore'), 'utf8').split('\n').filter(l => l && !l.startsWith('#'));
   assert.equal(lines[0], '*', 'everything is left out first');
   const allowed = lines.filter(l => l.startsWith('!')).map(l => l.slice(1));
-  assert.ok(allowed.every(f => /^(src|public|scripts|package(-lock)?\.json|models\.json|task-policy\.json|router-weights\.json|BENCH\.md|EVAL\.md)$/.test(f)), 'a new entry in the allowlist needs a look');
+  assert.ok(allowed.every(f => /^(src|public|scripts|package(-lock)?\.json|models\.json|task-policy\.json|router-weights\.json|BENCH\.md|EVAL\.md|cli\/dist\/\*\.whl)$/.test(f)), 'a new entry in the allowlist needs a look');
   for (const f of allowed) if (existsSync(join(root, f))) cpSync(join(root, f), join(app, f), { recursive: true });
   symlinkSync(join(root, 'node_modules'), join(app, 'node_modules'));
   const docker = readFileSync(join(root, 'Dockerfile'), 'utf8');

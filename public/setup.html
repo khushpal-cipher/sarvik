@@ -45,6 +45,21 @@ node scripts/keys.js create my-team</pre></div>
     </ul>
   </section>
 
+  <section class="block" aria-labelledby="h-cli">
+    <h2 id="h-cli">Any coding agent: one command</h2>
+    <div class="split">
+      <div class="text prose">
+        <p>The command line tool signs you in and connects Claude Code, Codex, pi, omp, Hermes or OpenClaw. It shows what it would change, asks first, and can put everything back.</p>
+        <p>Or paste one sentence into the agent: <code>Read http://127.0.0.1:8787/agent-setup and follow it.</code></p>
+        <p class="note">What was checked for each agent is in <a href="/docs/command-line#agents">the docs</a>. The sections below do the same by hand.</p>
+      </div>
+      <div class="show term"><pre>uv tool install ./cli
+{{SLUG}} login
+{{SLUG}} setup claude
+{{SLUG}} doctor</pre></div>
+    </div>
+  </section>
+
   <section class="block" aria-labelledby="h-claude">
     <h2 id="h-claude">Claude Code: point it at the gateway</h2>
     <div class="split">

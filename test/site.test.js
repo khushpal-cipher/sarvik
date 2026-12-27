@@ -8,7 +8,7 @@ import { evalPage, loadTasks } from '../scripts/eval.mjs';
 import { benchFacts, renderPage, group } from '../src/site.js';
 
 test.after(close);
-const PAGES = ['/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/chat', '/orgs', '/join'];
+const PAGES = ['/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/usage', '/chat', '/orgs', '/join'];
 const get = async p => { const r = await fetch(base + p); return { r, html: await r.text() }; };
 
 test('every page: 200, the name in title and H1, one H1, nothing left unfilled, no external request', async () => {

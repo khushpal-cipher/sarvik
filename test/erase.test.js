@@ -27,10 +27,10 @@ const until = async (f, ms = 3000) => { for (const end = Date.now() + ms; Date.n
 // One person leaves their word in every place that can hold text.
 async function fill(s, key, word, who) {
   const h = bearer(key), q = { model: 'kif/gpt-oss-20b', messages: [{ role: 'user', content: 'please ' + word }] };
-  const a = await fetch(s.gws[0].url + '/v1/chat/completions', { method: 'POST', body: JSON.stringify(q), headers: { ...h, 'content-type': 'application/json', 'x-kif-data-version': 'v1', 'idempotency-key': 'job-' + word, 'x-kif-tags': 'ticket=' + word, 'x-correlation-id': 'cid-' + word } });
+  const a = await fetch(s.gws[0].url + '/v1/chat/completions', { method: 'POST', body: JSON.stringify(q), headers: { ...h, 'content-type': 'application/json', 'x-kif-data-version': 'v1', 'idempotency-key': 'job-' + word, 'x-kif-tags': `ticket=${word},job=${word}`, 'x-correlation-id': 'cid-' + word } });
   assert.equal(a.status, 200); await a.text();
   for (const [m, p, b] of [['PUT', '/api/chats/chat-' + who, { messages: q.messages, title: word }], ['POST', '/api/chat/files', { chat: 'chat-' + who, name: word + '.txt', data: Buffer.from('file ' + word).toString('base64') }],
-    ['POST', '/v1/feedback', { request_id: 'cid-' + word, good: true }]]) { const r = await s.call(m, p, h, b); assert.equal(r.status, 200, `${m} ${p} ${JSON.stringify(r.body)}`); }
+    ['POST', '/v1/feedback', { request_id: 'cid-' + word, good: true }], ['POST', '/v1/usage/jobs', { job: word, status: 'done' }]]) { const r = await s.call(m, p, h, b); assert.equal(r.status, 200, `${m} ${p} ${JSON.stringify(r.body)}`); }
 }
 async function people(s) {
   for (const [t, ps] of [['TEAMONE', ['AdaMARK', 'BobMARK']], ['TEAMTWO', ['CamMARK']]]) {
@@ -57,7 +57,7 @@ test('a person: the count changes nothing, the wrong name changes nothing, then 
     assert.equal(dry.status, 200);
     const { dry_run, deleted, ledger_rows_kept_without_names, not_covered } = dry.body;
     assert.deepEqual([dry_run, ledger_rows_kept_without_names], [true, 1]);
-    assert.deepEqual(deleted, { chats: 1, documents: 1, sources: 1, answers: 1, idempotency: 1, feedback: 1, rate: deleted.rate, invites: 0, people: 1, keys: 1, access_lists: 1 });
+    assert.deepEqual(deleted, { chats: 1, documents: 1, sources: 1, answers: 1, idempotency: 1, feedback: 1, jobs: 1, rate: deleted.rate, invites: 0, people: 1, keys: 1, access_lists: 1 });
     assert.deepEqual(not_covered, { chats_started_by_others: 1, chats_without_a_name: 0, files_without_a_name: 0, answers_without_a_name: 0 });
     assert.equal((await s.call('DELETE', '/v1/me/data', bearer(s.AdaMARK), { confirm: 'BobMARK' })).status, 400);
     assert.deepEqual([s.holds('adaWORD').length > 0, s.holds('AdaMARK').length > 0], [true, true], 'nothing is gone yet, and the check can see it');

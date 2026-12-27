@@ -16,6 +16,7 @@ const TABLES = {
   answers: { team: 'team=:tid', person: `key_id in ${KEYS}`, hide: ['key', 'question', 'numbers', 'embed', 'embedder'] },
   idempotency: { team: 'team=:team', person: `key_id in ${KEYS}`, hide: ['hash', 'process'] },
   feedback: { team: 'request in (select id from requests where team=:tid)', person: `key_id in ${KEYS} or request in (select id from requests where person_id=:pid or key_id in ${KEYS})` },
+  jobs: { team: 'team=:tid', person: `key_id in ${KEYS}` },
   requests: { team: 'team=:tid', person: `person_id=:pid or key_id in ${KEYS}`, blank: BLANK },
   reservations: { team: 'team=:tid', person: `person_id=:pid or key_id in ${KEYS}`, blank: `person_id='', key_id=null` }, // a running call's hold still counts for the organisation
   rate: { team: `id=:tid or id in (select 'k_' || value from json_each(:keys)) or id in (select id from people where team=:team)`, person: `id=:pid or id in (select 'k_' || value from json_each(:keys))` }, // before people
@@ -36,6 +37,7 @@ create trigger if not exists erased_chats_1 after insert on chats when json_extr
 create trigger if not exists erased_answers_1 after insert on answers when new.key_id in (select key_id from erased) begin delete from answers where id=new.id; end;
 create trigger if not exists erased_idempotency_1 after insert on idempotency when new.key_id in (select key_id from erased) begin delete from idempotency where team=new.team and key=new.key; end;
 create trigger if not exists erased_feedback_1 after insert on feedback when new.key_id in (select key_id from erased) begin delete from feedback where request=new.request and key_id=new.key_id; end;
+create trigger if not exists erased_jobs_1 after insert on jobs when new.key_id in (select key_id from erased) begin delete from jobs where team=new.team and job=new.job; end;
 create trigger if not exists erased_sources_1 after insert on sources when new.key_id in (select key_id from erased) begin delete from sources where name=new.name; end;
 create trigger if not exists erased_documents_1 after insert on documents when new.source like 'upload/%' and not exists (select 1 from sources where name=new.source) begin delete from documents where id=new.id; end;`);
 

@@ -131,3 +131,122 @@ test('MCP: whoami, call_usage, why_model and usage_summary answer under the call
   assert.match((await tool(K.ben, 'usage_summary', { scope: 'team' })).refused, /usage:team/);
   assert.ok((await tool(K.redLead, 'usage_summary', { scope: 'team' })).totals.calls > http.totals.calls);
 });
+
+// ---- items 97, 91, 93, 92: by one tag ----
+test('cost per workflow: each value with its calls, sessions and cost per session, and what had no such tag', async () => {
+  const key = issueKey({ team: 'wf' }).key, wf = workflow => ({ tags: { workflow } });
+  row('wf', key, { ...wf('nightly'), session_id: 's_1' }); row('wf', key, { ...wf('nightly'), session_id: 's_1' }); row('wf', key, { ...wf('nightly'), session_id: 's_2' });
+  row('wf', key, wf('triage')); row('wf', key);
+  const { body } = await get('/v1/usage/tags/workflow', key);
+  assert.deepEqual(body.data.map(w => [w.value, w.calls, w.sessions, w.cost_usd, w.cost_per_session_usd]), [['nightly', 3, 2, 0.003, 0.0015], ['triage', 1, 0, 0.001, null]]);
+  assert.deepEqual(body.without_this_tag, { calls: 1, cost_usd: 0.001 });
+  row('wf', key, { tags: { feature: 'EPIC-1' } });
+  assert.deepEqual((await get('/v1/usage/tags/feature', key)).body.data.map(f => [f.value, f.cost_usd]), [['EPIC-1', 0.001]]);
+});
+
+test('cost per pull request: calls on the branch from before it was opened count, shared branches and other repositories never mix', async () => {
+  const key = issueKey({ team: 'prs' }).key, t = (repo, branch, pr) => row('prs', key, { tags: { repo, branch, ...(pr && { pr }) } });
+  t('a/x', 'feat', null); t('a/x', 'feat', null); t('a/x', 'feat', '7'); // two calls before the pull request existed
+  t('a/y', 'feat', null);                                                // the same branch name in another repository
+  t('a/y', 'other', '7');                                                // the same number in another repository
+  t('a/x', 'main', '5'); t('a/x', 'main', null);                         // main carries many pull requests: nothing is guessed
+  t('a/x', 'twice', '8'); t('a/x', 'twice', '9'); t('a/x', 'twice', null); // one branch, two pull requests: not guessed either
+  const { body } = await get('/v1/usage/tags/pr', key);
+  const of = (repo, v) => { const r = body.data.find(x => x.repo === repo && x.value === v); return [r.calls, r.calls_before_it_was_opened]; };
+  assert.deepEqual([of('a/x', '7'), of('a/y', '7'), of('a/x', '5'), of('a/x', '8'), of('a/x', '9')], [[3, 2], [1, 0], [1, 0], [1, 0], [1, 0]]);
+  assert.equal(body.without_this_tag.calls, 3);
+  // another team's pull request with the same names changes nothing here
+  row('blue', K.blue, { tags: { repo: 'a/y', branch: 'feat', pr: '99' } });
+  assert.deepEqual((await get('/v1/usage/tags/pr', key)).body, body);
+});
+
+test('cost per finished job: whoever ran it says how it ended, and the failed ones are part of the price', async () => {
+  const key = issueKey({ team: 'job' }).key, job = j => row('job', key, { tags: { job: j } });
+  job('a'); job('a'); job('b'); job('c');
+  const end = (k, body) => fetch(base + '/v1/usage/jobs', { method: 'POST', headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await get('/v1/usage/tags/job', key)).body.jobs.cost_per_finished_job_usd, null, 'none is finished, so there is no price');
+  assert.equal((await end(key, { job: 'a', status: 'done' })).status, 200); assert.equal((await end(key, { job: 'b', status: 'failed' })).status, 200);
+  assert.deepEqual([(await end(key, { job: 'zz', status: 'done' })).status, (await end(key, { job: 'a', status: 'maybe' })).status, (await end(K.blue, { job: 'a', status: 'failed' })).status], [404, 400, 404]);
+  const { body } = await get('/v1/usage/tags/job', key);
+  assert.deepEqual(body.jobs, { done: 1, failed: 1, open: 1, cost_usd: 0.004, cost_of_done_usd: 0.002, cost_per_finished_job_usd: 0.004 });
+  assert.deepEqual(Object.fromEntries(body.data.map(j => [j.value, j.status])), { a: 'done', b: 'failed', c: 'open' });
+});
+
+// ---- item 96: a team, per person ----
+test('usage:team sees its organisation per person without the admin key; an admin sees every organisation by name', async () => {
+  const eva = person('lab', 'eva'), k = issueKey({ team: 'lab', personId: eva }).key, bot = issueKey({ team: 'lab' }).key, lead = issueKey({ team: 'lab', scopes: 'usage:team' }).key;
+  row('lab', k, { person_id: eva, actual_usd: 0.005 }); row('lab', bot);
+  const { body } = await get('/v1/usage?scope=team', lead);
+  assert.deepEqual(body.by_person.map(p => [p.person, p.key_id, p.cost_usd]), [['eva', null, 0.005], [null, idOf(bot), 0.001]]);
+  assert.equal(body.by_team, undefined);
+  assert.equal((await get('/v1/usage', k)).body.by_person, undefined, 'an own view names nobody else');
+  const all = (await get('/v1/usage')).body;
+  assert.deepEqual(all.by_team.filter(t => ['lab', 'ses'].includes(t.team)).map(t => [t.team, t.cost_usd]).sort(), [['lab', 0.006], ['ses', 0.007]]);
+});
+
+// ---- items 99 and 100: one run, step by step, and what stands out ----
+test('an agent run is one session: its steps in order, each tool call tied to the step that brought the result, the cost adding up', async () => {
+  const key = issueKey({ team: 'run' }).key, tools = [{ type: 'function', function: { name: 'get_weather', parameters: { type: 'object', properties: {} } } }], user = { role: 'user', content: 'Weather in Berlin please' };
+  const turn = messages => chat({ model: 'kif/gpt-oss-20b', messages, tools }, {}, key);
+  assert.equal((await turn([user])).status, 200);
+  const call = { id: 'call_x', type: 'function', function: { name: 'get_weather', arguments: '{}' } };
+  db.prepare("update requests set tool_trail=? where team=?").run(JSON.stringify({ offered: ['get_weather'], called: [{ id: 'call_x', name: 'get_weather' }], results: [] }), teamId('run'));
+  assert.equal((await turn([user, { role: 'assistant', content: null, tool_calls: [call] }, { role: 'tool', tool_call_id: 'call_x', content: '21 degrees' }])).status, 200);
+  const list = (await get('/v1/usage/sessions', key)).body.data;
+  assert.deepEqual([list.length, list[0].calls], [1, 2], 'two calls of one task are one session');
+  const { body } = await get('/v1/usage/sessions/' + list[0].session, key);
+  assert.deepEqual(body.steps.map(s => [s.step, s.tools_called, s.tool_results]), [[1, [{ id: 'call_x', name: 'get_weather', result_in_step: 2 }], []], [2, [], [{ id: 'call_x', name: 'get_weather' }]]]);
+  assert.equal(body.cost_usd, list[0].cost_usd);
+  assert.ok(body.steps.every(s => s.starts_after_seconds >= 0));
+  assert.doesNotMatch(JSON.stringify(body), /21 degrees|Berlin/);
+  assert.equal((await get('/v1/usage/sessions/' + list[0].session, K.blue)).status, 404, 'another team cannot open it');
+  assert.equal((await get('/v1/usage/sessions/' + list[0].session + '?scope=team', K.blueLead)).status, 404);
+});
+
+test('a review names what stands out and what it cost, says nothing about a clean run, and calls no model', async () => {
+  const key = issueKey({ team: 'rev' }).key, one = '[{"model":"m","usd":0.001}]', at = x => ({ session_id: 's_bad', attempts: one, ...x });
+  row('rev', key, at({ tokens_in: 1000 })); row('rev', key, at({ served_model: null, form_ok: 0, gate_failed: 1, actual_usd: 0.002 }));
+  row('rev', key, at({ tokens_in: 9000, actual_usd: 0.02, attempts: '[{"model":"a","usd":0.015},{"model":"b","usd":0.005}]', tool_trail: '{"offered":["t"],"called":[{"id":"1","name":"t"}],"results":[]}' }));
+  row('rev', key, { session_id: 's_ok', correct_checked: 1, attempts: one });
+  row('rev', key, { session_id: 's_raw', form_ok: 0, gates: '{"gate":"off"}', attempts: one, tier_path: '[{"ok":true}]', correct_checked: 0, actual_usd: 0.0001 });
+  const before = db.prepare('select count(*) n from requests').get().n, { body } = await get('/v1/usage/reviews', key), of = id => body.data.find(s => s.session === id).review;
+  assert.deepEqual(Object.fromEntries(of('s_bad').map(f => [f.kind, f.cost_usd ?? null])), { failed: 0.002, extra_model_calls: 0.015, growing_context: null, one_expensive_call: 0.02, no_tool_result: null, not_checked: 0.023 });
+  assert.deepEqual(of('s_ok'), []);
+  assert.deepEqual(of('s_raw').map(f => f.kind), ['not_checked'], 'an unchecked raw stream did not fail');
+  assert.equal(body.data[0].session, 's_bad', 'the most expensive first');
+  assert.equal(db.prepare('select count(*) n from requests').get().n, before);
+});
+
+// ---- item 98: live ----
+test('the live view sends each finished call of its scope once, resumes after the last id seen, and stops when the key is revoked', async () => {
+  const key = issueKey({ team: 'live' }).key, open = async (headers = {}, q = '') => { const r = await fetch(base + '/v1/usage/live' + q, { headers: { authorization: 'Bearer ' + key, ...headers } }); assert.equal(r.status, 200); return r; };
+  const s = await open(), ids = t => [...t.matchAll(/"request_id":"([^"]+)"/g)].map(m => m[1]);
+  const a = row('live', key); row('blue', K.blue); const b = row('live', key);
+  await new Promise(r => setTimeout(r, 700));
+  db.prepare('update keys set revoked=1 where substr(hash,1,8)=?').run(idOf(key));
+  const text = await s.text(); // the stream ends by itself
+  assert.deepEqual(ids(text), [a, b], 'no row of another team');
+  db.prepare('update keys set revoked=null where substr(hash,1,8)=?').run(idOf(key));
+  const first = /^id: (\d+)/m.exec(text)[1];
+  assert.deepEqual(ids(await (await open({ 'last-event-id': first }, '?seconds=1')).text()), [b]);
+  const five = await Promise.all(Array.from({ length: 5 }, () => open({}, '?seconds=1')));
+  assert.equal((await get('/v1/usage/live', key)).status, 429);
+  await Promise.all(five.map(r => r.text()));
+  assert.equal((await get('/v1/usage/live?scope=team', key)).status, 403);
+});
+
+// ---- item 101: the month ----
+test('the monthly report: only that month, next to the one before, and a CSV whose parts add up and that runs no formula', async () => {
+  const pid = person('mon', '=cmd()'), key = issueKey({ team: 'mon', personId: pid }).key, lead = issueKey({ team: 'mon', scopes: 'usage:team' }).key, on = (m, d, x) => row('mon', key, { person_id: pid, ts: Date.UTC(2026, m - 1, d), ...x });
+  on(9, 30, { actual_usd: 0.007 }); on(10, 1, { tags: { workflow: 'w,1' } }); on(10, 31, { served_model: 'qwen3.8-27b', actual_usd: 0.002 }); on(11, 1);
+  const { body } = await get('/v1/usage/report?month=2026-10&scope=team', lead);
+  assert.deepEqual([body.month, body.totals.calls, body.totals.cost_usd, body.month_before], ['2026-10', 2, 0.003, { month: '2026-09', calls: 1, cost_usd: 0.007 }]);
+  assert.deepEqual([body.by_workflow[0].value, body.by_person[0].person], ['w,1', '=cmd()']);
+  const r = await fetch(base + '/v1/usage/report?month=2026-10&scope=team&format=csv', { headers: { authorization: 'Bearer ' + lead } }), csv = await r.text();
+  assert.match(r.headers.get('content-type'), /text\/csv/);
+  const lines = csv.trim().split('\r\n'), money = p => lines.filter(l => l.startsWith(`2026-10,${p},`)).reduce((n, l) => n + Number(l.split(',').at(-5)), 0);
+  assert.ok(lines.some(l => l.startsWith("2026-10,person,'=cmd(),")), 'the name is text, not a formula');
+  assert.ok(lines.some(l => l.startsWith('2026-10,tag,"workflow=w,1",')));
+  for (const p of ['total', 'person', 'model', 'day']) assert.ok(Math.abs(money(p) - 0.003) < 1e-9, p);
+  assert.equal((await get('/v1/usage/report?month=2026-13', key)).status, 400);
+});

@@ -41,6 +41,9 @@ create table if not exists idempotency (team text, key text, hash text not null,
 -- Marks people gave an answer (good 1 or 0): one per request and key, no text. scripts/train-router.mjs reads them.
 create table if not exists feedback (request integer not null, key_id text not null, good integer not null, created integer not null,
   primary key (request, key_id));
+-- How a job ended (the tag job=<name>), said by whoever ran it: what a finished job costs rests on it.
+create table if not exists jobs (team text not null, job text not null, status text not null, key_id text, created integer not null,
+  primary key (team, job));
 create table if not exists orgs (team text primary key, monthly_cap_usd real, created integer not null);
 create table if not exists chats (id text primary key, team text not null, title text not null, created integer not null,
   updated integer not null, messages text not null, files text not null);

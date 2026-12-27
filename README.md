@@ -241,6 +241,10 @@ Sarvik reads the branch, last commit and GitHub remote of the directory you name
 
 `npm run status` prints requests, what was paid, the same answers at the baseline model's list price, how much failed or was never checked, cache hit, escalation, gate failures, model mix, cost per PR/ticket/feature and the last 12 requests with the rule that picked each model. Flags: `--db`, `--since 1h`, `--tag pr=431`, `--watch 5`, `--oneline`, `--json`, `--no-color`.
 
+## Your own usage
+
+Open http://127.0.0.1:8787/usage with any gateway key: every call you may see, cost per session, workflow, pull request or job, why a call went to its model, the steps of an agent run and what stands out in it, a live view and a monthly report. A key sees its own person's calls, one with `usage:team` its organisation's, an admin key all of them. The same is under `GET /v1/usage`; see the docs page "Usage and traces".
+
 ## Per-task model policy
 
 `task-policy.json` maps a task (`code`, `json`, `agent_step`, `text`) to a model before the router runs, and climbs to the next tier (max 3 rungs) on a failed gate or a 429/5xx/timeout. Every `route_reason` starts with the rule, e.g. `policy:code->qwen3.8-27b`, `override:header->gpt-oss-120b`, plus `fallback:rate_limited qwen3.8-27b->gpt-oss-120b` when it moves. Set the task with `x-sarvik-task: code` or `model: "sarvik/task:code"`, and override with `x-sarvik-model: sarvik/<id>` or `model: "sarvik/<id>"`.

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} usage</title>
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main" class="container app">
+  <header class="titlebar">
+    <div><h1>{{NAME}} usage</h1><p>Every call your key may see: what it cost, why it went to that model, and what stands out. No question or answer text is kept here.</p></div>
+  <form id="login">
+    <div>
+      <label for="key">Gateway key or admin key</label>
+      <input id="key" type="password" autocomplete="off" required>
+    </div>
+    <button type="submit" class="primary">Show usage</button>
+  </form>
+  </header>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <div id="view" hidden>
+  <section aria-labelledby="h-totals">
+    <h2 id="h-totals">Totals</h2>
+    <form id="filter">
+      <div><label for="scope">Whose calls</label><select id="scope"></select></div>
+      <div><label for="since">Since</label><select id="since"><option value="24h">the last 24 hours</option><option value="7d" selected>the last 7 days</option><option value="30d">the last 30 days</option><option value="">the beginning</option></select></div>
+    </form>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section aria-labelledby="h-by">
+    <h2 id="h-by">Where the cost went</h2>
+    <form><div><label for="by">Cost for each</label><select id="by">
+      <option value="by_model">model</option><option value="by_day">day (UTC)</option><option value="by_person">person</option><option value="by_team">organisation</option>
+      <option value="workflow">workflow</option><option value="pr">pull request</option><option value="job">job</option><option value="feature">feature</option><option value="ticket">ticket</option><option value="task">type of work</option></select></div></form>
+    <p id="bynote" class="note"></p>
+    <div class="wrap"><table id="groups"></table></div>
+  </section>
+
+  <section aria-labelledby="h-sessions">
+    <h2 id="h-sessions">Sessions</h2>
+    <p class="note">One conversation or one agent task. Open one to see its steps and what stands out.</p>
+    <div class="wrap"><table id="sessions"></table></div>
+    <p><button type="button" id="moresessions">Show older sessions</button></p>
+  </section>
+
+  <section id="run" aria-labelledby="h-run" hidden>
+    <h2 id="h-run" tabindex="-1">Steps of a session</h2>
+    <p id="runsum" class="note"></p>
+    <ul id="review" class="note"></ul>
+    <div class="wrap"><table id="steps"></table></div>
+  </section>
+
+  <section aria-labelledby="h-calls">
+    <h2 id="h-calls">Calls</h2>
+    <form id="find"><div><label for="rid">Request id, from the x-request-id of an answer</label><input id="rid" autocomplete="off" required></div><button type="submit">Explain this call</button>
+      <button type="button" id="live" aria-pressed="false">Watch live</button></form>
+    <div id="why" class="note" aria-live="polite"></div>
+    <div class="wrap"><table id="calls"></table></div>
+    <p><button type="button" id="morecalls">Show older calls</button></p>
+  </section>
+
+  <section aria-labelledby="h-month">
+    <h2 id="h-month">Monthly report</h2>
+    <p class="note">The month by person, model, day, tag and pull request, as a file for a spreadsheet. Months are in UTC.</p>
+    <form id="report"><div><label for="month">Month</label><input id="month" type="month" required></div><button type="submit">Download the report</button></form>
+  </section>
+  </div>
+</main>
+{{FOOTER}}
+
+<script>
+const $ = id => document.getElementById(id);
+const usd = n => { n = Number(n || 0); const a = Math.abs(n);
+  if (a && a < 0.0001) return (n < 0 ? '-' : '') + '<$0.0001';
+  return (n < 0 ? '-$' : '$') + a.toLocaleString('en-US', { minimumFractionDigits: a >= 1 ? 2 : 4, maximumFractionDigits: a >= 1 ? 2 : 4 }); };
+const int = n => Number(n || 0).toLocaleString('en-US'), when = t => new Date(t).toLocaleString();
+const status = (msg, err) => { $('status').textContent = msg; $('status').className = err ? 'error' : ''; };
+const store = 'kif_usage_key', key = () => sessionStorage.getItem(store) || '';
+
+// x-admin-key takes a gateway key as well as the shared admin key, so one field serves both.
+async function get(path, q = {}) {
+  const res = await fetch(path + '?' + new URLSearchParams(Object.entries(q).filter(([, v]) => v)), { headers: { 'x-admin-key': key() } });
+  if (res.ok) return res;
+  const e = (await res.json().catch(() => null))?.error;
+  throw Object.assign(new Error(e?.message ?? `Request failed (${res.status}).`), { status: res.status });
+}
+const json = async (path, q) => (await get(path, q)).json();
+const window_ = () => ({ scope: $('scope').value, since: $('since').value });
+
+// Text goes in as text, so a tag from a client cannot become markup. add: keep the rows already there.
+const button = (text, label, run) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', label); b.onclick = run; return b; };
+function row(tr, cells) { for (const v of cells) { const c = tr.insertCell();
+  if (v instanceof Node) c.append(v); else c.textContent = typeof v === 'number' ? int(v) : v ?? '';
+  if (typeof v === 'number' || (typeof v === 'string' && /^-?[$<]/.test(v))) c.className = 'n'; else if (String(v ?? '').length > 40 && !(v instanceof Node)) c.className = 'long'; } }
+function table(el, head, rows, caption, { add, empty = 'No calls yet.', nums = [] } = {}) {
+  if (add && el.tBodies[0]) { rows.forEach(r => row(el.tBodies[0].insertRow(), r)); return; }
+  el.replaceChildren(); const cap = el.createCaption(); cap.textContent = caption; cap.className = 'visually-hidden';
+  const tr = el.createTHead().insertRow(); head.forEach((h, i) => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = h; if (nums.includes(i)) th.className = 'n'; tr.append(th); });
+  const body = el.createTBody();
+  if (!rows.length) { const c = body.insertRow().insertCell(); c.colSpan = head.length; c.className = 'empty'; c.textContent = empty; }
+  rows.forEach(r => row(body.insertRow(), r));
+}
+const cards = l => $('cards').replaceChildren(...l.map(([a, b], i) => { const d = document.createElement('div'); d.className = 'card' + (i ? '' : ' main');
+  const x = document.createElement('div'), y = document.createElement('div'); x.className = 'label'; y.className = 'value'; x.textContent = a; y.textContent = b; d.append(x, y); return d; }));
+
+let me = null, sum = null, nextCall = null, nextSession = null;
+const CALLS = ['Time', 'Person', 'Model', 'Cost', 'Tokens in', 'Tokens out', 'Seconds', 'Answer', 'Why this model', 'Explain'], who = c => c.person ?? (c.key_id ? 'key ' + c.key_id : '');
+const callRow = c => [when(c.time), who(c), c.cache_hit ? 'stored answer' : c.model ?? 'none', usd(c.cost_usd), c.tokens_in, c.tokens_out, c.seconds.toLocaleString('en-US'), c.outcome, c.why, c.request_id ? button('Explain', `Explain the call of ${when(c.time)}`, () => explain(c.request_id)) : ''];
+
+async function totals() {
+  sum = await json('/v1/usage', window_()); const t = sum.totals, l = me?.key.monthly_cap_usd != null ? me.key : me?.person_budget?.monthly_cap_usd != null ? me.person_budget : null;
+  cards([['Cost at list prices', usd(t.cost_usd)], ['Not checked for correctness', usd(t.not_checked_usd)], ['Calls', int(t.calls)], ['Failed calls', int(t.failed)], ['Sessions', int(t.sessions)],
+    ['Saved, checked correct only', usd(t.saved_usd)], l ? ['Left of your monthly limit', usd(l.left_usd)] : ['Answers from the store', int(t.cache_hits)]]);
+  for (const v of ['by_person', 'by_team']) { const o = $('by').querySelector(`[value=${v}]`); o.hidden = o.disabled = !sum[v]; if (!sum[v] && $('by').value === v) $('by').value = 'by_model'; }
+}
+const NOTES = { workflow: 'Name a workflow by sending the tag workflow=<name> with its calls.', pr: 'Calls made on the branch before the pull request was opened are counted with it. Branches such as main are left out of that.',
+  job: 'Name a piece of work with the tag job=<name>, and say how it ended with POST /v1/usage/jobs.', task: 'What kind of work the gateway took a call for, or the task you named.', feature: 'From the tag feature, or the parent of the Jira ticket.', ticket: 'From the tag ticket, or the branch name.' };
+async function groups() {
+  const by = $('by').value; let rows, note = NOTES[by] ?? '';
+  if (by.startsWith('by_')) rows = (sum[by] ?? []).map(x => [by === 'by_person' ? who(x) : by === 'by_model' ? x.model ?? 'no answer' : by === 'by_team' ? x.team ?? '' : x.day, x]);
+  else { const g = await json('/v1/usage/tags/' + by, window_()); rows = g.data.map(x => [(x.repo ? x.repo + '#' : '') + x.value + (x.status ? `, ${x.status}` : ''), x]);
+    if (g.jobs?.done) note += ` ${g.jobs.done} finished, at ${usd(g.jobs.cost_per_finished_job_usd)} each with the failed and open ones paid for.`;
+    if (g.without_this_tag.calls) note += ` ${int(g.without_this_tag.calls)} calls for ${usd(g.without_this_tag.cost_usd)} have no such name.`; }
+  $('bynote').textContent = note.trim();
+  table($('groups'), [$('by').selectedOptions[0].textContent, 'Cost', 'Not checked', 'Calls', 'Failed', 'Sessions', 'Tokens in', 'Tokens out'], rows.map(([n, x]) => [n, usd(x.cost_usd), usd(x.not_checked_usd), x.calls, x.failed, x.sessions, x.tokens_in, x.tokens_out]), 'Where the cost went', { empty: 'Nothing has this name yet.', nums: [1, 2, 3, 4, 5, 6, 7] });
+}
+async function sessions(add) {
+  const s = await json('/v1/usage/sessions', { ...window_(), limit: 20, before: add ? nextSession : '' }); nextSession = s.next; $('moresessions').hidden = !s.next;
+  table($('sessions'), ['Last call', 'Person', 'Cost', 'Calls', 'Failed', 'Tokens in', 'Models', 'Steps'], s.data.map(x => [when(x.last), x.person ?? '', usd(x.cost_usd), x.calls, x.failed, x.tokens_in, x.models.join(', '), button('Open', `Open the session of ${when(x.last)}`, () => run(x.session))]), 'Sessions', { add, empty: 'No sessions in this window.', nums: [2, 3, 4, 5] });
+}
+async function calls(add) {
+  const c = await json('/v1/usage/calls', { ...window_(), before: add ? nextCall : '' }); nextCall = c.next; $('morecalls').hidden = !c.next;
+  table($('calls'), CALLS, c.data.map(callRow), 'Calls', { add, empty: 'No calls in this window.', nums: [3, 4, 5, 6] });
+}
+const guard = f => async (...a) => { try { await f(...a); } catch (e) { if (e.status === 401) { sessionStorage.removeItem(store); $('view').hidden = true; } status(e.message, true); } };
+const run = guard(async id => {
+  const t = await json('/v1/usage/sessions/' + id, { scope: $('scope').value }); $('run').hidden = false;
+  $('runsum').textContent = `${int(t.calls)} ${t.calls === 1 ? 'call' : 'calls'} over ${t.seconds.toLocaleString('en-US')} seconds for ${usd(t.cost_usd)}${t.more ? '. Only the first 1,000 are shown' : ''}.`;
+  $('review').replaceChildren(...(t.review.length ? t.review.map(f => f.text + (f.cost_usd != null ? ` ${usd(f.cost_usd)}.` : '') + ` Step ${f.steps.slice(0, 8).join(', ')}${f.steps.length > 8 ? ' and others' : ''}.`) : ['Nothing stands out.']).map(x => { const li = document.createElement('li'); li.textContent = x; return li; }));
+  table($('steps'), ['Step', 'Starts after', 'Model', 'Cost', 'Cost so far', 'Tokens in', 'Tokens out', 'Seconds', 'Tools asked for', 'Answer', 'Why this model'], t.steps.map(s => [s.step, s.starts_after_seconds.toLocaleString('en-US') + ' s', s.cache_hit ? 'stored answer' : s.model ?? 'none', usd(s.cost_usd), usd(s.cost_so_far_usd), s.tokens_in, s.tokens_out, s.seconds.toLocaleString('en-US'),
+    s.tools_called.map(c => c.name + (c.result_in_step ? `, result in step ${c.result_in_step}` : ', no result')).join('; '), s.outcome, s.why]), 'Steps of the session', { nums: [0, 3, 4, 5, 6] });
+  $('h-run').focus();
+});
+const explain = guard(async id => {
+  const c = await json('/v1/usage/calls/' + encodeURIComponent(id), { scope: $('scope').value }).catch(e => { $('why').textContent = e.message; throw e; }), p = [...c.explained, ...c.tried.map(t => `Tried ${t.model}: ${t.passed ? 'accepted' : 'not accepted'}${t.reason ? ` (${t.reason})` : ''}.`),
+    `${c.model_calls.length} model ${c.model_calls.length === 1 ? 'call' : 'calls'} for ${usd(c.cost_usd)}, ${c.outcome}. Request id ${c.request_id}.`];
+  $('why').replaceChildren(...p.map(x => { const e = document.createElement('p'); e.textContent = x; return e; })); $('why').scrollIntoView({ block: 'nearest' });
+});
+
+let watch = null;
+$('live').onclick = guard(async () => {
+  const set = on => { $('live').setAttribute('aria-pressed', String(on)); $('live').textContent = on ? 'Stop watching' : 'Watch live'; };
+  if (watch) { watch.abort(); watch = null; return set(false); }
+  const mine = watch = new AbortController(); let last = '';
+  set(true); status('Watching. A call shows up here when it has finished.');
+  try { while (watch === mine) {
+    const res = await fetch('/v1/usage/live?' + new URLSearchParams({ scope: $('scope').value }), { headers: { 'x-admin-key': key(), ...(last && { 'last-event-id': last }) }, signal: mine.signal });
+    if (!res.ok) throw new Error((await res.json()).error.message);
+    let buf = ''; const dec = new TextDecoder();
+    for (const r = res.body.getReader();;) { const { done, value } = await r.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); const ev = buf.split('\n\n'); buf = ev.pop();
+      for (const e of ev) { const d = /^data: (.*)$/m.exec(e); if (!d) continue; const c = JSON.parse(d[1]); last = String(c.id);
+        $('calls').querySelector('.empty')?.parentNode.remove(); row($('calls').tBodies[0].insertRow(0), callRow(c)); } }
+    await new Promise(r => setTimeout(r, 1000)); // the gateway ends a view after an hour, or was restarted: go on from the last call seen
+  } } catch (e) { if (e.name === 'AbortError') return; if (watch === mine) watch = null; set(false); throw e; }
+});
+
+const refresh = guard(async () => { status('Loading...'); await totals(); await Promise.all([groups(), sessions(), calls()]); status('Updated ' + new Date().toLocaleTimeString()); });
+const load = guard(async () => {
+  if (!key()) return;
+  const r = await fetch('/v1/me', { headers: { authorization: 'Bearer ' + key() } }); me = r.ok ? await r.json() : null; // the shared admin key belongs to nobody
+  const can = me?.scopes ?? ['admin'], opts = [...(me ? [['own', me.person ? 'mine' : 'this key only']] : []), ...(me && (can.includes('usage:team') || can.includes('admin')) ? [['team', `everyone in ${me.team}`]] : []), ...(can.includes('admin') ? [['all', 'every organisation']] : [])];
+  $('scope').replaceChildren(...opts.map(([v, t]) => new Option(t, v)));
+  await json('/v1/usage/calls', { limit: 1 }); // a wrong key, or one without the right, is said before anything opens
+  $('view').hidden = false; await refresh();
+});
+$('login').addEventListener('submit', e => { e.preventDefault(); sessionStorage.setItem(store, $('key').value.trim()); $('run').hidden = true; $('why').replaceChildren(); load(); });
+$('filter').addEventListener('change', () => { $('run').hidden = true; if (watch) $('live').click(); refresh(); });
+$('by').addEventListener('change', guard(groups)); $('moresessions').onclick = guard(() => sessions(true)); $('morecalls').onclick = guard(() => calls(true));
+$('find').addEventListener('submit', e => { e.preventDefault(); explain($('rid').value.trim()); });
+$('month').value = new Date().toISOString().slice(0, 7);
+$('report').addEventListener('submit', e => { e.preventDefault(); guard(async () => { const r = await get('/v1/usage/report', { month: $('month').value, scope: $('scope').value, format: 'csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = /filename="([^"]+)"/.exec(r.headers.get('content-disposition'))?.[1] ?? 'report.csv'; a.click(); URL.revokeObjectURL(a.href); status('The report is in your downloads.'); })(); });
+load();
+</script>
+</body>
+</html>

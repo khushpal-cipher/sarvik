@@ -27,6 +27,7 @@ Last run: 2026-12-25 on macOS, Node 24.11, on the phase-6 branch. 358 of 358 tes
 | 7 | `hygiene.test.js` | Sentinel in prompt and answer, customer name and gateway key: none appear in the captured server log, in any column of any ledger row, or in 6 error bodies. Team stored as a hash. | PASS |
 | 8 | `offline.test.js (3)` | KIF_OFFLINE=1: external providers refused (keys included), clear 503 when no local provider, 0 upstream calls, no cache or idempotency rows, /api/config `offline: true`. | PASS |
 | 9 | `brand.test.js (3)` | Name only in src/brand.js; README.md rendered from README.template.md; MCP, terminal view, pages and metadata read the constant; a planted copy fails the test. | PASS |
+| 10 | `usage.test.js` | Who sees which ledger rows: a key never gets another person's, another team's or the whole ledger's, in any view; paging past 50 calls; cost per session, tag, pull request and finished job; the trace, the review, the live view and the monthly report add up. | PASS |
 
 ## On your own server
 

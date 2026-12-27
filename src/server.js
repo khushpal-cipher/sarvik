@@ -25,7 +25,7 @@ import { ingestUpload, sourcesFor } from './uploads.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
 import { renderDocs } from './docs.js';
-import { calls, sessions, summary, one } from './usage.js';
+import { calls, sessions, summary, one, byTag, endJob, trace as sessionTrace, reviews, newer, report, reportCsv } from './usage.js';
 
 // Largest body in MB: 32 on the model doors, 10 elsewhere. Each one is held in memory, so KIF_MAX_BODY_MB can lower both on a small host.
 const maxBodyMb = path => { const own = Number(process.env.KIF_MAX_BODY_MB); return /^\/(v1\/|responses$)/.test(path) ? own || 32 : Math.min(own || 10, 10); };
@@ -419,6 +419,32 @@ const mine = a => badKey(a) ?? lacks(a, 'chat') ?? lacks(a, 'usage:own') ?? (a.p
 const usage = f => (req, res, url) => { const a = who(req), no = badKey(a) ?? lacks(a, 'usage:own') ?? (a.team == null ? null : limited(a));
   return no ? fail(res, ...no) : send(res, 200, f(a, Object.fromEntries(url.searchParams), url), { 'cache-control': 'no-store' }); };
 
+const named = url => { const x = url.pathname.split('/').at(-1); try { return decodeURIComponent(x); } catch { return x; } };
+
+// Calls as they finish, as server-sent events. The rights are looked up again on every tick, so a revoked key stops at once,
+// and a client that reconnects sends the last id it saw and misses nothing. At most 5 of these per key, an hour each.
+const watching = new Map();
+function live(req, res, url) {
+  const a = who(req), no = badKey(a) ?? lacks(a, 'usage:own') ?? (a.team == null ? null : limited(a)), id = a?.keyId ?? 'admin', open = watching.get(id) ?? 0;
+  if (no) return fail(res, ...no);
+  if (open >= 5) return fail(res, 429, 'this key already has 5 live views open', 'too_many_concurrent', { 'retry-after': '10' });
+  const { seconds = '3600', ...q } = Object.fromEntries(url.searchParams), max = Number(seconds), from = req.headers['last-event-id'] ?? q.after;
+  if (!(max >= 1 && max <= 3600)) return fail(res, 400, 'seconds must be from 1 to 3600', 'invalid_request');
+  let at = newer(a, q, null).last, beat = Date.now(); // also refuses a wrong scope or filter before the stream opens
+  if (/^\d{1,15}$/.test(from ?? '')) at = Number(from);
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); res.write(': watching\n\n');
+  watching.set(id, open + 1);
+  const end = Date.now() + max * 1000, timer = setInterval(() => {
+    const b = who(req);
+    if (badKey(b) || lacks(b, 'usage:own') || Date.now() >= end) return res.end();
+    try { const n = newer(b, q, at); at = n.last;
+      for (const c of n.rows) res.write(`id: ${c.id}\ndata: ${JSON.stringify(c)}\n\n`);
+      if (n.rows.length) beat = Date.now(); else if (Date.now() - beat > 15_000) { res.write(': still here\n\n'); beat = Date.now(); }
+    } catch { res.end(); } // the right it needs was taken away
+  }, 500);
+  res.on('close', () => { clearInterval(timer); const n = watching.get(id) - 1; n ? watching.set(id, n) : watching.delete(id); });
+}
+
 export const routes = {
   'GET /health': (req, res) => send(res, 200, { ok: true }),
   'GET /': (req, res) => page(res, 'home.html'),
@@ -428,6 +454,7 @@ export const routes = {
   'GET /privacy': (req, res) => page(res, 'privacy.html'),
   'GET /dashboard': (req, res) => page(res, 'dashboard.html'),
   'GET /chat': (req, res) => page(res, 'chat.html'),
+  'GET /usage': (req, res) => page(res, 'usage.html'),
   'GET /orgs': (req, res) => page(res, 'orgs.html'),
   'GET /join': (req, res) => page(res, 'join.html'),
   'GET /docs': (req, res) => docsPage(res, ''),
@@ -503,8 +530,17 @@ export const routes = {
   'GET /v1/me': (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'usage:own'); if (no) return fail(res, ...no); send(res, 200, me(a)); },
   'GET /v1/usage': usage(summary),
   'GET /v1/usage/calls': usage(calls),
-  'GET /v1/usage/calls/*': usage((a, q, url) => one(a, decodeURIComponent(url.pathname.slice('/v1/usage/calls/'.length)), q)),
+  'GET /v1/usage/calls/*': usage((a, q, url) => one(a, named(url), q)),
   'GET /v1/usage/sessions': usage(sessions),
+  'GET /v1/usage/sessions/*': usage((a, q, url) => sessionTrace(a, named(url), q)),
+  'GET /v1/usage/tags/*': usage((a, q, url) => byTag(a, named(url), q)),
+  'GET /v1/usage/reviews': usage(reviews),
+  'GET /v1/usage/report': (req, res, url) => { const a = who(req), no = badKey(a) ?? lacks(a, 'usage:own') ?? (a.team == null ? null : limited(a)); if (no) return fail(res, ...no);
+    const { format, ...q } = Object.fromEntries(url.searchParams), r = report(a, q);
+    if (format !== 'csv') return send(res, 200, r, { 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${SLUG}-${r.month}.csv"`, 'cache-control': 'no-store' }); res.end(reportCsv(r)); },
+  'GET /v1/usage/live': live,
+  'POST /v1/usage/jobs': async (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'chat') ?? limited(a); if (no) return fail(res, ...no); send(res, 200, endJob(a, await readJson(req))); },
   'GET /v1/models': (req, res) => {
     const ant = req.headers['anthropic-version'], a = auth(req), no = badKey(a);
     if (no) return (ant ? aerr : fail)(res, ...no);
@@ -608,7 +644,7 @@ export function createApp() {
       const handler = routes[key] || (req.method === 'GET' && url.pathname.startsWith('/v1/models/') && routes['GET /v1/models/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
-        || (req.method === 'GET' && url.pathname.startsWith('/v1/usage/calls/') && routes['GET /v1/usage/calls/*'])
+        || (req.method === 'GET' && routes[`GET ${/^\/v1\/usage\/(calls|sessions|tags)\/(?=.)/.exec(url.pathname)?.[0]}*`])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
         || (url.pathname.startsWith('/api/keys/') && routes[`${req.method} /api/keys/*`])
         || (url.pathname.startsWith('/api/orgs/') && routes[`${req.method} /api/orgs/*`]);

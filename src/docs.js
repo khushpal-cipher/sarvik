@@ -32,7 +32,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
   [c('GET /v1/me'), `What this key may do and what it has left this month. See <a href="/docs/keys#me">What a key has left</a>.`, 'gateway key'],
-  [`${c('GET /v1/usage')}, ${c('/calls')}, ${c('/calls/{request id}')}, ${c('/sessions')}`, `Totals, every call, why one call went where it did, and cost per session. See <a href="/docs/usage">Usage and traces</a>.`, 'gateway key'],
+  [`${c('GET /v1/usage')} and the routes under it`, `Totals, every call, sessions step by step, cost per workflow, pull request or job, a live view and the monthly report. See <a href="/docs/usage">Usage and traces</a>.`, 'gateway key'],
   [`${c('GET /v1/me/export')}, ${c('DELETE /v1/me/data')}`, `Take out, or erase, everything this key's person has stored. See <a href="/docs/keys#data">Export and erase</a>.`, 'gateway key'],
   [`${c('GET /api/orgs/{name}/export')}, ${c('DELETE /api/orgs/{name}/data')}`, `The same for an organisation, or for one member under ${c('/members/{person}')}. See <a href="/docs/keys#data">Export and erase</a>.`, 'admin key'],
   [`${c('POST /api/keys')}, ${c('POST /api/keys/{prefix}/revoke')}`, `Make or revoke a key. See <a href="/docs/keys#rights">What a key may do</a>.`, 'admin key'],
@@ -549,6 +549,23 @@ ${h2('sessions', 'Cost per session')}
 <p>${c('GET /v1/usage/sessions')} has one line for each conversation or agent task, the latest first: its calls, tokens, cost, models, and first and last call. A session is what the client names as one, or else the calls that open with the same messages.</p>
 ${h2('one', 'Why one call went where it did')}
 <p>Every answer carries ${c('x-request-id')}. ${c('GET /v1/usage/calls/{request id}')} finds that call later and gives the rule that chose the model in plain words (${c('explained')}), every model tried and whether it passed its check (${c('tried')}), and what each try cost (${c('model_calls')}). To get help with a call, send its request id: whoever runs the gateway finds it with the admin key, and nobody needs the text of the question. An id outside the key's scope is a ${c('404')}, the same as one that does not exist.</p>
+${h2('trace', 'One session, step by step')}
+<p>${c('GET /v1/usage/sessions/{session}')} lists a session's calls in order: when each started, its model, tokens and cost, the cost so far, and for every tool the model asked for, the step that brought its result back. ${c('review')} says what stands out: failed calls and what they cost, model calls that had to be repeated, input that keeps growing, one call that is most of the cost, a tool called ten times or more, a tool result that never came back, and answers nobody checked. These are fixed rules over the recorded figures. No model is asked, so a review costs nothing. ${c('GET /v1/usage/reviews')} does it for the most expensive sessions of a window.</p>
+${h2('tags', 'Cost per workflow, pull request, feature or job')}
+<p>${c('GET /v1/usage/tags/{tag}')} adds up the calls for each value of one tag, with the cost per session, and says how many calls had no such tag. Any tag works. Send them with ${c(H + 'tags: workflow=nightly-report')}.</p>
+<ul>
+  <li>${c('pr')}: a call made before the pull request was opened has a branch but no number. It is counted with the pull request that later came from that branch of that repository, when there was exactly one. Branches such as ${c('main')} are left out of that.</li>
+  <li>${c('job')}: one piece of work with an end. Name it with ${c('job=<name>')}, then say how it ended: ${c('POST /v1/usage/jobs')} with ${c('{"job": "<name>", "status": "done"}')} or ${c('"failed"')}. ${c('cost_per_finished_job_usd')} is what all jobs cost, the failed and open ones too, divided by the finished ones. The gateway does not guess whether a job is finished.</li>
+  <li>${c('task')}: the type of work, such as ${c('code')} or ${c('json')}, not one piece of work.</li>
+</ul>
+${h2('people', 'Per person and per organisation')}
+<p>With ${c('scope=team')}, ${c('/v1/usage')} also has ${c('by_person')}; a key that belongs to nobody has its own line. With ${c('scope=all')} it has ${c('by_team')} too.</p>
+${h2('live', 'A live view')}
+<p>${c('GET /v1/usage/live')} is a stream of server-sent events: each call of your scope, once, within about a second of its end. Send ${c('last-event-id')} with the last id you saw to go on from there. A stream ends after an hour (${c('seconds')} makes it shorter), and when the key is revoked. A key can have 5 open at once.</p>
+${h2('report', 'The monthly report')}
+<p>${c('GET /v1/usage/report?month=2026-12')} is one month (UTC) by person, model, day, tag, pull request, workflow and job, with the month before it and the most expensive sessions. ${c('format=csv')} gives a file for a spreadsheet.</p>
+${h2('page', 'The page')}
+<p><a href="/usage">Usage</a> shows all of this in the browser with any key that has ${c('usage:own')}. It keeps the key in the browser tab's session storage only.</p>
 ${h2('mcp', 'The same over MCP')}
 <p>At ${c('POST /mcp')}, ${c('whoami')} says which key this is and what it has left, and ${c('call_usage')}, ${c('why_model')} and ${c('usage_summary')} give the lists above, under the same rights. They need ${c('usage:own')}, not the admin key.</p>` },
   { slug: 'headers', group: 'Reference', title: 'Response headers',

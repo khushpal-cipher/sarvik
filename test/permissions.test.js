@@ -134,7 +134,7 @@ const open = Array(8).fill(200), chatOnly = ok => [401, ok, 403, 403, 403, ok, 4
 const usageAny = [401, 403, 200, 200, 200, 200, 401, 200];
 //                                          who asks: [nobody, chat, usage:own, usage:team, admin, old key, revoked key, KIF_ADMIN_KEY]
 const TABLE = {
-  ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/chat', '/orgs', '/join', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
+  ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/usage', '/chat', '/orgs', '/join', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
   'GET /docs/*': { path: '/docs/models', expect: open }, 'GET /assets/*': { path: '/assets/site.css', expect: open },
   'POST /v1/chat/completions': { body: Q, expect: chatOnly(200) }, 'POST /v1/messages': { body: Q, expect: chatOnly(200) },
   'POST /v1/responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) }, 'POST /responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) },
@@ -142,6 +142,9 @@ const TABLE = {
   'GET /v1/models': { expect: anyKey(200) }, 'GET /v1/models/*': { path: '/v1/models/kif%2Fauto', expect: anyKey(200) },
   'GET /v1/me': { expect: [401, 403, 200, 200, 200, 200, 401, 401] },
   'GET /v1/usage': { expect: usageAny }, 'GET /v1/usage/calls': { expect: usageAny }, 'GET /v1/usage/sessions': { expect: usageAny },
+  'GET /v1/usage/reviews': { expect: usageAny }, 'GET /v1/usage/report': { expect: usageAny }, 'GET /v1/usage/tags/*': { path: '/v1/usage/tags/pr', expect: usageAny },
+  'GET /v1/usage/live': { path: '/v1/usage/live?seconds=1', expect: usageAny },
+  'GET /v1/usage/sessions/*': { path: '/v1/usage/sessions/none', expect: usageAny.map(s => s === 200 ? 404 : s) }, 'POST /v1/usage/jobs': { body: {}, expect: chatOnly(400) },
   'GET /v1/usage/calls/*': { path: '/v1/usage/calls/no-such-call', expect: usageAny.map(s => s === 200 ? 404 : s) },
   // needs chat and usage:own together; the old key has both and belongs to no person
   'GET /v1/me/export': { expect: [401, 403, 403, 403, 403, 409, 401, 401] }, 'DELETE /v1/me/data': { expect: [401, 403, 403, 403, 403, 409, 401, 401] },

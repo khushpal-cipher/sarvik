@@ -1,5 +1,5 @@
 """The commands. Each is one function; run() picks it."""
-import argparse, getpass, json, os, sys
+import argparse, getpass, json, os, sys, time, webbrowser
 from urllib.parse import urlencode
 from . import ENV, NAME, SLUG, __version__, api, store
 from .store import Problem
@@ -42,9 +42,26 @@ def check_key(url, key):
         return 'a key that may not read its own usage'
 
 
+def browser_key(url, open_page):
+    d = api.call(url, '/api/device', body={})
+    page = url + d['verification_path']
+    print(f'Open {page}\nand type this code: {d["user_code"]}\nWaiting (Ctrl-C stops)...', flush=True)
+    if open_page:
+        webbrowser.open(page)
+    end = time.monotonic() + d['expires_in']
+    while time.monotonic() < end:
+        time.sleep(d['interval'])
+        r = api.call(url, '/api/device/token', body={'device_code': d['device_code']})
+        if r['status'] == 'approved':
+            return r['key']
+    raise Problem('nobody typed the code in time: run it again')
+
+
 def login(a):
     url = api.clean_url(a.url or os.environ.get(ENV + 'URL') or store.load().get('url') or DEFAULT_URL)
-    if a.key_stdin or not sys.stdin.isatty():
+    if a.browser or a.no_open:
+        key = browser_key(url, not a.no_open)
+    elif a.key_stdin or not sys.stdin.isatty():
         key = sys.stdin.readline().strip()
     else:
         key = getpass.getpass(f'Gateway key for {url} (not shown as you type): ').strip()
@@ -163,6 +180,8 @@ def parser():
     s = cmd(login, 'sign in with a gateway key and keep it privately')
     s.add_argument('url', nargs='?', help=f'the gateway, default {DEFAULT_URL}')
     s.add_argument('--key-stdin', action='store_true', help='read the key from standard input (never give it as an argument)')
+    s.add_argument('--browser', action='store_true', help='sign in on a page of the gateway instead of typing the key here')
+    s.add_argument('--no-open', action='store_true', help='the same, but only print the address (for a machine without a browser)')
     s.add_argument('--store', choices=list(store.STORES), help='where to keep the key; default: the system key store, else a private file')
     cmd(logout, 'remove the key from this machine')
     cmd(whoami, 'show the gateway and whose key this is')

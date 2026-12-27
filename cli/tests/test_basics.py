@@ -51,6 +51,20 @@ class Commands(GatewayCase):
         self.assertNotIn(self.key, kept.read_text())
         self.assertIn('not signed in', self.cli('key', code=1))
 
+    def test_login_through_the_browser_page(self):
+        p = subprocess.Popen([sys.executable, '-m', SLUG, 'login', self.url, '--no-open', '--store', 'file'], env=self.env(), stdout=subprocess.PIPE, text=True)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.kill)
+        first = [p.stdout.readline() for _ in range(3)]
+        self.assertIn(self.url + '/device', first[0])
+        code = first[1].split()[-1]
+        urllib.request.urlopen(urllib.request.Request(self.url + '/api/device/approve', data=json.dumps({'user_code': code}).encode(),
+                                                      headers={'authorization': 'Bearer ' + self.key, 'content-type': 'application/json'})).read()
+        out = p.stdout.read()
+        self.assertEqual(p.wait(20), 0, out)
+        self.assertNotIn(self.key, out)
+        self.assertEqual(self.cli('key').strip(), self.key)
+
     def test_doctor_names_each_fault_and_how_to_fix_it(self):
         self.assertIn('no gateway address', self.cli('doctor', code=1))
         self.sign_in(self.key)

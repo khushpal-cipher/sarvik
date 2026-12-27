@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in a program on {{NAME}}</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main" class="container app">
+  <header class="titlebar">
+    <div><h1>Sign in a program on {{NAME}}</h1><p>Type the code your own terminal shows. If someone sent you a code, stop: it would give them your access.</p></div>
+  </header>
+  <p id="with" hidden></p>
+  <form id="form">
+    <div><label for="code">Code from your terminal</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" required></div>
+    <div id="keybox"><label for="key">Your gateway key</label><input id="key" type="password" autocomplete="off" required></div>
+    <button type="submit" class="primary" id="go">Sign it in</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+{{FOOTER}}
+<script>
+const $ = id => document.getElementById(id);
+const say = (msg, err) => { $('status').textContent = msg; $('status').className = err ? 'error' : ''; };
+const names = { google: 'Google', github: 'GitHub' };
+let signin = new URLSearchParams(location.hash.slice(1)).get('signin');
+if (signin) { history.replaceState(null, '', '/device'); $('keybox').hidden = true; $('key').required = false; say('You are signed in. Type the code to finish.'); }
+else fetch('/api/config').then(r => r.json()).then(c => {
+  if (!c.sign_in?.length) return;
+  $('with').replaceChildren('No key at hand? Sign in with ', ...c.sign_in.flatMap((n, i) => [i ? ' or ' : '', Object.assign(document.createElement('a'), { href: '/api/signin/' + n, textContent: names[n] })]), '.');
+  $('with').hidden = false;
+}).catch(() => {});
+$('form').addEventListener('submit', async e => {
+  e.preventDefault(); $('go').disabled = true;
+  try {
+    const r = await fetch('/api/device/approve', { method: 'POST', headers: { 'content-type': 'application/json', ...(!signin && { authorization: 'Bearer ' + $('key').value.trim() }) },
+      body: JSON.stringify({ user_code: $('code').value, ...(signin && { signin }) }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error?.message ?? 'Request failed (' + r.status + ').');
+    $('key').value = ''; $('form').hidden = true; $('with').hidden = true; say('Done. Go back to your terminal: it signs in by itself. You can close this page.');
+  } catch (e) { say(e.message, true); $('go').disabled = false; }
+});
+</script>
+</body>
+</html>

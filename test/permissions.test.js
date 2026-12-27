@@ -134,7 +134,7 @@ const open = Array(8).fill(200), chatOnly = ok => [401, ok, 403, 403, 403, ok, 4
 const usageAny = [401, 403, 200, 200, 200, 200, 401, 200];
 //                                          who asks: [nobody, chat, usage:own, usage:team, admin, old key, revoked key, KIF_ADMIN_KEY]
 const TABLE = {
-  ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/usage', '/chat', '/orgs', '/join', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
+  ...Object.fromEntries(['/health', '/', '/models', '/setup', '/benchmark', '/privacy', '/dashboard', '/usage', '/chat', '/orgs', '/join', '/device', '/docs', '/api/config', '/api/settings', '/api/connectors/github/status', '/api/connectors/jira/status'].map(p => ['GET ' + p, { expect: open }])),
   'GET /docs/*': { path: '/docs/models', expect: open }, 'GET /assets/*': { path: '/assets/site.css', expect: open },
   'POST /v1/chat/completions': { body: Q, expect: chatOnly(200) }, 'POST /v1/messages': { body: Q, expect: chatOnly(200) },
   'POST /v1/responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) }, 'POST /responses': { body: { model: 'kif/gpt-oss-20b', input: 'hello' }, expect: chatOnly(200) },
@@ -156,6 +156,8 @@ const TABLE = {
   'POST /api/orgs/*': { path: '/api/orgs/nobody/members', body: { person: 'x' }, expect: adminOnly(404) },
   'PUT /api/orgs/*': { path: '/api/orgs/nobody/provider-keys/groq', body: { key: 'x' }, expect: adminOnly(404) },
   'DELETE /api/orgs/*': { path: '/api/orgs/nobody/members/x', expect: adminOnly(404) },
+  'POST /api/device': { expect: open }, 'POST /api/device/approve': { body: { user_code: 'x' }, expect: anyKey(404) }, 'POST /api/device/token': { body: {}, expect: Array(8).fill(404) },
+  'GET /api/signin/*': { path: '/api/signin/google', expect: Array(8).fill(404) },
   'POST /api/join': { body: {}, expect: Array(8).fill(404) },
   'POST /api/keys': { body: {}, expect: adminOnly(400) }, 'POST /api/keys/*': { path: '/api/keys/none/revoke', expect: adminOnly(404) },
   'POST /mcp': { body: { jsonrpc: '2.0', id: 1, method: 'ping' }, expect: anyKey(200) }, 'GET /mcp': { expect: Array(8).fill(405) },

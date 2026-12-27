@@ -10,8 +10,8 @@ import { KEY_PREFIX } from './brand.js';
 const bad = (status, message, code = status === 404 ? 'not_found' : 'invalid_request') => Object.assign(new Error(message), { status, code });
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 export const locked = f => { db.exec('begin immediate'); try { const r = f(); db.exec('commit'); return r; } catch (e) { db.exec('rollback'); throw e; } };
-const NAME = /^[\w][\w .-]{0,99}$/;
-const name = (v, what) => { const s = String(v ?? '').trim(); if (!NAME.test(s)) throw bad(400, `${what} must be 1 to 100 letters, digits, spaces or . _ -`); return s; };
+const NAME = /^[\w][\w .@+-]{0,99}$/; // @ and +: a member may be named by their email address, which is how a provider sign-in finds them
+const name = (v, what) => { const s = String(v ?? '').trim(); if (!NAME.test(s)) throw bad(400, `${what} must be 1 to 100 letters, digits, spaces or . _ - @ +`); return s; };
 const cap = v => {
   if (v == null || v === '') return null;
   const n = Number(v);

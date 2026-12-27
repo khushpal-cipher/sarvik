@@ -11,6 +11,7 @@ import { steady, BUFFERED } from './live.js';
 import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from './ledger.js';
 import { take, enterCall, leave, alive, ME } from './limits.js';
 import { erase, exportData } from './erase.js';
+import * as device from './device.js';
 import { keysFor, storable, saveProviderKey, dropProviderKey, listProviderKeys } from './secrets.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier, locked } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
@@ -368,7 +369,7 @@ export function publicConfig() {
       keyless: !p.key_env && !p.url_env, enabled_by: p.key_env ?? p.url_env ?? null, // the variable's name, never its value
       org_key: storable(p) })), // an organisation can store its own key for it
     provider_order: ['configured key', 'local Ollama (if running)', 'keyless (last resort)'],
-    offline: offline(),
+    offline: offline(), sign_in: device.signInWith(),
     baselines: Object.keys(cfg.baselines), default_baseline: cfg.default_baseline,
   };
 }
@@ -457,6 +458,7 @@ export const routes = {
   'GET /usage': (req, res) => page(res, 'usage.html'),
   'GET /orgs': (req, res) => page(res, 'orgs.html'),
   'GET /join': (req, res) => page(res, 'join.html'),
+  'GET /device': (req, res) => page(res, 'device.html'),
   'GET /docs': (req, res) => docsPage(res, ''),
   'GET /docs/*': (req, res, url) => docsPage(res, url.pathname.slice('/docs/'.length).replace(/\/$/, ''), url.searchParams.get('q') ?? ''),
   'GET /assets/*': (req, res, url) => {
@@ -497,6 +499,16 @@ export const routes = {
     const m = /^\/api\/orgs\/([^/]+)\/(members|invites)$/.exec(url.pathname);
     if (!m) return fail(res, 404, 'not found', 'not_found');
     send(res, 200, (m[2] === 'invites' ? invite : addMember)(decodeURIComponent(m[1]), await readJson(req))); },
+  // A program signs in through the browser (src/device.js): it starts, a person approves with their own key, it collects
+  'POST /api/device': (req, res) => send(res, 200, device.start(), { 'cache-control': 'no-store' }),
+  'POST /api/device/approve': async (req, res) => { const body = await readJson(req);
+    if (body.signin) return send(res, 200, device.approve(body));
+    const a = auth(req), no = badKey(a); if (no) return fail(res, ...no);
+    send(res, 200, device.approve(body, req.headers['x-api-key'] ?? /^Bearer\s+(.+)$/i.exec(req.headers.authorization)[1])); },
+  'POST /api/device/token': async (req, res) => send(res, 200, device.collect(await readJson(req)), { 'cache-control': 'no-store' }),
+  'GET /api/signin/*': async (req, res, url) => { const [, n, end] = /^\/api\/signin\/(\w+)(\/callback)?$/.exec(url.pathname) ?? [];
+    const b = end ? { location: await device.finish(n, url.searchParams, req.headers.cookie) } : device.begin(n);
+    res.writeHead(303, { location: b.location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...(b.cookie && { 'set-cookie': b.cookie }) }).end(); },
   'POST /api/join': async (req, res) => send(res, 200, join(await readJson(req)), { 'cache-control': 'no-store' }), // the invite itself is the permission
   'PUT /api/orgs/*': async (req, res, url) => { const no = notAdmin(req); if (no) return fail(res, ...no);
     const m = /^\/api\/orgs\/([^/]+)\/provider-keys\/([^/]+)$/.exec(url.pathname);
@@ -645,6 +657,7 @@ export function createApp() {
         || (req.method === 'GET' && url.pathname.startsWith('/assets/') && routes['GET /assets/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
         || (req.method === 'GET' && routes[`GET ${/^\/v1\/usage\/(calls|sessions|tags)\/(?=.)/.exec(url.pathname)?.[0]}*`])
+        || (req.method === 'GET' && url.pathname.startsWith('/api/signin/') && routes['GET /api/signin/*'])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
         || (url.pathname.startsWith('/api/keys/') && routes[`${req.method} /api/keys/*`])
         || (url.pathname.startsWith('/api/orgs/') && routes[`${req.method} /api/orgs/*`]);

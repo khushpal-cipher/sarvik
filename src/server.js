@@ -298,7 +298,7 @@ async function gateway(req, res, door, toChat, onErr) {
     const print = docs.length || ownTools ? { body: sentBody, docs: docs.map(d => d.id), ...(ownTools && { tools: wantTools }) } : sentBody;
     const r = await idempotent(req, a, door, print, async () => {
       const ctx = { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live, step: res.step };
-      return ownTools ? withOwnTools(chat, ownTools, b => handleChat(b, ctx), res.step, attach) : handleChat(chat, { ...ctx, attach });
+      return ownTools ? withOwnTools(chat, ownTools, (b, last) => handleChat(b, last && !ctx.task ? { ...ctx, task: 'agent_step' } : ctx), res.step, attach) : handleChat(chat, { ...ctx, attach });
     });
     if (r.body?.error?.code === 'quota_exceeded') r.headers = { ...r.headers, 'retry-after': retryAfter() };
     return { r, body };

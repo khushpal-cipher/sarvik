@@ -59,7 +59,12 @@ test('a failing tool is told to the model; a client\'s own tools stay its own; t
   assert.equal(own.choices[0].message.tool_calls[0].function.name, 'memory_list', 'it goes to the client'); assert.equal(own.kif.tools_run, undefined);
   for (let i = 0; i < 9; i++) script.push(wants(['memory_list', {}]));
   const k = bodies.length, last = await (await chat(Q('loop'), { 'x-kif-tools': 'memory' })).json(); script.length = 0;
-  assert.ok(bodies.length - k <= 7); assert.ok(!last.choices?.[0].message.tool_calls);
+  assert.equal(bodies.slice(k).filter(b => b.tools).length, 6); assert.ok(!last.choices?.[0].message.tool_calls);
+  // a model that calls tools for as long as it has them, whatever tool_choice says, still ends with an answer
+  const m = bodies.length, any = b => b.tools ? wants(['memory_list', {}]) : says('What I found so far.'); for (let i = 0; i < 7; i++) script.push(any);
+  const end = await (await chat(Q('loop until told'), { 'x-kif-tools': 'memory' })).json(); script.length = 0;
+  assert.equal(end.choices[0].message.content, 'What I found so far.'); assert.equal(bodies.length - m, 7); assert.equal(end.kif.tools_run.length, 6);
+  assert.equal(bodies.at(-1).tools, undefined); assert.equal(bodies.at(-1).model, bodies[m].model); assert.match(bodies.at(-1).messages.at(-1).content, /Answer now from the results/);
 });
 
 test('wrong words are refused before any call, and so is the raw stream', async () => {

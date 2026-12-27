@@ -21,9 +21,9 @@ test('MCP over HTTP: initialize, a 202 notification, and tools/list without the 
   assert.equal(note.status, 202);
   assert.equal(await note.text(), '');
   const list = await (await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'make_pdf', 'whoami', 'call_usage', 'why_model', 'usage_summary']);
+  assert.deepEqual(list.result.tools.map(t => t.name), ['ask', 'make_pdf', 'make_slides', 'whoami', 'call_usage', 'why_model', 'usage_summary']);
   const admin = await (await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { 'x-admin-key': 'admin-secret' })).json();
-  assert.deepEqual(admin.result.tools.map(t => t.name), ['ask', 'make_pdf', 'whoami', 'call_usage', 'why_model', 'usage_summary', 'status', 'cost_by_tag']);
+  assert.deepEqual(admin.result.tools.map(t => t.name), ['ask', 'make_pdf', 'make_slides', 'whoami', 'call_usage', 'why_model', 'usage_summary', 'status', 'cost_by_tag']);
 });
 
 test('MCP over HTTP: ask goes through the pipeline under the caller\'s key and lands in the ledger as door mcp', async () => {
@@ -73,7 +73,7 @@ test('MCP over HTTP: ask respects a person\'s strict budget: a call the budget c
 test('stdio MCP still works without a key', async () => {
   const { handle } = await import('../src/mcp.js');
   const l = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
-  assert.deepEqual(l.result.tools.map(t => t.name), ['ask', 'make_pdf', 'whoami', 'call_usage', 'why_model', 'usage_summary', 'status', 'cost_by_tag']);
+  assert.deepEqual(l.result.tools.map(t => t.name), ['ask', 'make_pdf', 'make_slides', 'whoami', 'call_usage', 'why_model', 'usage_summary', 'status', 'cost_by_tag']);
 });
 
 test('an ask over stdio is in the ledger as mcp too', async () => {

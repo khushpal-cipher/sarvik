@@ -11,7 +11,7 @@ const scope = { type: 'string', enum: ['own', 'team', 'all'], description: 'Whos
 // These read the ledger under the rights of the key that asks.
 export const OWN_TOOLS = ['call_usage', 'why_model', 'usage_summary'];
 // These make a document. They need chat, the right that also covers files and saved chats.
-export const MAKE_TOOLS = ['make_pdf'];
+export const MAKE_TOOLS = ['make_pdf', 'make_slides'];
 const DOC_TEXT = 'Markdown, 200,000 characters at most. A chart is a block that starts with ```chart, ends with ``` and holds JSON: {"type": "bar", "title": "Spend", "labels": ["Jan", "Feb"], "series": [{"name": "Paid", "values": [3, 2]}]}. "type" is bar, line or pie.';
 export const TOOLS = [
   { name: 'ask', description: `Ask the ${NAME} gateway. Returns the answer, then the ${NAME} metadata (model, rule, cache, cost, saving).`,
@@ -21,6 +21,8 @@ export const TOOLS = [
       data_version: { type: 'string', description: 'Version of the data behind the answer; set it to let the cache answer repeats' } } } },
   { name: 'make_pdf', description: 'Make a PDF from Markdown: headings, lists, tables, quotes, code and charts. Returns a link that works for 15 minutes and needs the same key.',
     inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', description: DOC_TEXT }, title: { type: 'string', description: 'Title and file name. Default: the first heading.' } } } },
+  { name: 'make_slides', description: 'Make a slide deck (.pptx, for PowerPoint, Keynote or Google Slides) from Markdown: each # or ## heading, or a --- line, starts a slide. Returns a link that works for 15 minutes and needs the same key.',
+    inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', description: DOC_TEXT }, title: { type: 'string', description: 'Title slide and file name. Default: the first heading.' } } } },
   { name: 'whoami', description: 'Which key this is: its team, person and rights, and what it has spent and has left this month.', inputSchema: { type: 'object', properties: {} } },
   { name: 'call_usage', description: 'The latest calls, one by one: model, tokens, cost, session and request id.',
     inputSchema: { type: 'object', properties: { since, scope, limit: { type: 'integer', description: 'How many, 1 to 200. Default 20.' }, before: { type: 'integer', description: 'The "next" of the page before.' },
@@ -73,9 +75,9 @@ async function call(name, a = {}, ctx = {}) {
   }
   if (MAKE_TOOLS.includes(name)) {
     if (typeof a.text !== 'string' || !a.text) throw Object.assign(new Error('text is required'), { rpc: -32602 });
-    const { makePdf } = await import('./tools/pdf.js');
-    const d = makePdf(a.text, { title: a.title, strict: true }), kept = await (ctx.keep ?? saveHere)({ title: d.title, ext: 'pdf', body: d.body });
-    return text([kept.url ? `${kept.name}, ${d.pages} page(s), ${kept.bytes} bytes: ${kept.url}\nThe link works until ${kept.expires_at}, and only with the key that made it: curl -H "Authorization: Bearer <key>" -o ${kept.name} ${kept.url}` : `${kept.name}, ${d.pages} page(s), saved as ${kept.path}`, ...(d.missing ? [d.missing] : [])].join('\n'));
+    const { MAKERS } = await import('./tools/make.js'), ext = name === 'make_pdf' ? 'pdf' : 'pptx';
+    const d = MAKERS[ext](a.text, { title: a.title, strict: true }), kept = await (ctx.keep ?? saveHere)({ title: d.title, ext, body: d.body });
+    return text([kept.url ? `${kept.name}, ${d.pages} ${ext === 'pdf' ? 'page' : 'slide'}(s), ${kept.bytes} bytes: ${kept.url}\nThe link works until ${kept.expires_at}, and only with the key that made it: curl -H "Authorization: Bearer <key>" -o ${kept.name} ${kept.url}` : `${kept.name}, ${d.pages} ${ext === 'pdf' ? 'page' : 'slide'}(s), saved as ${kept.path}`, ...(d.missing ? [d.missing] : [])].join('\n'));
   }
   if (name === 'whoami') return text(JSON.stringify(ctx.whoami ? ctx.whoami() : { local: true, ledger: dbPath(), scopes: ['admin'], note: 'a local process without a key: it reads the whole ledger file' }, null, 1));
   if (OWN_TOOLS.includes(name)) {

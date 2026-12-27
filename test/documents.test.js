@@ -97,3 +97,72 @@ test('over stdio the file is saved where the process runs, and never over anothe
     assert.match(read(readFileSync(join(dir, 'up.pdf'))).join(), /copy 0/);
   } finally { process.chdir(was); rmSync(dir, { recursive: true }); }
 });
+
+// ---- item 124: an answer made into a document because a header asked ----
+const { chat, bodies, script } = await import('./helpers.js');
+const reply = content => ({ body: { id: 'x', object: 'chat.completion', created: 1, model: 'gpt-oss-20b', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } } });
+const ASK = { 'x-kif-document': 'pdf' }, Q = t => ({ model: 'kif/gpt-oss-20b', messages: [{ role: 'user', content: t }] });
+
+test('x-kif-document: pdf leaves the answer and the prompt as they were and adds a link, on every door and on a cached answer', async () => {
+  const text = '# Plan\n\nThree steps.\n\n```chart\nnot json\n```';
+  script.push(reply(text));
+  const r = await chat(Q('make a plan'), { ...ASK, 'x-kif-data-version': 'd1' }), j = await r.json();
+  assert.equal(j.choices[0].message.content, text);
+  assert.deepEqual(bodies.at(-1).messages, Q('make a plan').messages);
+  assert.equal(r.headers.get('x-kif-document-url'), j.kif.document.url);
+  assert.equal(j.kif.document.name, 'Plan.pdf');
+  assert.match(read(Buffer.from(await (await get(j.kif.document.url, KEY)).arrayBuffer())).join(), /Three steps\.[^]*not json/);
+  const again = await (await chat(Q('make a plan'), { ...ASK, 'x-kif-data-version': 'd1' })).json();
+  assert.equal(again.kif.cache.hit, true); assert.notEqual(again.kif.document.url, j.kif.document.url);
+  for (const [path, body] of [['/v1/messages', { ...Q('hello'), max_tokens: 50 }], ['/v1/responses', { model: 'kif/gpt-oss-20b', input: 'hello' }]]) {
+    const d = await fetch(base + path, { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json', ...ASK }, body: JSON.stringify(body) });
+    assert.equal(d.status, 200); assert.equal((await get(d.headers.get('x-kif-document-url'), KEY)).status, 200, path); await d.text();
+  }
+  assert.equal((await chat(Q('plain'))).headers.get('x-kif-document-url'), null);
+});
+
+test('on a stream the link comes in the last event; no text makes no document and says so; a wrong kind and a no-store key are refused before any call', async () => {
+  const s = await (await chat({ ...Q('streamed'), stream: true }, ASK)).text();
+  assert.match(s.split('\n\n').findLast(l => l.includes('"usage"')), /"document":\{"name":"Document\.pdf"/);
+  script.push({ body: { ...reply(null).body, choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'go', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] } });
+  const t = await (await chat({ ...Q('use the tool'), tools: [{ type: 'function', function: { name: 'go', parameters: { type: 'object', properties: {} } } }] }, ASK)).json();
+  assert.equal(t.choices[0].message.tool_calls.length, 1); assert.equal(t.kif.document, undefined); assert.match(t.kif.warning, /no document was made: there is no text/);
+  const n = bodies.length;
+  assert.equal((await chat(Q('x'), { 'x-kif-document': 'exe' })).status, 400);
+  assert.equal((await chat(Q('x'), ASK, issueKey({ team: 'docs', noStore: true }).key)).status, 403);
+  assert.equal(bodies.length, n);
+});
+
+// ---- items 126, 127: slides ----
+const { makeSlides } = await import('../src/tools/slides.js');
+const { inflateRawSync, crc32 } = await import('node:zlib');
+// the files in a zip, read from its own index, each one's checksum tested
+function unzip(b) {
+  const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])), out = {}; let at = b.readUInt32LE(end + 16);
+  for (let i = b.readUInt16LE(end + 10); i--;) {
+    const n = b.readUInt16LE(at + 28), name = b.toString('utf8', at + 46, at + 46 + n), off = b.readUInt32LE(at + 42), data = off + 30 + b.readUInt16LE(off + 26);
+    const raw = inflateRawSync(b.subarray(data, data + b.readUInt32LE(at + 20))); assert.equal(crc32(raw), b.readUInt32LE(at + 16), name);
+    out[name] = raw.toString(); at += 46 + n;
+  }
+  return out;
+}
+// every tag that opens closes, in order
+const sound = xml => { const open = []; for (const [, close, n, self] of xml.replace(/<\?.*?\?>/, '').matchAll(/<(\/?)([\w:]+)(?:\s[^<>]*?)?(\/?)>/g)) { if (close) assert.equal(open.pop(), n); else if (!self) open.push(n); } assert.deepEqual(open, []); assert.doesNotMatch(xml.slice(60), /&(?!amp;|lt;|gt;|quot;)|NaN|undefined|="-?\d+\.\d/); };
+
+test('slides: headings start slides, long content goes on, nothing is lost, and every part is there and well formed', () => {
+  const words = Array.from({ length: 900 }, (_, i) => 'w' + i), d = makeSlides(`# Deck & <more>\n\nA subtitle\n\n## One\n\n- a \`b\` हिन्दी\n\n3. third\n\n${CHART}\n\n---\n\n${words.join(' ')}\n\n## Table\n\n|H1|H2|\n|-|-|\n${Array.from({ length: 40 }, (_, i) => `|r${i}|x|`).join('\n')}\n|long|${words.map(w => 'c' + w).join(' ')}|`, { strict: true });
+  const f = unzip(d.body), slides = Array.from({ length: d.pages }, (_, i) => f[`ppt/slides/slide${i + 1}.xml`]), all = slides.join('');
+  for (const [n, x] of Object.entries(f)) { sound(x); if (n.endsWith('.rels')) for (const [, t] of x.matchAll(/Target="([^"]+)"/g)) assert.ok(f[new URL(t, 'http://x/' + n.replace('_rels/', '')).pathname.slice(1)], `${n} -> ${t}`); }
+  assert.match(slides[0], /Deck &amp; &lt;more&gt;.*A subtitle/); assert.match(slides[1], /हिन्दी.*startAt="3"/); assert.match(slides.find(s => s.includes('Chart')), /descr="bar chart: Spend\. List: Jan 4, Feb 5; Paid: Jan 3, Feb -1"/);
+  const said = new Set([...all.matchAll(/<a:t>([^<]*)/g)].flatMap(m => m[1].split(' ')));
+  for (const w of [...words, ...words.map(w => 'c' + w), 'r39']) assert.ok(said.has(w), w);
+  assert.ok(slides.filter(s => s.includes('Table (continued)')).every(s => s.includes('>H1<')), 'the table head is on every slide it reaches');
+  for (const s of slides) { const ids = [...s.matchAll(/<p:cNvPr id="(\d+)"/g)].map(m => m[1]); assert.equal(new Set(ids).size, ids.length); }
+});
+
+test('slides over MCP and by header come as a .pptx', async () => {
+  const url = linkIn(await mcp('make_slides', { text: '## Hi', title: 'My deck' })), r = await get(url, KEY);
+  assert.deepEqual([r.headers.get('content-type'), r.headers.get('content-disposition')], ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'attachment; filename="My-deck.pptx"']);
+  assert.match(unzip(Buffer.from(await r.arrayBuffer()))['ppt/slides/slide1.xml'], /My deck/);
+  assert.match((await (await chat(Q('hello'), { 'x-kif-document': 'pptx' })).json()).kif.document.name, /\.pptx$/);
+});

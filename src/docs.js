@@ -31,7 +31,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
-  [c('GET /v1/documents/{id}'), `A document made here, for 15 minutes. See <a href="/docs/documents">Documents</a>.`, 'the key that made it'],
+  [c('GET /v1/documents/{id}'), `A document made here, for 15 minutes. See <a href="/docs/documents">PDFs and slides</a>.`, 'the key that made it'],
   [c('GET /v1/me'), `What this key may do and what it has left this month. See <a href="/docs/keys#me">What a key has left</a>.`, 'gateway key'],
   [`${c('GET /v1/usage')} and the routes under it`, `Totals, every call, sessions step by step, cost per workflow, pull request or job, a live view and the monthly report. See <a href="/docs/usage">Usage and traces</a>.`, 'gateway key'],
   [`${c('GET /v1/me/export')}, ${c('DELETE /v1/me/data')}`, `Take out, or erase, everything this key's person has stored. See <a href="/docs/keys#data">Export and erase</a>.`, 'gateway key'],
@@ -460,16 +460,21 @@ ${h2('streaming', 'Streaming')}
 ${h2('codex', 'Codex')}
 <p>Codex works through this endpoint: the block for its settings file is on <a href="/setup#h-codex">the setup page</a>. Measured on 2026-12-24 with Codex 0.180.0 and free Groq and Cloudflare keys: a small planted bug fixed three times out of three, in 16 to 35 seconds.</p>` },
 
-  { slug: 'documents', group: 'Chat API', title: 'Documents',
-    desc: `Make a PDF with charts from Markdown through the ${NAME} MCP tools, and fetch it from a link that needs your gateway key and stops working after 15 minutes.`,
+  { slug: 'documents', group: 'Chat API', title: 'PDFs and slides',
+    desc: `Make PDFs and slide decks with charts from Markdown through ${NAME}, over MCP or with one header, and fetch them from a link that needs your gateway key.`,
     lede: 'An agent can hand back a finished document instead of a wall of text. The gateway makes the file itself: no other service sees it, and no model is called for it.',
     body: `
 ${h2('mcp', 'From an agent')}
-<p>At ${c('POST /mcp')} the tool ${c('make_pdf')} takes ${c('text')} (Markdown, up to 200,000 characters) and an optional ${c('title')}. It needs the right ${c('chat')}, costs nothing and is not a row in the ledger.</p>
+<p>At ${c('POST /mcp')} the tools ${c('make_pdf')} and ${c('make_slides')} take ${c('text')} (Markdown, up to 200,000 characters) and an optional ${c('title')}. They need the right ${c('chat')}, cost nothing and are not a row in the ledger.</p>
 ${pre(`
 { "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "make_pdf",
   "arguments": { "title": "October report", "text": "## Spend\\n\\nIt fell by **38%**." } } }`)}
 <p>Headings, lists, tables, quotes, code, bold text and rules are laid out on A4 pages. A link keeps its address in brackets, and images are left out. Over stdio (${c('npm run mcp')}) there is no gateway to hold a link, so the file is saved in the folder the process was started in, never over a file that is there.</p>
+${h2('header', 'From any request')}
+<p>Send ${c(H + 'document: pdf')} (or ${c('pptx')} for slides) with a chat, Responses or Messages request and the answer is also made into that file. The answer itself comes back unchanged. The link is in ${c('document')} in the metadata block and in the header ${c(H + 'document-url')}; on a live stream the headers have already gone, so it is only in the last event.</p>
+${pre(`"document": { "name": "October-report.pdf", "bytes": 4191, "expires_at": "2026-12-27T15:45:00.000Z",
+  "url": "${BASE}/v1/documents/doc_<32 hex>", "pages": 2 }`)}
+<p>The title is the answer's first heading. Nothing is added to your prompt, so ask for a chart block yourself when you want a chart. If no document can be made (a tool call has no text, for instance), the answer still arrives and the warning says why. A replay under an Idempotency-Key carries the first link, which may have expired.</p>
 ${h2('charts', 'Charts')}
 <p>A code block named ${c('chart')} becomes a bar, line or pie chart:</p>
 ${pre(`
@@ -477,7 +482,9 @@ ${pre(`
 { "type": "bar", "title": "Spend by month (US dollars)", "labels": ["Oct", "Nov", "Dec"],
   "series": [ { "name": "List price", "values": [150, 149, 160] }, { "name": "Paid", "values": [80, 71, 62] } ] }
 \`\`\``)}
-<p>Up to 60 labels and 6 series, and a pie takes one series of up to 8 values. Bars always start at 0. A chart that cannot be drawn is an error that says why, and no document is made.</p>
+<p>Up to 60 labels and 6 series, and a pie takes one series of up to 8 values. Bars always start at 0. From the two tools, a chart that cannot be drawn is an error that says why; in an answer it stays as its text.</p>
+${h2('slides', 'Slides')}
+<p>A ${c('.pptx')} file opens in PowerPoint, Keynote and Google Slides. Each first or second level heading starts a slide, and so does a line of ${c('---')}. A first level heading with nothing but one short paragraph before the next slide becomes the title slide. What does not fit goes on to a slide marked "(continued)". Text and tables can be edited; a chart is drawn as shapes, so its numbers cannot. Slides use the fonts of the machine that opens them, so any script works.</p>
 ${h2('links', 'The link')}
 <p>${c('GET /v1/documents/{id}')} returns the file. The link works for 15 minutes, then the file is deleted. It opens only with the key that made the document, or with another key of the same person, sent like on any other call. Anyone else gets the same ${c('404')} as for a link that never existed, so a link that leaks opens nothing.</p>
 <p>One key can have 100 documents waiting. A key that stores nothing (${c('no_store')}) cannot make them. <a href="/docs/keys#data">Export and erase</a> covers them too.</p>
@@ -657,6 +664,7 @@ ${table(['Header', 'Value'], [
   [c(H + 'fallback'), `${c('none')}, or ${c('<from model>:<reason>')} when the first choice failed.`],
   [c(H + 'cost-by-tag'), `JSON: spend and savings so far for this request's ${c('pr')}, ${c('ticket')}, ${c('feature')} and ${c('task')} tags.`],
   [c(H + 'sources-used'), `JSON list of ${c('{doc, source, id, title, version}')} when documents were sent.`],
+  [c(H + 'document-url'), `The file made from this answer, when ${c(H + 'document')} asked for one. See <a href="/docs/documents#header">PDFs and slides</a>.`],
   [c(H + 'withdrawn'), 'JSON list of earlier replies withdrawn because their documents were replaced.'],
   [c(H + 'warning'), 'Auto routing with the gate off: no gate checked this answer.'],
 ])}

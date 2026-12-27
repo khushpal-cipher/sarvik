@@ -20,7 +20,7 @@ const cw = (ch, font) => {
   if (v == null) { const n = ch.charCodeAt(0), t = font === 'F2' ? B : W; v = n < 127 ? t[n - 32] : HIGH[ch]?.[1] ?? LATIN[ch] ?? t[ch.normalize('NFD').charCodeAt(0) - 32] ?? 556; wide.set(k, v); } // at most the 220 characters above, three fonts
   return v;
 };
-const measure = (s, size, font = 'F1') => { let n = 0; for (const ch of s) n += cw(ch, font); return n * size / 1000; };
+export const measure = (s, size, font = 'F1') => { let n = 0; for (const ch of s) n += cw(ch, font); return n * size / 1000; };
 const hex = s => { let o = ''; for (const ch of s) o += (HIGH[ch]?.[0] ?? ch.charCodeAt(0)).toString(16).padStart(2, '0'); return `<${o}>`; };
 const n2 = v => String(+v.toFixed(2));
 const rgb = c => [1, 3, 5].map(i => n2(parseInt(c.slice(i, i + 2), 16) / 255)).join(' ');

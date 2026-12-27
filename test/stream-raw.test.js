@@ -335,3 +335,9 @@ test('no [DONE] after an error, and a provider that closes politely in the middl
     assert.ok(!ev.some(e => e.data === '[DONE]'), text);
   }
 });
+
+test('gate off with x-kif-document: the file is made from the text that was streamed, and its link is in the last chunk', async () => {
+  const ev = await events(await ask('Say hello', { ...OFF, 'x-kif-document': 'pdf' }));
+  const d = ev.at(-2).data.kif.document;
+  assert.equal(d.pages, 1); assert.equal((await fetch(d.url, { headers: { authorization: 'Bearer kif_stream_test' } })).status, 200);
+});

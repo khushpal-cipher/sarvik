@@ -206,6 +206,11 @@ async function chat(body, ctx, sf) {
     kif.cost_by_tag = Object.fromEntries(costByTag(db, { team: teamId(ctx.team), tags: mine })
       .map(({ tag, ...x }) => [tag, x]));
   };
+  // x-kif-document: the answer is also made into a file (ctx.attach, from the server). An answer is never lost over it.
+  const attach = text => {
+    if (!ctx.attach) return;
+    try { kif.document = ctx.attach(text ?? ''); } catch (e) { if (!e.status) console.error(`document ${cid}: ${e.stack}`); warn(`no document was made: ${e.status ? e.message : 'internal error'}`); }
+  };
   // cost is on every path: the success body, the error headers, and the ledger row
   const priced = (status, args) => {
     const e = fail(status, ...args);
@@ -259,6 +264,7 @@ async function chat(body, ctx, sf) {
     finish({ tier_path: '[]', served_model: hit.response.model, gates: '{}', tokens_in: 0, tokens_out: 0,
       actual_usd: 0, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 1, form_ok: 1, correct_checked: +!!hit.correct, escalations: 0, gate_failed: 0,
       route_reason: kif.rule });
+    attach(hit.response.choices[0].message.content);
     return { status: 200, kif, headers: {}, body: { ...hit.response, id: 'chatcmpl-kif-' + Date.now(),
       usage: { ...hit.response.usage, cost: 0 }, kif } };
   }
@@ -381,7 +387,8 @@ async function chat(body, ctx, sf) {
         baseline_usd: 0, saved_usd: 0, cache_hit: 0, form_ok: 0, escalations: 0, gate_failed: 0, route_reason: rule + '; budget' });
       return priced(429, [stop, 'quota_exceeded']);
     }
-    let opened = false, got = null, e = null;
+    let opened = false, got = null, e = null, said = '';
+    const show = c => { if (ctx.attach) said += c.choices?.[0]?.delta?.content ?? ''; ctx.sink.write(c); };
     const sm = stops.length ? matcher(stops) : null;
     const called = []; // tool calls seen in the deltas, for the ledger's tool trail (ids and names arrive in the first delta of each)
     try {
@@ -392,14 +399,14 @@ async function chat(body, ctx, sf) {
           if (sm && ch) {
             const d = ch.delta ?? {}, over = ch.finish_reason || d.tool_calls;
             let content = d.content ? sm.push(d.content) : '';
-            if (sm.hit) { ctx.sink.write({ ...c, model: m.id, choices: [{ ...ch, delta: { content }, finish_reason: 'stop', stop_reason: sm.hit }] }); return false; }
+            if (sm.hit) { show({ ...c, model: m.id, choices: [{ ...ch, delta: { content }, finish_reason: 'stop', stop_reason: sm.hit }] }); return false; }
             if (over) content += sm.end();
             if (d.content || content) c = { ...c, choices: [{ ...ch, delta: { ...d, content } }] };
           }
-          ctx.sink.write({ ...c, model: m.id });
+          show({ ...c, model: m.id });
         });
       const rest = sm?.end();
-      if (rest) ctx.sink.write({ id: got.id, object: 'chat.completion.chunk', created: got.created, model: m.id, choices: [{ index: 0, delta: { content: rest }, finish_reason: null }] });
+      if (rest) show({ id: got.id, object: 'chat.completion.chunk', created: got.created, model: m.id, choices: [{ index: 0, delta: { content: rest }, finish_reason: null }] });
     } catch (x) { e = x; }
     const u = got?.usage, tin = u?.prompt_tokens ?? 0, tout = u?.completion_tokens ?? 0;
     let usd = 0, note = '';
@@ -427,6 +434,7 @@ async function chat(body, ctx, sf) {
       if (e.status >= 400 && e.status < 500) return priced(400, [msg, 'invalid_request', about(e)]);
       return priced(502, ['upstream failed before streaming: ' + msg, 'upstream_unavailable']);
     }
+    if (!e) attach(said);
     if (e) ctx.sink.fail(`upstream stopped mid-stream: ${e.message}`, kif, e.name === 'TimeoutError' ? e.code : undefined);
     else ctx.sink.close({ id: got.id, object: 'chat.completion.chunk', created: got.created, model: m.id, choices: [],
       usage: { prompt_tokens: tin, completion_tokens: tout, total_tokens: tin + tout, cost: total }, kif });
@@ -593,6 +601,7 @@ async function chat(body, ctx, sf) {
     actual_usd: s.actual, baseline_usd: s.baseline, saved_usd: s.saved, cache_hit: 0, form_ok: +final.g.ok, correct_checked: +!!final.g.correct,
     escalations, gate_failed: +!final.g.ok, route_reason: reason, compression }, final.resp);
   if (!final.g.ok && ctx.gateStrict) return priced(422, [`no rung passed the quality gate: ${final.g.reason}`, 'gate_failed', { failures }]);
+  attach(out.choices[0].message.content);
   const answer = { ...out, usage: { ...out.usage, total_tokens: out.usage.total_tokens ?? out.usage.prompt_tokens + out.usage.completion_tokens, cost: s.actual }, kif };
   if (released) sendTail(liveSink, answer, kif);
   return { status: 200, kif, headers: {}, body: answer, ...(released && { streamed: true }) };

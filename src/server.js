@@ -25,6 +25,7 @@ import { jiraStatus } from './connectors/jira.js';
 import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
 import { handle as mcpHandle, OWN_TOOLS, MAKE_TOOLS } from './mcp.js';
 import { keep, open } from './made.js';
+import { MAKERS } from './tools/make.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
@@ -136,6 +137,7 @@ export const kifHeaders = k => !k ? {} : Object.fromEntries(Object.entries({
   'x-kif-fallback': k.fallback && (k.fallback.used ? `${k.fallback.from}:${k.fallback.reason}` : 'none'),
   'x-kif-cost-by-tag': k.cost_by_tag && JSON.stringify(k.cost_by_tag),
   'x-kif-sources-used': k.sources && JSON.stringify(k.sources.map(s => ({ doc: s.doc, source: s.source, id: s.id, title: s.title, version: s.version }))),
+  'x-kif-document-url': k.document?.url,
   'x-kif-withdrawn': k.withdrawn?.length ? JSON.stringify(k.withdrawn) : undefined,
   'x-kif-max-tokens-lowered': k.max_tokens_lowered && `${k.max_tokens_lowered.from}->${k.max_tokens_lowered.to}`,
   'x-kif-summary': k.summary?.used ? k.summary.messages_summarised : undefined, 'x-kif-warning': k.warning,
@@ -258,6 +260,11 @@ async function gateway(req, res, door, toChat, onErr) {
   if (no) return onErr(...no);
   res.capLeft = () => capLeft(a);
   const sentBody = await readJson(req), { body, ignored } = checkParams(door, sentBody);
+  // x-kif-document: pdf makes the answer into a file as well; the link comes back in the metadata (and a header, except on a live stream)
+  const kind = h(req, 'x-kif-document');
+  if (kind && !MAKERS[kind]) return onErr(400, `x-kif-document must be ${Object.keys(MAKERS).join(' or ')}`, 'invalid_request');
+  if (kind && a.noStore) return onErr(403, 'this key stores nothing (no-store), and a document has to be kept for 15 minutes to be fetched', 'permission_denied');
+  const attach = kind && (text => { const d = MAKERS[kind](text); return { ...linked(req, keep(a, { ...d, ext: kind })), pages: d.pages, ...(d.missing && { missing: d.missing }) }; });
   const dropped = door === 'anthropic' ? droppedTools(body) : door === 'responses' ? hostedTools(body) : [];
   if (door === 'anthropic' && body.output_config?.format) ignored.push('output_config.format');
   const notes = [...(ignored.length ? [`not used here: ${ignored.join(', ')}`] : []), ...(dropped.length ? [`left out, because they run on the vendor's servers: ${dropped.join(', ')}`] : [])];
@@ -283,7 +290,7 @@ async function gateway(req, res, door, toChat, onErr) {
   try {
     // the documents' version ids are part of the idempotency fingerprint: a replay after an update is refused, not served stale
     const r = await idempotent(req, a, door, docs.length ? { body: sentBody, docs: docs.map(d => d.id) } : sentBody,
-      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live, step: res.step }));
+      async () => handleChat(chat, { ...await ctxFrom(req, a), notes, dropped, sources: used, withdrawn, hold: budget, door, sink, live, attach, step: res.step }));
     if (r.body?.error?.code === 'quota_exceeded') r.headers = { ...r.headers, 'retry-after': retryAfter() };
     return { r, body };
   } finally { for (const id of holds) release(id); }

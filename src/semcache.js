@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { STOP } from './compress.js';
+import { clean } from './made.js';
 // Freshness rule, key (incl. team) and last-user extraction are unchanged from cache.js.
 export { cacheable, cacheKey, fileUnder, lastUser } from './cache.js';
 
@@ -13,6 +14,7 @@ const sha = s => createHash('sha256').update(s).digest('hex');
 export function expire(now = Date.now()) {
   db.prepare('delete from answers where created<=?').run(now - TTL);
   db.prepare('delete from idempotency where created<=?').run(now - 864e5);
+  clean(now); // documents, 15 minutes (made.js)
   db.prepare('delete from erased where created<=?').run(now - 864e5); // no call runs for a day (erase.js)
 }
 

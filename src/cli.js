@@ -9,7 +9,7 @@ export function wheel() {
   try { const body = readFileSync(new URL('../cli/dist/' + file, import.meta.url)); return { file, body, sha256: createHash('sha256').update(body).digest('hex') }; } catch { return null; }
 }
 // The address the caller used. It ends up in a shell script, so anything but a plain host name falls back to the default.
-const address = host => (process.env.KIF_PUBLIC_URL || (/^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(host) ? 'http://' + host : /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? 'https://' + host : 'http://127.0.0.1:8787')).replace(/\/+$/, '');
+export const address = host => (process.env.KIF_PUBLIC_URL || (/^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(host) ? 'http://' + host : /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? 'https://' + host : 'http://127.0.0.1:8787')).replace(/\/+$/, '');
 
 export function installer(host = '') {
   const w = wheel(), at = address(host);

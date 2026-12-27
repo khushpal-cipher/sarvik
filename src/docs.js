@@ -31,6 +31,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
+  [c('GET /v1/documents/{id}'), `A document made here, for 15 minutes. See <a href="/docs/documents">Documents</a>.`, 'the key that made it'],
   [c('GET /v1/me'), `What this key may do and what it has left this month. See <a href="/docs/keys#me">What a key has left</a>.`, 'gateway key'],
   [`${c('GET /v1/usage')} and the routes under it`, `Totals, every call, sessions step by step, cost per workflow, pull request or job, a live view and the monthly report. See <a href="/docs/usage">Usage and traces</a>.`, 'gateway key'],
   [`${c('GET /v1/me/export')}, ${c('DELETE /v1/me/data')}`, `Take out, or erase, everything this key's person has stored. See <a href="/docs/keys#data">Export and erase</a>.`, 'gateway key'],
@@ -458,6 +459,30 @@ ${h2('streaming', 'Streaming')}
 </ul>
 ${h2('codex', 'Codex')}
 <p>Codex works through this endpoint: the block for its settings file is on <a href="/setup#h-codex">the setup page</a>. Measured on 2026-12-24 with Codex 0.180.0 and free Groq and Cloudflare keys: a small planted bug fixed three times out of three, in 16 to 35 seconds.</p>` },
+
+  { slug: 'documents', group: 'Chat API', title: 'Documents',
+    desc: `Make a PDF with charts from Markdown through the ${NAME} MCP tools, and fetch it from a link that needs your gateway key and stops working after 15 minutes.`,
+    lede: 'An agent can hand back a finished document instead of a wall of text. The gateway makes the file itself: no other service sees it, and no model is called for it.',
+    body: `
+${h2('mcp', 'From an agent')}
+<p>At ${c('POST /mcp')} the tool ${c('make_pdf')} takes ${c('text')} (Markdown, up to 200,000 characters) and an optional ${c('title')}. It needs the right ${c('chat')}, costs nothing and is not a row in the ledger.</p>
+${pre(`
+{ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "make_pdf",
+  "arguments": { "title": "October report", "text": "## Spend\\n\\nIt fell by **38%**." } } }`)}
+<p>Headings, lists, tables, quotes, code, bold text and rules are laid out on A4 pages. A link keeps its address in brackets, and images are left out. Over stdio (${c('npm run mcp')}) there is no gateway to hold a link, so the file is saved in the folder the process was started in, never over a file that is there.</p>
+${h2('charts', 'Charts')}
+<p>A code block named ${c('chart')} becomes a bar, line or pie chart:</p>
+${pre(`
+\`\`\`chart
+{ "type": "bar", "title": "Spend by month (US dollars)", "labels": ["Oct", "Nov", "Dec"],
+  "series": [ { "name": "List price", "values": [150, 149, 160] }, { "name": "Paid", "values": [80, 71, 62] } ] }
+\`\`\``)}
+<p>Up to 60 labels and 6 series, and a pie takes one series of up to 8 values. Bars always start at 0. A chart that cannot be drawn is an error that says why, and no document is made.</p>
+${h2('links', 'The link')}
+<p>${c('GET /v1/documents/{id}')} returns the file. The link works for 15 minutes, then the file is deleted. It opens only with the key that made the document, or with another key of the same person, sent like on any other call. Anyone else gets the same ${c('404')} as for a link that never existed, so a link that leaks opens nothing.</p>
+<p>One key can have 100 documents waiting. A key that stores nothing (${c('no_store')}) cannot make them. <a href="/docs/keys#data">Export and erase</a> covers them too.</p>
+${h2('letters', 'Which letters a PDF can show')}
+<p>The PDF uses the fonts every reader has, so nothing is embedded and files stay small. Those fonts hold the letters of Western Europe. Other scripts, such as Hindi, Greek or Chinese, and emoji become ${c('?')}, and the reply says how many and which. The rupee sign is written as ${c('Rs')}.</p>` },
 
   { slug: 'files', group: 'Chat page', title: 'Attached files',
     desc: `Attach text files to a ${NAME} chat: the upload route, formats and limits, versions, using files in a request, what the answer reports, and team scoping.`,

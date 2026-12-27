@@ -10,12 +10,17 @@ const since = { type: 'string', description: 'Window such as 1h, 24h or 7d. Defa
 const scope = { type: 'string', enum: ['own', 'team', 'all'], description: 'Whose calls: own (default), team (needs the right usage:team) or all (needs admin).' };
 // These read the ledger under the rights of the key that asks.
 export const OWN_TOOLS = ['call_usage', 'why_model', 'usage_summary'];
+// These make a document. They need chat, the right that also covers files and saved chats.
+export const MAKE_TOOLS = ['make_pdf'];
+const DOC_TEXT = 'Markdown, 200,000 characters at most. A chart is a block that starts with ```chart, ends with ``` and holds JSON: {"type": "bar", "title": "Spend", "labels": ["Jan", "Feb"], "series": [{"name": "Paid", "values": [3, 2]}]}. "type" is bar, line or pie.';
 export const TOOLS = [
   { name: 'ask', description: `Ask the ${NAME} gateway. Returns the answer, then the ${NAME} metadata (model, rule, cache, cost, saving).`,
     inputSchema: { type: 'object', required: ['prompt'], properties: {
       prompt: { type: 'string' },
       task: { type: 'string', description: 'code, json, agent_step or text; picks the model from task-policy.json' },
       data_version: { type: 'string', description: 'Version of the data behind the answer; set it to let the cache answer repeats' } } } },
+  { name: 'make_pdf', description: 'Make a PDF from Markdown: headings, lists, tables, quotes, code and charts. Returns a link that works for 15 minutes and needs the same key.',
+    inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', description: DOC_TEXT }, title: { type: 'string', description: 'Title and file name. Default: the first heading.' } } } },
   { name: 'whoami', description: 'Which key this is: its team, person and rights, and what it has spent and has left this month.', inputSchema: { type: 'object', properties: {} } },
   { name: 'call_usage', description: 'The latest calls, one by one: model, tokens, cost, session and request id.',
     inputSchema: { type: 'object', properties: { since, scope, limit: { type: 'integer', description: 'How many, 1 to 200. Default 20.' }, before: { type: 'integer', description: 'The "next" of the page before.' },
@@ -45,8 +50,18 @@ async function localChat(body, x) {
   return handleChat(body, { team: 'mcp', keyId: 'mcp', door: 'mcp', tags: await resolveTags({ cwd: process.cwd() }), ...x });
 }
 
+// stdio: no gateway to hold a link, so the document goes into the folder the client started this process in. Never over a file that is there.
+async function saveHere({ title, ext, body }) {
+  const { writeFileSync } = await import('node:fs'), { resolve } = await import('node:path'), { fileName } = await import('./made.js');
+  const name = fileName(title, ext);
+  for (let i = 0; ; i++) {
+    const path = resolve(i ? name.replace(/(\.\w+)$/, `-${i}$1`) : name);
+    try { writeFileSync(path, body, { flag: 'wx' }); return { name, path, bytes: body.length }; } catch (e) { if (e.code !== 'EEXIST' || i > 99) throw e; }
+  }
+}
+
 async function call(name, a = {}, ctx = {}) {
-  if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(name === 'ask' ? 'this key does not have the right "chat"'
+  if (ctx.allow && !ctx.allow.includes(name)) throw Object.assign(new Error(name === 'ask' || MAKE_TOOLS.includes(name) ? 'this key does not have the right "chat"'
     : OWN_TOOLS.includes(name) ? 'this key does not have the right "usage:own"' : `tool "${name}" reads the whole ledger: over HTTP it needs the admin key (x-admin-key)`), { rpc: -32602 });
   if (name === 'ask') {
     if (typeof a.prompt !== 'string' || !a.prompt) throw Object.assign(new Error('prompt is required'), { rpc: -32602 });
@@ -55,6 +70,12 @@ async function call(name, a = {}, ctx = {}) {
     if (r.status !== 200) return { ...text(`${r.body.error.code}: ${r.body.error.message}`), isError: true };
     return { content: [{ type: 'text', text: r.body.choices[0].message.content ?? '' },
       { type: 'text', text: 'kif: ' + JSON.stringify(r.kif) }] };
+  }
+  if (MAKE_TOOLS.includes(name)) {
+    if (typeof a.text !== 'string' || !a.text) throw Object.assign(new Error('text is required'), { rpc: -32602 });
+    const { makePdf } = await import('./tools/pdf.js');
+    const d = makePdf(a.text, { title: a.title, strict: true }), kept = await (ctx.keep ?? saveHere)({ title: d.title, ext: 'pdf', body: d.body });
+    return text([kept.url ? `${kept.name}, ${d.pages} page(s), ${kept.bytes} bytes: ${kept.url}\nThe link works until ${kept.expires_at}, and only with the key that made it: curl -H "Authorization: Bearer <key>" -o ${kept.name} ${kept.url}` : `${kept.name}, ${d.pages} page(s), saved as ${kept.path}`, ...(d.missing ? [d.missing] : [])].join('\n'));
   }
   if (name === 'whoami') return text(JSON.stringify(ctx.whoami ? ctx.whoami() : { local: true, ledger: dbPath(), scopes: ['admin'], note: 'a local process without a key: it reads the whole ledger file' }, null, 1));
   if (OWN_TOOLS.includes(name)) {

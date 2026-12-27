@@ -13,7 +13,7 @@ import { stats, personSpent, orgSpent, reserve, release, used, teamId, r8 } from
 import { take, enterCall, leave, alive, ME } from './limits.js';
 import { erase, exportData } from './erase.js';
 import * as device from './device.js';
-import { installer, agentSetup, wheel } from './cli.js';
+import { installer, agentSetup, wheel, address } from './cli.js';
 import { keysFor, storable, saveProviderKey, dropProviderKey, listProviderKeys } from './secrets.js';
 import { saveOrg, listOrgs, getOrg, addMember, removeMember, revokeKey, createKey, invite, withdrawInvite, join, allow, scopesOf, tier, locked } from './orgs.js';
 import { retrieve, withSources, trace, withdrawStale } from './ingest.js';
@@ -23,7 +23,8 @@ import { POLICY, bareModel } from './taskpolicy.js';
 import { githubStatus } from './connectors/github.js';
 import { jiraStatus } from './connectors/jira.js';
 import { SLUG, MODEL_PREFIX, HEADER_PREFIX, withAliases } from './brand.js';
-import { handle as mcpHandle, OWN_TOOLS } from './mcp.js';
+import { handle as mcpHandle, OWN_TOOLS, MAKE_TOOLS } from './mcp.js';
+import { keep, open } from './made.js';
 import { ingestUpload, sourcesFor } from './uploads.js';
 import { saveChat, listChats, getChat } from './chats.js';
 import { renderPage, asset } from './site.js';
@@ -294,6 +295,7 @@ async function gateway(req, res, door, toChat, onErr) {
 // `whoami` is for any key, and the tools in OWN_TOOLS read the caller's own calls (usage.js has the rule).
 // `status` and `cost_by_tag` read the whole ledger, so over HTTP they need the admin right, in this key or in x-admin-key. Browser origins other than localhost are refused
 // (DNS rebinding). shortcut: no Mcp-Session-Id and no server-sent stream, since every tool answers in one reply.
+const linked = (req, { path, ...d }) => ({ ...d, url: address(req.headers.host) + path });
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const rpcErr = (code, message) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
 async function mcpHttp(req, res) {
@@ -303,11 +305,11 @@ async function mcpHttp(req, res) {
   let msg;
   try { msg = await readJson(req); } catch (e) { return send(res, e.status ?? 400, rpcErr(-32700, e.message)); }
   if (Array.isArray(msg)) return send(res, 400, rpcErr(-32600, 'JSON-RPC batches are not supported: send one message per POST'));
-  const tools = ['whoami', ...(allow(a, 'chat') ? ['ask'] : []), ...(allow(a, 'usage:own') ? OWN_TOOLS : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
+  const tools = ['whoami', ...(allow(a, 'chat') ? ['ask', ...MAKE_TOOLS] : []), ...(allow(a, 'usage:own') ? OWN_TOOLS : []), ...(allow(a, 'admin') || !notAdmin(req) ? ['status', 'cost_by_tag'] : [])];
   const ctx = await ctxFrom(req, a);
   // a key without usage:own learns who it is and what it may do, not what was spent
   const whoami = () => allow(a, 'usage:own') ? me(a) : { key_id: a.keyId, team: a.team, person: a.person, scopes: a.scopes, expires_at: a.expires && new Date(a.expires).toISOString() };
-  const r = await mcpHandle(msg, { allow: tools, reader: a, whoami, chat: async (body, x) => {
+  const r = await mcpHandle(msg, { allow: tools, reader: a, whoami, keep: d => linked(req, keep(a, d)), chat: async (body, x) => {
     const { budget, holds, refuse } = budgetOf(a, body);
     if (refuse) return { status: refuse[0], body: { error: { code: refuse[2], message: refuse[1] } } };
     try { return await handleChat(body, { ...ctx, task: x.task ?? ctx.task, dataVersion: x.dataVersion ?? ctx.dataVersion, hold: budget, door: 'mcp' }); }
@@ -561,6 +563,10 @@ export const routes = {
     const { format, ...q } = Object.fromEntries(url.searchParams), r = report(a, q);
     if (format !== 'csv') return send(res, 200, r, { 'cache-control': 'no-store' });
     res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${SLUG}-${r.month}.csv"`, 'cache-control': 'no-store' }); res.end(reportCsv(r)); },
+  // A document this gateway made (src/made.js): only with the key that made it, or another key of the same person
+  'GET /v1/documents/*': (req, res, url) => { const a = auth(req), no = badKey(a) ?? limited(a); if (no) return fail(res, ...no);
+    const d = open(a, url.pathname.slice('/v1/documents/'.length));
+    res.writeHead(200, { 'content-type': d.type, 'content-length': d.body.length, 'content-disposition': `attachment; filename="${d.name}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' }); res.end(d.body); },
   'GET /v1/usage/live': live,
   'POST /v1/usage/jobs': async (req, res) => { const a = auth(req), no = badKey(a) ?? lacks(a, 'chat') ?? limited(a); if (no) return fail(res, ...no); send(res, 200, endJob(a, await readJson(req))); },
   'GET /v1/models': (req, res) => {
@@ -668,6 +674,7 @@ export function createApp() {
         || (req.method === 'GET' && url.pathname.startsWith('/cli/') && routes['GET /cli/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/docs/') && routes['GET /docs/*'])
         || (req.method === 'GET' && routes[`GET ${/^\/v1\/usage\/(calls|sessions|tags)\/(?=.)/.exec(url.pathname)?.[0]}*`])
+        || (req.method === 'GET' && url.pathname.startsWith('/v1/documents/') && routes['GET /v1/documents/*'])
         || (req.method === 'GET' && url.pathname.startsWith('/api/signin/') && routes['GET /api/signin/*'])
         || (url.pathname.startsWith('/api/chats/') && routes[`${req.method} /api/chats/*`])
         || (url.pathname.startsWith('/api/keys/') && routes[`${req.method} /api/keys/*`])

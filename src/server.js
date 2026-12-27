@@ -296,6 +296,14 @@ async function gateway(req, res, door, toChat, onErr) {
   } finally { for (const id of holds) release(id); }
 }
 
+// A model call the gateway makes for a tool or an upload, under the key's own caps and budgets, exactly like one the client sends
+const asker = (a, ctx, door) => async (body, x = {}) => {
+  const { budget, holds, refuse } = budgetOf(a, body);
+  if (refuse) return { status: refuse[0], body: { error: { code: refuse[2], message: refuse[1] } } };
+  try { return await handleChat(body, { ...ctx, task: x.task ?? ctx.task, dataVersion: x.dataVersion ?? ctx.dataVersion, hold: budget, door }); }
+  finally { for (const id of holds) release(id); }
+};
+
 // MCP over streamable HTTP (spec 2025-06-18), on this local server only: one JSON-RPC message per POST, answered
 // as application/json; a notification gets 202. Same tools as stdio. A gateway key is required, and `ask` runs under
 // that key's monthly cap, rate limit and person budget, exactly like /v1/chat/completions, and needs the right chat.
@@ -316,12 +324,7 @@ async function mcpHttp(req, res) {
   const ctx = await ctxFrom(req, a);
   // a key without usage:own learns who it is and what it may do, not what was spent
   const whoami = () => allow(a, 'usage:own') ? me(a) : { key_id: a.keyId, team: a.team, person: a.person, scopes: a.scopes, expires_at: a.expires && new Date(a.expires).toISOString() };
-  const r = await mcpHandle(msg, { allow: tools, reader: a, whoami, keep: d => linked(req, keep(a, d)), chat: async (body, x) => {
-    const { budget, holds, refuse } = budgetOf(a, body);
-    if (refuse) return { status: refuse[0], body: { error: { code: refuse[2], message: refuse[1] } } };
-    try { return await handleChat(body, { ...ctx, task: x.task ?? ctx.task, dataVersion: x.dataVersion ?? ctx.dataVersion, hold: budget, door: 'mcp' }); }
-    finally { for (const id of holds) release(id); }
-  } });
+  const r = await mcpHandle(msg, { allow: tools, reader: a, whoami, keep: d => linked(req, keep(a, d)), chat: asker(a, ctx, 'mcp') });
   if (!r) { res.writeHead(202); return res.end(); }
   send(res, 200, r);
 }
@@ -490,7 +493,8 @@ export const routes = {
   'POST /api/chat/files': async (req, res) => {
     const a = auth(req), no = admit(a) ?? unsaved(a);
     if (no) return fail(res, ...no);
-    const r = await ingestUpload({ ...await readJson(req), team: a.team, keyId: a.keyId });
+    const { chat, name, data } = await readJson(req), see = asker(a, await ctxFrom(req, a), 'openai');
+    const r = await ingestUpload({ chat, name, data, team: a.team, keyId: a.keyId, see: b => see({ ...b, model: MODEL_PREFIX + 'auto' }) });
     send(res, 200, r);
   },
   // Saved chats, per team (src/chats.js): list, open one, save one (created on its first save)

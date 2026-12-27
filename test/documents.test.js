@@ -205,3 +205,35 @@ test('read_pdf over MCP: chosen pages, and no reading of the gateway\'s own disk
   assert.doesNotMatch(await toldBy('read_pdf', { data, pages: '2' }), /One|page 1 of/);
   assert.match(await toldBy('read_pdf', { data, pages: '9' }), /pages must be like/); assert.match(await toldBy('read_pdf', { path: '/etc/hosts' }), /only when this server runs as a local process/);
 });
+
+// ---- item 129: scanned pages ----
+const { MAX_SCANS } = await import('../src/tools/scans.js');
+const { crc32: crc } = await import('node:zlib');
+// one page per picture: a 200 x 200 grey image of the given brightness, as a scanner's PDF holds it
+const scan = (...shades) => Buffer.concat([Buffer.from(`%PDF-1.5\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Kids[${shades.map((_, i) => `${10 + i * 3} 0 R`).join(' ')}]>>endobj\n`),
+  ...shades.flatMap((s, i) => { const n = 10 + i * 3; return [Buffer.from(`${n} 0 obj<</Type/Page/Contents ${n + 1} 0 R/Resources<</XObject<</X ${n + 2} 0 R>>>>>>endobj\n`), stm(n + 1, '', 'q 595 0 0 842 0 0 cm /X Do Q'), stm(n + 2, '/Subtype/Image/Width 200/Height 200/BitsPerComponent 8/ColorSpace/DeviceGray', String.fromCharCode(s).repeat(40_000))]; })]);
+
+test('a scan becomes a sound PNG, and is read by a model only when asked', async () => {
+  const data = scan(7).toString('base64'), { image } = readPdf(scan(7)).pages[0], b = image.data; let at = 8; const parts = {};
+  while (at < b.length) { const n = b.readUInt32BE(at); assert.equal(crc(b.subarray(at + 4, at + 8 + n)), b.readUInt32BE(at + 8 + n)); parts[b.toString('latin1', at + 4, at + 8)] = b.subarray(at + 8, at + 8 + n); at += 12 + n; }
+  assert.deepEqual([image.mime, parts.IHDR.readUInt32BE(0), parts.IHDR.readUInt32BE(4), parts.IHDR[8], parts.IHDR[9]], ['image/png', 200, 200, 8, 0]);
+  const n = bodies.length;
+  assert.match(await toldBy('read_pdf', { data }), /no text: this page is a scan/); assert.equal(bodies.length, n, 'no model was called');
+  const said = await toldBy('read_pdf', { data, scans: true });
+  assert.match(said, /read from a picture by a model[^]*A perfectly fine answer[^]*1 scanned page\(s\) read by a model, cost \$0\.\d+/);
+  assert.equal(bodies.at(-1).messages[0].content[1].image_url.url, 'data:image/png;base64,' + b.toString('base64'));
+});
+
+test('no more than the first pages of a long scan are sent, and a chosen page only', async () => {
+  const data = scan(...Array.from({ length: MAX_SCANS + 2 }, (_, i) => i)).toString('base64'); let n = bodies.length;
+  const said = await toldBy('read_pdf', { data, scans: true }); const sent = bodies.slice(n).filter(b => Array.isArray(b.messages[0].content)).length;
+  assert.equal(sent, MAX_SCANS); assert.match(said, /page 12 of 12\]\n\(no text: a scan: only the first 10/);
+  n = bodies.length; await toldBy('read_pdf', { data, scans: true, pages: '12' }); assert.equal(bodies.length - n, 1);
+});
+
+test('a scan attached in the chat is read under the key, and a key over its cap is refused before any call', async () => {
+  const { attach } = await import('../public/assets/chat-send.js'), up = key => attach({ key, chatId: 'scan', name: 'receipt.pdf', bytes: scan(9), base });
+  const r = await up(KEY); assert.deepEqual([r.error, r.scans], [undefined, { read: 1, cost_usd: 0 }]); // the local image model, which is free
+  addKey('kif_scan_capped', 'capped', { cap: 0 }); const n = bodies.length, no = await up('kif_scan_capped');
+  assert.match(no.error, /monthly cap/); assert.equal(bodies.length, n);
+});

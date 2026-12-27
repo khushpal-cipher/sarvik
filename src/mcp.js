@@ -23,9 +23,10 @@ export const TOOLS = [
     inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', description: DOC_TEXT }, title: { type: 'string', description: 'Title and file name. Default: the first heading.' } } } },
   { name: 'make_slides', description: 'Make a slide deck (.pptx, for PowerPoint, Keynote or Google Slides) from Markdown: each # or ## heading, or a --- line, starts a slide. Returns a link that works for 15 minutes and needs the same key.',
     inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', description: DOC_TEXT }, title: { type: 'string', description: 'Title slide and file name. Default: the first heading.' } } } },
-  { name: 'read_pdf', description: 'The text of a PDF, page by page. Up to 5 MB and 200 pages.',
+  { name: 'read_pdf', description: 'The text of a PDF, page by page. Up to 5 MB and 200 pages. A scanned page has no text in the file; set scans to have a model read its picture.',
     inputSchema: { type: 'object', properties: { data: { type: 'string', description: 'The PDF, base64.' }, path: { type: 'string', description: 'A PDF on this machine, in place of data. Only when this server runs as a local process.' },
-      pages: { type: 'string', description: 'Which pages, such as 1-3,7. Default: all.' } } } },
+      pages: { type: 'string', description: 'Which pages, such as 1-3,7. Default: all.' },
+      scans: { type: 'boolean', description: 'Send scanned pages, 10 at most, to a model that reads images. Each is a normal request with a cost. Default: false.' } } } },
   { name: 'whoami', description: 'Which key this is: its team, person and rights, and what it has spent and has left this month.', inputSchema: { type: 'object', properties: {} } },
   { name: 'call_usage', description: 'The latest calls, one by one: model, tokens, cost, session and request id.',
     inputSchema: { type: 'object', properties: { since, scope, limit: { type: 'integer', description: 'How many, 1 to 200. Default 20.' }, before: { type: 'integer', description: 'The "next" of the page before.' },
@@ -65,7 +66,7 @@ async function saveHere({ title, ext, body }) {
   }
 }
 
-async function readPdfTool(a, local) {
+async function readPdfTool(a, local, chat) {
   const { readPdf, asText, MAX_PDF_BYTES } = await import('./tools/readpdf.js'), bad = m => Object.assign(new Error(m), { rpc: -32602 });
   if (a.path != null && !local) throw bad('path works only when this server runs as a local process: send the file in data');
   let bytes;
@@ -74,15 +75,15 @@ async function readPdfTool(a, local) {
     if (!statSync(a.path).isFile() || statSync(a.path).size > MAX_PDF_BYTES) throw new Error(`not a file of ${MAX_PDF_BYTES} bytes (5 MB) or less: ${a.path}`);
     bytes = readFileSync(a.path);
   } else { if (typeof a.data !== 'string' || !a.data) throw bad('data is required'); bytes = Buffer.from(a.data, 'base64'); }
-  const { pages } = readPdf(bytes);
-  if (a.pages == null) return asText(pages);
-  const want = new Set();
-  for (const part of String(a.pages).split(',')) {
+  const { pages } = readPdf(bytes), want = a.pages == null ? undefined : new Set();
+  for (const part of want ? String(a.pages).split(',') : []) {
     const [, from, to = from] = /^\s*(\d{1,4})\s*(?:-\s*(\d{1,4})\s*)?$/.exec(part) ?? []; // "3" or "2-5"
     if (!from || +from < 1 || +to < +from || +to > pages.length) throw bad(`pages must be like 1-3,7 and the file has ${pages.length}`);
     for (let i = +from; i <= +to; i++) want.add(i - 1);
   }
-  return asText(pages, want);
+  if (a.scans !== true) return asText(pages, want);
+  const { readScans } = await import('./tools/scans.js'), did = await readScans(pages, b => chat({ ...b, model: MODEL_PREFIX + 'auto' }, {}), want);
+  return `${asText(pages, want)}\n\n(${did.read} scanned page(s) read by a model, cost $${did.cost_usd.toFixed(6)})`;
 }
 
 async function call(name, a = {}, ctx = {}) {
@@ -96,7 +97,7 @@ async function call(name, a = {}, ctx = {}) {
     return { content: [{ type: 'text', text: r.body.choices[0].message.content ?? '' },
       { type: 'text', text: 'kif: ' + JSON.stringify(r.kif) }] };
   }
-  if (name === 'read_pdf') return text(await readPdfTool(a, !ctx.allow));
+  if (name === 'read_pdf') return text(await readPdfTool(a, !ctx.allow, ctx.chat ?? localChat));
   if (MAKE_TOOLS.includes(name)) {
     if (typeof a.text !== 'string' || !a.text) throw Object.assign(new Error('text is required'), { rpc: -32602 });
     const { MAKERS } = await import('./tools/make.js'), ext = name === 'make_pdf' ? 'pdf' : 'pptx';

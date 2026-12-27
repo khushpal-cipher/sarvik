@@ -217,7 +217,8 @@ $('file').addEventListener('change', async () => {
   $('file').value = '';
   if (r.error) { status('Not attached: ' + r.error, true); return; }
   if (!files.includes(r.source)) files.push(r.source);
-  add('note', `Attached ${r.name} (${r.chars} characters, version ${r.version.slice(0, 8)})` + (r.replaced ? ': this replaces the earlier upload of the same name, which is no longer used.' : r.unchanged ? ': same content as before, nothing changed.' : '. It is a source for the rest of this chat.'));
+  add('note', `Attached ${r.name} (${r.chars} characters, version ${r.version.slice(0, 8)})` + (r.replaced ? ': this replaces the earlier upload of the same name, which is no longer used.' : r.unchanged ? ': same content as before, nothing changed.' : '. It is a source for the rest of this chat.')
+    + (r.scans ? ` ${r.scans.read} scanned page(s) were read by a model for $${r.scans.cost_usd.toFixed(6)}: check names and numbers.` : ''));
   status('');
 });
 // The gateway withdrew an earlier reply because a document it was built from has been replaced: say so on that reply.

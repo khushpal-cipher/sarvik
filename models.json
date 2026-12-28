@@ -343,7 +343,7 @@
    "price_from": ["cloudflare", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"],
    "price_source": "Cloudflare list price for @cf/meta/llama-3.3-70b-instruct-fp8-fast, its Workers AI pricing page, checked 2026-12-27",
    "named_only": true,
-   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "_note": "answers only when a caller names it. Answered here on 2026-12-28, whole and streamed",
    "upstream": { "cloudflare": "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
    "lanes": {
     "cloudflare": { "context": 24000, "max_output": 8192, "default_output": 4096 }
@@ -357,7 +357,7 @@
    "price_from": ["cloudflare", "@cf/meta/llama-4-scout-17b-16e-instruct"],
    "price_source": "Cloudflare list price for @cf/meta/llama-4-scout-17b-16e-instruct, its Workers AI pricing page, checked 2026-12-27",
    "named_only": true,
-   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "_note": "answers only when a caller names it. Answered here on 2026-12-28, whole and streamed",
    "upstream": { "cloudflare": "@cf/meta/llama-4-scout-17b-16e-instruct" },
    "lanes": {
     "cloudflare": { "context": 131000, "max_output": 65536, "default_output": 4096 }
@@ -371,7 +371,7 @@
    "price_from": ["cloudflare", "@cf/mistralai/mistral-small-3.1-24b-instruct"],
    "price_source": "Cloudflare list price for @cf/mistralai/mistral-small-3.1-24b-instruct, its Workers AI pricing page, checked 2026-12-27",
    "named_only": true,
-   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "_note": "answers only when a caller names it. Answered here on 2026-12-28, whole and streamed",
    "upstream": { "cloudflare": "@cf/mistralai/mistral-small-3.1-24b-instruct" },
    "lanes": {
     "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096 }
@@ -385,7 +385,7 @@
    "price_from": ["cloudflare", "@cf/qwen/qwen2.5-coder-32b-instruct"],
    "price_source": "Cloudflare list price for @cf/qwen/qwen2.5-coder-32b-instruct, its Workers AI pricing page, checked 2026-12-27",
    "named_only": true,
-   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "_note": "answers only when a caller names it. Answered here on 2026-12-28, whole and streamed",
    "upstream": { "cloudflare": "@cf/qwen/qwen2.5-coder-32b-instruct" },
    "lanes": {
     "cloudflare": { "context": 32768, "max_output": 8192, "default_output": 4096 }
@@ -399,7 +399,7 @@
    "price_from": ["cloudflare", "@cf/aisingapore/gemma-sea-lion-v4-27b-it"],
    "price_source": "Cloudflare list price for @cf/aisingapore/gemma-sea-lion-v4-27b-it, its Workers AI pricing page, checked 2026-12-27",
    "named_only": true,
-   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "_note": "answers only when a caller names it. Answered here on 2026-12-28, whole and streamed",
    "upstream": { "cloudflare": "@cf/aisingapore/gemma-sea-lion-v4-27b-it" },
    "lanes": {
     "cloudflare": { "context": 128000, "max_output": 65536, "default_output": 4096 }
@@ -413,7 +413,7 @@
    "price_from": ["cloudflare", "@cf/ibm-granite/granite-4.0-h-micro"],
    "price_source": "Cloudflare list price for @cf/ibm-granite/granite-4.0-h-micro, its Workers AI pricing page, checked 2026-12-27",
    "named_only": true,
-   "_note": "answers only when a caller names it. Tried only against a stand-in",
+   "_note": "answers only when a caller names it. Answered here on 2026-12-28, whole and streamed",
    "upstream": { "cloudflare": "@cf/ibm-granite/granite-4.0-h-micro" },
    "lanes": {
     "cloudflare": { "context": 131000, "max_output": 65536, "default_output": 4096 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { db } from './db.js';
 import { ingest, retrieve as byMeaning } from './ingest.js';
+import { STOP } from './compress.js';
 import { source, sync, allOf, readable } from './sources.js';
 import { readPdf, asText, MAX_PDF_BYTES } from './tools/readpdf.js';
 import { readScans } from './tools/scans.js';
@@ -110,8 +111,18 @@ export function dropUpload(team, name) {
   return { deleted: name };
 }
 
+// Of many passages, those that hold the question's own words, the rarest words counting most: up to half of what is sent. One line
+// inside a passage of 40 hardly moves what the passage means as a whole, so by meaning alone it is not found.
+function byWords(question, all) {
+  const terms = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].filter(w => !STOP.has(w)).slice(0, 50);
+  const has = all.map(d => { const t = d.content.toLowerCase(); return terms.filter(w => t.includes(w)); }), n = Object.create(null);
+  for (const w of has.flat()) n[w] = (n[w] ?? 0) + 1;
+  return all.map((d, i) => ({ d, score: has[i].reduce((sum, w) => sum + Math.log(all.length / n[w]), 0) })).filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score).slice(0, SENT / 2).map(x => x.d);
+}
+
 // The documents a request gets from its x-kif-sources header. Files attached in the chat are sent whole while
-// they are 8 passages or fewer together; from more, the 8 closest to the question. Only the current version, and only to the
+// they are 8 passages or fewer together; from more, the 8 closest to the question, by its words and by meaning. Only the current version, and only to the
 // team that uploaded them. Every other source named, and
 // "*" (every ingested source except uploads), is searched by meaning, but only the sources whose owner says this
 // person ({ team, person }) may read them; a source name with no recorded owner is denied. Each retrieved document
@@ -119,7 +130,7 @@ export function dropUpload(team, name) {
 export async function sourcesFor(want, who, question, retrieve) {
   const asked = String(want ?? '').split(',').map(s => s.trim()).filter(Boolean);
   const mine = asked.filter(s => uploads.allowed(s, who)), all = mine.flatMap(s => uploads.retrieve(s));
-  const files = all.length > SENT ? byMeaning(question, { sources: mine.join(','), k: SENT, min: -1, near: null }).sort((a, b) => a.id - b.id) : all;
+  const files = all.length > SENT ? [...new Map([...byWords(question, all), ...byMeaning(question, { sources: mine.join(','), k: SENT, min: -1, near: null })].map(d => [d.id, d])).values()].slice(0, SENT).sort((a, b) => a.id - b.id) : all;
   const search = new Set(asked.filter(s => s !== '*' && !s.startsWith('upload/')));
   if (asked.includes('*')) for (const { source } of db.prepare("select distinct source from documents where superseded is null and source not like 'upload/%'").all()) search.add(source);
   const ok = new Set(await readable([...search], who));

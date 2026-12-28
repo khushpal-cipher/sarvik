@@ -50,6 +50,18 @@ test('the model reads a memory through the gateway, and the answer carries the p
   assert.ok(Math.abs(j.kif.cost_usd - rows[0].actual_usd - rows[1].actual_usd) < 1e-9 && j.usage.cost === j.kif.cost_usd);
 });
 
+test('a long file reaches the model in parts it can read on from, and it can look for words in all of it', async () => {
+  const text = 'a line of nothing\n'.repeat(3000) + 'The spare key is under the blue pot.\n' + 'a line of nothing\n'.repeat(3000);
+  put(me, 'file', { name: 'long.txt', body: text });
+  script.push(wants(['file_read', { name: 'long.txt' }]), wants(['file_read', { name: 'long.txt', from: 14_000 }], ['file_read', { name: 'long.txt', find: 'KEY spare' }], ['file_read', { name: 'long.txt', from: -1 }]), says('Under the blue pot.'));
+  const n = bodies.length; await chat(Q('Where is the key?'), { 'x-kif-tools': 'files' });
+  const first = JSON.parse(bodies[n + 1].messages.at(-1).content), [next, found, wrong] = bodies[n + 2].messages.slice(-3).map(m => m.content);
+  assert.deepEqual([first.characters, first.from, first.next_from, first.text], [text.length, 0, 14_000, text.slice(0, 14_000)]); assert.match(first.note, /only a part/);
+  assert.equal(JSON.parse(next).text, text.slice(14_000, 28_000));
+  assert.deepEqual([JSON.parse(found).lines_found, JSON.parse(found).lines], [1, [{ line: 3001, text: 'The spare key is under the blue pot.' }]]);
+  assert.match(wrong, /^Error: from must be/);
+});
+
 test('a failing tool is told to the model; a client\'s own tools stay its own; the rounds end; no delete is offered', async () => {
   script.push(wants(['file_read', { name: 'none.txt' }], ['skill_get', { name: 'Bad Name!' }]), says('There is no such file.'));
   const n = bodies.length, j = await (await chat(Q('read it'), { 'x-kif-tools': 'files,skills' })).json();

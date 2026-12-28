@@ -5,7 +5,7 @@ import { OWN, runOwn, searchOn } from './tools/own.js';
 import { serversOf, callRemote } from './remote.js';
 
 export const GROUPS = ['files', 'memory', 'skills', 'connections', 'settings', 'web'];
-const ROUNDS = 6, MAX_RESULT = 20_000; // answers that only call tools, and characters of one result the model gets
+const ROUNDS = 6, MAX_RESULT = 20_000, PART = 14_000; // answers that only call tools, characters of one result the model gets, and of one file at a time
 const bad = m => Object.assign(new Error(m), { status: 400, code: 'invalid_request' });
 
 // The header's words -> { tool name: { def, run } }. "mcp" is every connected server, "mcp:<name>" one.
@@ -13,7 +13,7 @@ export function pick(want, a) {
   const tools = new Map(), add = (name, description, parameters, run) => tools.set(name, { def: { type: 'function', function: { name, description, parameters } }, run });
   for (const w of new Set(want.split(',').map(s => s.trim()).filter(Boolean))) {
     if (w === 'web' && !searchOn()) throw bad('x-kif-tools: web search is not set up on this gateway (KIF_SEARCH_KEY)');
-    if (GROUPS.includes(w)) for (const t of OWN.filter(t => t.group === w)) add(t.name, t.description, t.inputSchema, async (args, body) => { const r = await runOwn(t.name, args, { ...a, body }); return { text: JSON.stringify(r), cost_usd: r?.cost_usd }; });
+    if (GROUPS.includes(w)) for (const t of OWN.filter(t => t.group === w)) add(t.name, t.description, t.inputSchema, async (args, body) => { const r = await runOwn(t.name, args, { ...a, body, room_chars: PART }); return { text: JSON.stringify(r), cost_usd: r?.cost_usd }; });
     else if (w === 'mcp' || w.startsWith('mcp:')) {
       const all = serversOf(a), servers = w === 'mcp' ? all : all.filter(s => s.name === w.slice(4));
       if (w !== 'mcp' && !servers.length) throw bad(`x-kif-tools: you have no MCP server called "${w.slice(4)}"`);

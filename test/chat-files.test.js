@@ -165,6 +165,12 @@ test('a file longer than one request can carry is kept in parts: the closest one
   const short = await up('long.txt', 'Now it is short.'); assert.deepEqual([short.replaced, short.parts], [true, 1]);
   assert.equal(db.prepare('select count(*) n from documents where source=? and superseded is null').get(r.source).n, 1, 'the parts of the old version are gone');
 
+  // one line among many alike is found by its words, though it hardly changes what its part means
+  const rows = Array.from({ length: 12_000 }, (_, i) => `Entry ${i}: crate ${i} holds ${i * 7919 % 1000} boxes of screws and nothing else of note.`);
+  rows[7440] = 'The harbour lighthouse was painted green in 1987 by Tomas Reed.';
+  const crates = await up('crates.txt', rows.join('\n')); assert.equal((await ask('What colour was the harbour lighthouse painted, and by whom?', [crates.source])).used.length, 8);
+  assert.match(sentContext(), /painted green in 1987/);
+
   // 3 to 8 parts: all of them, also past the 4,000 characters one document may have
   const mid = await up('mid.txt', text.slice(0, 9000) + ' The last word is marmalade.'); await ask('hello', [mid.source]); assert.match(sentContext(), /marmalade/);
 

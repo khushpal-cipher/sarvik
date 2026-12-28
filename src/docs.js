@@ -479,7 +479,7 @@ claude mcp add --transport http ${SLUG} ${BASE}/mcp --header "Authorization: Bea
 <p>Each key is offered only the tools its rights allow. A tool that calls a model runs under that key's caps and budgets and is a row in the ledger, and so is a web search; the others cost nothing.</p>
 ${h2('kept', 'Files, memories and skills')}
 ${table(['Tools', 'What they do'], [
-  [c('files_list') + ' ' + c('file_read') + ' ' + c('file_write'), 'Text files kept on the gateway: up to 256 KB each and 200 of them. Writing over one needs ' + c('replace: true') + '.'],
+  [c('files_list') + ' ' + c('file_read') + ' ' + c('file_write'), 'Text files kept on the gateway: up to 256 KB each and 200 of them. Writing over one needs ' + c('replace: true') + '. ' + c('file_read') + ' takes ' + c('find') + ' (only the lines with these words) and ' + c('from') + ' (the character to start at); a chat gets 14,000 characters of a file at a time.'],
   [c('memory_list') + ' ' + c('memory_add'), 'Short facts to remember, up to 2 KB each and 200 of them. The same fact twice is kept once.'],
   [c('skills_list') + ' ' + c('skill_get') + ' ' + c('skill_put'), 'Written instructions for a kind of task, up to 64 KB each and 100 of them. The list shows the names and when to use each one.'],
   [c('kept_delete'), 'Deletes one file, memory or skill, for good.'],
@@ -571,7 +571,7 @@ ${h2('use', 'Using files in a request')}
 <p>Name the sources in ${c(H + 'sources')}, comma separated:</p>
 ${pre(`
 ${H}sources: upload/<12 hex>/chat-1a2b3c/refund-policy.md,upload/<12 hex>/chat-1a2b3c/prices.csv`)}
-<p>Attached files are sent in full (current version) while they are short: you picked them, so a low match score never drops one. A file is kept in parts of up to 2,000 characters, and when the files named in a request have more than 8 parts together, the 8 closest to the question are sent, in the order they stand in the files. A question about a whole long file, such as a summary, then sees only those parts. Any other source you name is searched by meaning, and ${c('*')} searches every ingested source except uploads. An upload source works only for the team that made it; another team naming it gets nothing.</p>
+<p>Attached files are sent in full (current version) while they are short: you picked them, so a low match score never drops one. A file is kept in parts of up to 2,000 characters, and when the files named in a request have more than 8 parts together, the 8 closest to the question, by its own words and by meaning, are sent, in the order they stand in the files. A question about a whole long file, such as a summary, then sees only those parts. Any other source you name is searched by meaning, and ${c('*')} searches every ingested source except uploads. An upload source works only for the team that made it; another team naming it gets nothing.</p>
 <p>Every other source is read only by the people its config allows: ${c('"access": {"teams": [...], "people": [{"team", "person"}]}')}. A listed team admits every key of that team; a listed person only that person's keys. A source with no access list is closed to everyone until one is set. A source name with no recorded owner (never synced, or of a type this gateway has no adapter for) is never retrieved either.</p>
 ${h2('report', 'What the answer reports')}
 <p>${c(H + 'sources-used')} is a JSON list of ${c('{doc, source, id, title, version}')}, and ${c('sources')} in the metadata block has the same entries plus a match ${c('score')} (${c('null')} for an attached file). The ledger row keeps them too.</p>

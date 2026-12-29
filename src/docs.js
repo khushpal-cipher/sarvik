@@ -29,7 +29,7 @@ ${table(['Route', 'What it does', 'Key'], [
   [`${c('GET /v1/models')}, ${c('GET /v1/models/{id}')}`, `The model list. See <a href="/docs/models">Models and the auto router</a>.`, 'gateway key'],
   [c('POST /v1/feedback'), `Mark an answer of your organisation: ${c('{"request_id": "<its x-request-id>", "good": true}')}. No text is stored, and a second mark by the same key replaces the first. See <a href="/docs/models#measured">How Auto ranks models</a>.`, 'gateway key'],
   [c('POST /api/chat/files'), `Attach a text file to a chat. See <a href="/docs/files">Attached files</a>.`, 'gateway key'],
-  [`${c('GET /api/kept/{kind}')}, ${c('GET|PUT|DELETE /api/kept/{kind}/{name}')}`, `What you set up for your chats. See <a href="/docs/setup">Your setup</a>.`, 'gateway key'],
+  [`${c('GET /api/kept/{kind}')}, ${c('GET|PUT|DELETE /api/kept/{kind}/{name}')}`, `What you set up for your chats. See <a href="/docs/setup">Settings for your chats</a>.`, 'gateway key'],
   [`${c('GET /api/chats')}, ${c('GET|PUT /api/chats/{id}')}`, `Saved chat history. See <a href="/docs/chats">Saved chat history</a>.`, 'gateway key'],
   [`${c('GET|POST /api/orgs')}, ${c('POST /api/orgs/{name}/members')}`, `Organisations and budgets. See <a href="/docs/organisations">Organisations and budgets</a>.`, 'admin key'],
   [c('GET /v1/documents/{id}'), `A document made here, for 15 minutes. See <a href="/docs/documents">PDFs and slides</a>.`, 'the key that made it'],
@@ -495,7 +495,7 @@ ${h2('web', 'Web search')}
 <p>The words searched for go to the search provider. The gateway does not keep them. Each search is a row of its own in the ledger, with ${c('web_search')} as the requested model and ${c('search/tavily')} as what answered. The passages are text from other people's pages, so check an answer that rests on them.</p>
 <p>It is off, and not offered, until whoever runs the gateway sets ${c('KIF_SEARCH_KEY')}. ${c('KIF_SEARCH')} names the provider, ${c('tavily')} (the default) or ${c('brave')}, ${c('KIF_SEARCH_URL')} replaces its address, and ${c('KIF_SEARCH_USD')} is the price of one search, 0 on a free plan. With ${c('KIF_OFFLINE=1')} it stays off.</p>
 ${h2('servers', 'Your own MCP servers')}
-<p>Connect one on the <a href="/chat">chat page</a> under Tools, or with a request:</p>
+<p>Connect one on the <a href="/chat">chat page</a> under Settings, What it may look at, or with a request:</p>
 ${pre(`
 PUT ${BASE}/api/mcp-servers/tracker
 Authorization: Bearer ${K}...
@@ -577,7 +577,7 @@ ${h2('report', 'What the answer reports')}
 <p>${c(H + 'sources-used')} is a JSON list of ${c('{doc, source, id, title, version}')}, and ${c('sources')} in the metadata block has the same entries plus a match ${c('score')} (${c('null')} for an attached file). The ledger row keeps them too.</p>
 ${h2('withdrawn', 'Answers based on a replaced version')}
 <p>Send each earlier reply back with its document ids as ${c(SLUG + '_sources')} (or ${c('kif_sources')}) on that assistant message. If one of those documents has since been replaced, the reply's text is swapped for a short note before anything goes upstream, and ${c('withdrawn')} in the metadata block (and ${c(H + 'withdrawn')}) lists the turn and the replaced versions. The field itself is never sent to the model. The chat page does this for you.</p>
-<p>On the <a href="/chat">chat page</a>, files are attached with the Attach button and stay with the saved chat.</p>` },
+<p>On the <a href="/chat">chat page</a>, files are attached with the + button and stay with the saved chat.</p>` },
 
   { slug: 'voice', group: 'Chat page', title: 'Dictation and voice chat',
     desc: `Dictation and voice chat on the ${NAME} chat page: what the button and the tick box do, which browsers have them, and where the sound of your voice goes.`,
@@ -624,18 +624,18 @@ ${h2('limits', 'What a program can do')}
 </ul>
 <p>What it prints stays on your screen: it is not sent to the model and not saved with the chat.</p>` },
 
-  { slug: 'compare', group: 'Chat page', title: 'Blind compare and pictures',
+  { slug: 'compare', group: 'Chat page', title: 'Comparing two models, and pictures',
     desc: `Compare two models on the ${NAME} chat page without knowing which one is which, see the scoreboard, and have a picture made from a few words you type in.`,
     lede: 'Two extras of the chat page: a comparison in which the names of the models stay hidden until you pick, and pictures.',
     body: `
-${h2('blind', 'Blind compare')}
-<p>Tick <b>Blind compare</b> and send a message. Two models answer the same chat, each as a request with its own cost. If you had chosen a model it is one of the two; otherwise both are drawn at random, and so is which one is A. Pick the better answer and the names show. The chat goes on with your pick. No tools are used in a comparison.</p>
+${h2('blind', 'Compare two models')}
+<p>Press <b>+</b> under the message box, tick <b>Compare two models</b> and send a message. Two models answer the same chat, each as a request with its own cost. If you had chosen a model it is one of the two; otherwise both are drawn at random, and so is which one is A. Pick the better answer and the names show. The chat goes on with your pick. No tools are used in a comparison.</p>
 <p>A pick counts as a good mark for the answer you chose. The other answer gets no bad mark, because it may have been fine too. Nothing about Auto changes by itself: marks count only when someone runs ${c('scripts/train-router.mjs --db')}.</p>
-<p><b>Scoreboard</b> on the page, or ${c('GET /v1/scoreboard')}, gives for each model how often it was picked and compared in your organisation. With few comparisons the share says little. Over the API, send ${c('{"request_id": "<the better one>", "good": true, "over": "<the other one>"}')} to ${c('POST /v1/feedback')}.</p>
+<p><b>Which models you preferred</b> under Settings, or ${c('GET /v1/scoreboard')}, gives for each model how often it was picked and compared in your organisation. With few comparisons the share says little. Over the API, send ${c('{"request_id": "<the better one>", "good": true, "over": "<the other one>"}')} to ${c('POST /v1/feedback')}.</p>
 ${h2('pictures', 'Pictures')}
-<p>Write what the picture should show and press <b>Make a picture</b>. The button is there when the gateway has ${c('CLOUDFLARE_API_TOKEN')} and ${c('CLOUDFLARE_AI_BASE_URL')}. The model is FLUX.1 schnell, a small and fast one: expect mistakes in any text inside a picture.</p>
+<p>Write what the picture should show and press <b>+</b>, then <b>Make a picture of my message</b>. The button is there when the gateway has ${c('CLOUDFLARE_API_TOKEN')} and ${c('CLOUDFLARE_AI_BASE_URL')}. The model is FLUX.1 schnell, a small and fast one: expect mistakes in any text inside a picture.</p>
 <p>${c('POST /v1/images/generations')} takes the shape of OpenAI's call: ${c('prompt')} (up to 2,048 characters), ${c('n')} 1 and ${c('response_format')} ${c('b64_json')}. One picture is about 58 of Cloudflare's 10,000 free neurons a day. The ledger counts it at the list price, $0.000634, and every monthly limit applies.</p>
-<p>Up to 50 pictures are kept for you alone under Your setup, Pictures, with the words you wrote. A key that stores nothing gets its picture, and it is not kept. Your words go to Cloudflare.</p>` },
+<p>Up to 50 pictures are kept for you alone under Settings, Pictures, with the words you wrote. A key that stores nothing gets its picture, and it is not kept. Your words go to Cloudflare.</p>` },
 
   { slug: 'fine-tuning', group: 'Models and routing', title: 'Fine-tuning for one organisation',
     desc: `How to find work worth tuning a model for, collect examples people agreed to give, tune on your own machine, and serve the result to one organisation only.`,
@@ -646,7 +646,7 @@ ${h2('find', '1. Find out where it could pay')}
 ${pre(`node scripts/tune-find.mjs --db <ledger> --tune-usd 4`)}
 <p>For each organisation and kind of work it compares what the calls cost at list price with what they would cost at the price of a small model, and says whether that pays for one tuning run within six months. Send ${c('x-kif-task')} with your requests to see your own kinds of work. It calls no model, and it says nothing about quality.</p>
 ${h2('examples', '2. Collect examples')}
-<p>On the chat page, <b>Keep for training</b> stands under the first answer of a chat that used no file, source, tool or project. Pressing it and saying yes is the only way a question and its answer become an example. The person sees their examples under Your setup and can delete them there.</p>
+<p>On the chat page, <b>Keep for training</b> stands under the first answer of a chat that used no file, source, tool or project. Pressing it and saying yes is the only way a question and its answer become an example. The person sees their examples under Settings and can delete them there.</p>
 ${pre(`node scripts/tune-export.mjs --db <ledger> --team acme`)}
 <p>This writes ${c('train.jsonl')}, ${c('valid.jsonl')} and ${c('test.jsonl')} for that organisation. Answers from closed models are left out, because their terms can forbid training on them, and so are answers under licences nobody reviewed here. Read the files first: they hold what people wrote. An example deleted later is still in files and models made before.</p>
 ${h2('tune', '3. Tune on a Mac with Apple silicon')}
@@ -668,14 +668,14 @@ ${pre(`{"id":"refund-1","group":"support","prompt":"... End with: Answer: <yes o
 node scripts/eval.mjs --set <folder> --models <base id>,acme-support`)}
 <p>It prints how often each was right with a 95% range, then the difference and whether it is better, worse or not shown. With 25 tasks only a large difference can show. The answers stay in that folder.</p>` },
 
-  { slug: 'setup', group: 'Chat page', title: 'Your setup',
+  { slug: 'setup', group: 'Chat page', title: 'Settings for your chats',
     desc: `What you can set up for your chats on ${NAME}: instructions, memories, skills, projects, assistants, workflows and prompts, and who else can read them.`,
     lede: 'The chat page can keep things for you and use them in every chat. They belong to the person your key belongs to: nobody else can list, read or change them.',
     body: `
 ${h2('kinds', 'What you can keep')}
 ${table(['Kind', 'What it is'], [
   [c('instructions'), 'One text of up to 8 KB that goes with every message you write on the chat page. Its name is ' + c('standing') + '.'],
-  [c('memory'), 'Short facts about you, up to 200. With "Send my memories" ticked, the newest ones go with each message, up to 4,000 characters.'],
+  [c('memory'), 'Short facts about you, up to 200. With "Use these in my chats" ticked, the newest ones go with each message, up to 4,000 characters.'],
   [c('skill'), 'Instructions for a kind of task. Tick one to use it in the chat you are in.'],
   [c('project'), 'Chats, files and instructions that belong together. While one is open the list shows only its chats, and a file you attach goes to the project. Deleting a project deletes its files; its chats stay.'],
   [c('assistant'), 'Instructions together with a model and a choice of tools. Use one and it stays on, also in a new chat, until you stop it.'],
@@ -726,7 +726,7 @@ ${h2('cost', 'Cost of a chat')}
 <p>Tag each request of the chat with ${c(H + 'tags: feature=<chat id>')}. ${c('requests')} and ${c('cost_usd')} are then read from the ledger rows with that tag, the same figure the chat page shows while you chat.</p>
 ${h2('scope', 'Teams')}
 <p>A chat belongs to the team of the key that first saved it. Another team's chat id is a ${c('404')} for reading and for saving, never an overwrite.</p>
-<p>On the <a href="/chat">chat page</a>, the History list opens a saved chat with its messages, files and total.</p>` },
+<p>On the <a href="/chat">chat page</a>, the Your chats list opens a saved chat with its messages, files and total.</p>` },
 
   { slug: 'organisations', group: 'Teams and budgets', title: 'Organisations and budgets',
     desc: `Organisations on ${NAME}: a monthly cap over the whole team, per-person budgets, the admin routes, how holds keep every cap a hard limit, and the refusals.`,

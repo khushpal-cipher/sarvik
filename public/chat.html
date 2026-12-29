@@ -11,23 +11,27 @@
   .app { display: flex; flex-direction: column; min-height: calc(100dvh - var(--header-h)); padding-bottom: var(--space-xl); }
   .chat { width: 100%; max-width: 860px; margin-inline: auto; display: flex; flex-direction: column; flex: 1; }
   .app form { margin-bottom: 0; }
+  #app { flex: 1; display: flex; flex-direction: column; }
   .check { display: flex; gap: var(--space-xs); align-items: center; font-size: var(--text-sm); color: var(--color-ink); }
-  .bar { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-lg); align-items: end; justify-content: space-between; padding: var(--space-lg) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-lg); align-items: center; justify-content: space-between; padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
   .bar label.check { margin: 0; }
   .bar > div { min-width: 0; max-width: 100%; }
   #total { font-variant-numeric: tabular-nums; font-size: var(--text-sm); color: var(--color-ink-2); }
-  #history { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
-  #history summary { cursor: pointer; font-size: var(--text-sm); font-weight: 600; }
-  .fold { padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); }
-  .fold summary { cursor: pointer; font-weight: 600; }
-  .fold p { color: var(--color-ink-2); }
-  .fold > p { margin-top: var(--space-xs); }
-  .fold fieldset { min-width: 0; margin: var(--space-md) 0 0; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); }
-  .fold legend { padding: 0 var(--space-2xs); font-weight: 600; overflow-wrap: anywhere; }
-  .fold label.check { display: flex; margin: 0 0 var(--space-xs); overflow-wrap: anywhere; }
-  .fold label.check input { flex-shrink: 0; }
-  .fold fieldset details { margin-bottom: var(--space-sm); }
-  .fold fieldset summary { margin-bottom: var(--space-xs); }
+  .bar .acts { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+  dialog { width: min(640px, calc(100vw - 2 * var(--space-md))); max-height: min(46rem, calc(100dvh - 2 * var(--space-md))); overflow: auto; padding: 0 var(--space-lg) var(--space-lg); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); color: var(--color-ink); font-size: var(--text-sm); overscroll-behavior: contain; }
+  dialog::backdrop { background: rgb(10 10 10 / 0.35); }
+  dialog .top { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: var(--space-md) 0; background: var(--color-paper); }
+  .app dialog h2 { margin: 0; }
+  dialog h3 { margin: var(--space-lg) 0 var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); font-weight: 500; }
+  dialog p { color: var(--color-ink-2); }
+  dialog details { border-top: var(--rule-hair) solid var(--color-rule); padding: var(--space-sm) 0; }
+  dialog summary { cursor: pointer; font-weight: 600; }
+  dialog summary ~ * { margin-top: var(--space-sm); }
+  dialog fieldset { min-width: 0; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); }
+  dialog legend { padding: 0 var(--space-2xs); font-weight: 600; overflow-wrap: anywhere; }
+  .app dialog label.check { display: flex; margin-bottom: var(--space-xs); overflow-wrap: anywhere; }
+  .check input { flex-shrink: 0; }
+  dialog .wrap { overflow-x: auto; }
   .kept ul { list-style: none; margin: 0 0 var(--space-sm); padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); max-height: 14rem; overflow: auto; }
   .kept li { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
   .kept li > :first-child { flex: 1 1 240px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
@@ -40,11 +44,10 @@
   .kept form > div.wide { flex-basis: 100%; }
   .kept form input, .kept form textarea, .kept form select { width: 100%; min-width: 0; }
   #connect { margin-top: var(--space-lg); }
-  #connect h2, #connect p { flex-basis: 100%; margin: 0; }
-  #connect h2 { font-size: var(--text-sm); line-height: 20px; }
+  #connect h3, #connect p { flex-basis: 100%; margin: 0; }
   #connect > div { flex: 1 1 200px; min-width: 0; }
   #connect input { width: 100%; min-width: 0; }
-  #chats { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); max-height: 12rem; overflow: auto; }
+  #chats { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
   #chats button { width: 100%; justify-content: flex-start; text-align: left; font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   #chats button.current { border-color: var(--color-ink); }
   #chats .empty { font-size: var(--text-sm); }
@@ -83,21 +86,31 @@
   #alert ol { margin: var(--space-sm) 0 0; padding-left: var(--space-lg); }
   #alert li + li { margin-top: var(--space-xs); }
   #alert code { font-family: var(--font-mono); font-size: 0.9em; background: var(--color-paper-3); padding: 0 3px; overflow-wrap: anywhere; }
-  #send { padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); }
-  #send .label { flex-basis: 100%; margin-bottom: 0; }
+  #send { position: relative; align-items: center; padding: var(--space-md); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); }
   textarea { flex: 1 1 300px; resize: vertical; min-height: 3.2em; }
-  .attach { flex-basis: 100%; flex-wrap: wrap; }
-  .attach span { flex-basis: 100%; color: var(--color-muted); font-size: var(--text-xs); }
+  .app #msg { flex-basis: 100%; font-size: var(--text-md); line-height: 1.5; }
+  #plus summary { display: grid; place-items: center; width: 34px; height: 34px; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius); font-size: var(--text-xl); line-height: 1; cursor: pointer; list-style: none; }
+  #plus summary::-webkit-details-marker { display: none; }
+  #plus .menu { position: absolute; z-index: 5; left: var(--space-md); bottom: calc(var(--space-md) + 42px); width: min(22rem, calc(100% - 2 * var(--space-md))); display: grid; gap: var(--space-md); padding: var(--space-md); border: var(--rule-hair) solid var(--color-ink); border-radius: var(--radius-card); background: var(--color-paper); }
+  #plus .check { display: flex; margin: 0; align-items: start; cursor: pointer; }
+  #plus .check input { margin-top: 2px; }
+  #plus small { display: block; color: var(--color-muted); font-size: var(--text-xs); }
+  #attach { position: relative; padding-left: 24px; }
+  #attach:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  #on { flex: 1 1 0; min-width: 0; font-size: var(--text-sm); color: var(--color-muted); }
+  details.meta summary { cursor: pointer; }
+  @media (max-width: 480px) { .bar > div, #model { width: 100%; } #total { order: 1; } .bar .acts button { flex: 1; } dialog { padding-inline: var(--space-md); } }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 {{HEADER}}
 <main id="main" class="container app">
   <header class="titlebar">
-    <div><h1>{{NAME}} chat</h1><p>Chat through the gateway: same routing, cache and cost ledger as the API. Needs a team key.</p></div>
+    <div><h1>{{NAME}} chat</h1><p>Ask a question. Each answer shows which model wrote it and what it cost.</p></div>
   <form id="login" hidden>
     <div>
-      <label for="key">Team API key</label>
+      <label for="key">Your key</label>
       <input id="key" type="password" autocomplete="off" required>
     </div>
     <button type="submit" class="primary">Open chat</button>
@@ -109,57 +122,54 @@
 
   <div id="app" hidden>
     <div class="bar">
-      <div>
-        <label for="model">Model</label>
-        <select id="model"><option value="{{SLUG}}/auto">Auto: cheapest that passes the check</option></select>
+      <div><label for="model" class="visually-hidden">Model</label>
+        <select id="model"><option value="{{SLUG}}/auto">Auto (picks a model for you)</option></select></div>
+      <p id="total" aria-live="polite"></p>
+      <div class="acts">
+        <button type="button" class="quiet" id="new">New chat</button>
+        <button type="button" class="quiet" id="open-history" aria-haspopup="dialog">Your chats</button>
+        <button type="button" class="quiet" id="open-settings" aria-haspopup="dialog">Settings</button>
       </div>
-      <p id="total" aria-live="polite">This chat: no requests yet.</p>
-      <label class="check"><input type="checkbox" id="docs"> Answer from ingested documents</label>
-      <label class="check" title="Pick a model first: this page asks for an Auto answer whole, so all of it is checked before it is shown"><input type="checkbox" id="stream" disabled> Stream token by token (pinned model, no quality gate)</label>
-      <button type="button" class="quiet" id="new">New chat</button>
     </div>
-    <details id="tools" class="fold"><summary>Tools</summary>
-      <p>What the model may use while it answers. Each use is another request, with its own cost. Not with token by token streaming.</p>
-      <fieldset><legend>Kept on this gateway</legend>
-        <label class="check"><input type="checkbox" value="files"> Your files</label>
-        <label class="check"><input type="checkbox" value="memory"> Your memories</label>
-        <label class="check"><input type="checkbox" value="skills"> Your skills</label>
-        <label class="check"><input type="checkbox" value="connections"> The list of your sources</label>
-      </fieldset>
-      <fieldset><legend>The web</legend>
-        <label class="check"><input type="checkbox" value="web"> Web search</label>
-        <p>What the model searches for goes to the search provider.</p>
-      </fieldset>
-      <div id="servers"></div>
-      <form id="connect">
-        <h2>Connect an MCP server</h2>
-        <p>Messages the model writes to a server leave this gateway. Only tools the server marks as reading are on at first.</p>
-        <div><label for="srv-name">Name</label><input id="srv-name" required pattern="[a-z0-9][a-z0-9\-]{0,19}" title="Up to 20 small letters, digits or -" autocomplete="off"></div>
-        <div><label for="srv-url">Address</label><input id="srv-url" type="url" required placeholder="https://example.com/mcp" autocomplete="off"></div>
-        <div><label for="srv-token">Token, if it needs one</label><input id="srv-token" type="password" autocomplete="off"></div>
-        <button type="submit" class="quiet">Connect</button>
-        <p id="srv-status" role="status"></p>
-      </form>
-    </details>
-    <details id="setup" class="fold"><summary>Your setup</summary>
-      <p>Kept on this gateway for you alone, as plain text. What a chat uses goes to the model with each message and counts as tokens in.</p>
-      <fieldset class="kept"><legend>Standing instructions</legend>
+    <p id="using" hidden></p>
+    <dialog id="history" aria-labelledby="history-title">
+      <div class="top"><h2 id="history-title">Your chats</h2><button type="button" class="quiet" data-close>Close</button></div>
+      <ul id="chats"><li class="empty">No saved chats yet.</li></ul>
+      <button type="button" class="quiet" id="older" hidden>Show older chats</button>
+      <details id="import"><summary>Import chats from ChatGPT or Claude</summary>
+        <p>Ask that product for a copy of your data, unzip the file it sends you, and choose conversations.json (or conversations-000.json and the ones after it). The files are read in this browser and only the words of the chats are saved on this server. Like every saved chat, any key of your team can open them.</p>
+        <input type="file" id="import-file" accept=".json,application/json" multiple aria-label="conversations.json">
+      </details>
+    </dialog>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <div class="top"><h2 id="settings-title">Settings</h2><button type="button" class="quiet" data-close>Close</button></div>
+      <p>Everything here is optional.</p>
+      <div id="setup">
+        <h3>About you</h3>
+        <details class="kept"><summary>How it should answer you</summary>
         <form id="standing">
-          <div class="wide"><label for="standing-text">Sent with every message you write on this page</label><textarea id="standing-text" maxlength="8000" placeholder="Answer in short sentences. I work in metric units."></textarea></div>
+          <div class="wide"><label for="standing-text">Sent with every message you write</label><textarea id="standing-text" maxlength="8000" placeholder="Answer in short sentences. I work in metric units."></textarea></div>
           <button type="submit" class="quiet">Save instructions</button>
         </form>
-      </fieldset>
-      <fieldset class="kept" id="kept-project"><legend>Projects</legend>
-        <p>Chats, files and instructions that belong together. While one is open, a file you attach goes to the project and every chat in it can use it.</p>
+        </details>
+        <details class="kept" id="kept-memory"><summary>What it remembers about you</summary>
+        <label class="check"><input type="checkbox" id="use-memory"> Use these in my chats</label>
+        <label class="check"><input type="checkbox" id="learn"> Remember facts about me from what I write (a small extra cost for each message)</label>
+        <ul></ul>
+        <form><div class="wide"><label for="memory-text">Add one yourself</label><input id="memory-text" name="text" required maxlength="500" autocomplete="off"></div><button type="submit" class="quiet">Remember</button></form>
+      </details>
+        <h3>Save and reuse</h3>
+        <details class="kept" id="kept-project"><summary>Projects</summary>
+        <p>A folder for chats and files that belong together.</p>
         <ul></ul>
         <form>
           <div class="wide"><label for="project-name">Name</label><input id="project-name" name="name" required maxlength="80" autocomplete="off"></div>
           <div class="wide"><label for="project-text">Instructions for its chats, if any</label><textarea id="project-text" name="text" maxlength="8000"></textarea></div>
           <button type="submit" class="quiet">Save project</button> <button type="reset" class="quiet">Clear</button>
         </form>
-      </fieldset>
-      <fieldset class="kept" id="kept-assistant"><legend>Assistants</legend>
-        <p>Instructions together with a model and tools. The model and the tools chosen on this page when you save are kept with it.</p>
+      </details>
+        <details class="kept" id="kept-assistant"><summary>Assistants</summary>
+        <p>A helper with its own instructions. It keeps the model and tools you have chosen when you save it.</p>
         <ul></ul>
         <form>
           <div><label for="assistant-name">Name</label><input id="assistant-name" name="name" required maxlength="80" autocomplete="off"></div>
@@ -167,40 +177,26 @@
           <div class="wide"><label for="assistant-text">Instructions</label><textarea id="assistant-text" name="text" required maxlength="8000"></textarea></div>
           <button type="submit" class="quiet">Save assistant</button> <button type="reset" class="quiet">Clear</button>
         </form>
-      </fieldset>
-      <fieldset class="kept" id="kept-workflow"><legend>Workflows</legend>
-        <p>Messages sent one after the other in this chat, up to 10. Each step is a request with its own cost, and sees the answers before it.</p>
-        <ul></ul>
-        <form>
-          <div class="wide"><label for="workflow-name">Name</label><input id="workflow-name" name="name" required maxlength="80" autocomplete="off"></div>
-          <div class="wide"><label for="workflow-text">Steps, with an empty line between them. Write [input] where the text of the message box goes.</label><textarea id="workflow-text" name="text" required maxlength="12000" rows="5"></textarea></div>
-          <button type="submit" class="quiet">Save workflow</button> <button type="reset" class="quiet">Clear</button>
-        </form>
-      </fieldset>
-      <fieldset class="kept" id="kept-prompt"><legend>Saved prompts</legend>
+      </details>
+        <details class="kept" id="kept-prompt"><summary>Saved prompts</summary>
         <ul></ul>
         <form>
           <div class="wide"><label for="prompt-name">Name</label><input id="prompt-name" name="name" required maxlength="80" autocomplete="off"></div>
           <div class="wide"><label for="prompt-text">Prompt</label><textarea id="prompt-text" name="text" required maxlength="12000"></textarea></div>
           <button type="submit" class="quiet">Save prompt</button> <button type="button" class="quiet" id="from-box">Take it from the message box</button> <button type="reset" class="quiet">Clear</button>
         </form>
-      </fieldset>
-      <fieldset class="kept" id="kept-image"><legend>Pictures</legend>
-        <p>Pictures you had made here, up to 50.</p>
+      </details>
+        <details class="kept" id="kept-workflow"><summary>Workflows</summary>
+        <p>Up to 10 messages sent one after the other. Each has its own cost and sees the answers before it.</p>
         <ul></ul>
-      </fieldset>
-      <fieldset class="kept" id="kept-example"><legend>Training examples</legend>
-        <p>Questions and answers you gave for tuning a model, up to 500. Whoever runs this gateway can read and export them.</p>
-        <ul></ul>
-      </fieldset>
-      <fieldset class="kept" id="kept-memory"><legend>Memories</legend>
-        <label class="check"><input type="checkbox" id="use-memory"> Send my memories with each message</label>
-        <label class="check"><input type="checkbox" id="learn"> Remember facts about me from what I write (one more small request for each message)</label>
-        <ul></ul>
-        <form><div class="wide"><label for="memory-text">Add one yourself</label><input id="memory-text" name="text" required maxlength="500" autocomplete="off"></div><button type="submit" class="quiet">Remember</button></form>
-      </fieldset>
-      <fieldset class="kept" id="kept-skill"><legend>Skills</legend>
-        <p>Written instructions for a kind of task. Tick one to use it in this chat.</p>
+        <form>
+          <div class="wide"><label for="workflow-name">Name</label><input id="workflow-name" name="name" required maxlength="80" autocomplete="off"></div>
+          <div class="wide"><label for="workflow-text">Steps, with an empty line between them. Write [input] where the text of the message box goes.</label><textarea id="workflow-text" name="text" required maxlength="12000" rows="5"></textarea></div>
+          <button type="submit" class="quiet">Save workflow</button> <button type="reset" class="quiet">Clear</button>
+        </form>
+      </details>
+        <details class="kept" id="kept-skill"><summary>Skills</summary>
+        <p>Instructions for one kind of task. Tick one to use it in this chat.</p>
         <ul></ul>
         <form>
           <div><label for="skill-name">Name</label><input id="skill-name" name="name" required pattern="[a-z0-9][a-z0-9\-]{0,63}" title="Small letters, digits or -" autocomplete="off"></div>
@@ -208,20 +204,44 @@
           <div class="wide"><label for="skill-text">Instructions</label><textarea id="skill-text" name="text" required></textarea></div>
           <button type="submit" class="quiet">Save skill</button> <button type="reset" class="quiet">Clear</button>
         </form>
-      </fieldset>
-    </details>
-    <p id="using" hidden></p>
-    <details id="scores" class="fold"><summary>Scoreboard</summary>
-      <p>The blind comparisons of your organisation: how often each model's answer was picked. The names were hidden until then.</p>
-      <table><thead><tr><th scope="col">Model</th><th scope="col">Picked</th><th scope="col">Compared</th><th scope="col">Share</th></tr></thead><tbody></tbody></table>
-    </details>
-    <details id="history" open><summary>Your chats</summary><ul id="chats"><li class="empty">No saved chats yet.</li></ul>
-      <button type="button" class="quiet" id="older" hidden>Show older chats</button>
-      <details id="import"><summary>Import chats from ChatGPT or Claude</summary>
-        <p>Ask that product for a copy of your data, unzip the file it sends you, and choose conversations.json (or conversations-000.json and the ones after it). The files are read in this browser and only the words of the chats are saved on this gateway. Like every saved chat, any key of your team can open them.</p>
-        <input type="file" id="import-file" accept=".json,application/json" multiple aria-label="conversations.json">
-      </details></details>
-    <ol id="log" aria-live="polite"><li class="empty">No messages yet.</li></ol>
+      </details>
+        <details class="kept" id="kept-image"><summary>Pictures</summary>
+        <p>Pictures you had made here, up to 50.</p>
+        <ul></ul>
+      </details>
+      </div>
+      <h3>Advanced</h3>
+      <details id="tools" class="kept"><summary>What it may look at</summary>
+        <p>Each look has its own small cost.</p>
+        <label class="check"><input type="checkbox" value="files"> Your files</label>
+        <label class="check"><input type="checkbox" value="memory"> What it remembers about you</label>
+        <label class="check"><input type="checkbox" value="skills"> Your skills</label>
+        <label class="check"><input type="checkbox" value="connections"> The list of your sources</label>
+        <div id="servers"></div>
+        <form id="connect">
+        <h3>Connect an outside app (MCP server)</h3>
+        <p>What the model writes to an outside app leaves this server. At first only the tools that read, and change nothing, are on.</p>
+        <div><label for="srv-name">Name</label><input id="srv-name" required pattern="[a-z0-9][a-z0-9\-]{0,19}" title="Up to 20 small letters, digits or -" autocomplete="off"></div>
+        <div><label for="srv-url">Address</label><input id="srv-url" type="url" required placeholder="https://example.com/mcp" autocomplete="off"></div>
+        <div><label for="srv-token">Token, if it needs one</label><input id="srv-token" type="password" autocomplete="off"></div>
+        <button type="submit" class="quiet">Connect</button>
+        <p id="srv-status" role="status"></p>
+      </form>
+      </details>
+      <details class="kept"><summary>How answers are made</summary>
+        <label class="check"><input type="checkbox" id="docs"> Answer from the documents added to this server</label>
+        <label class="check"><input type="checkbox" id="stream" disabled> Show the answer as it is written. The answer is not checked, and no tools are used. Choose a model other than Auto first.</label>
+      </details>
+      <details id="scores" class="kept"><summary>Which models you preferred</summary>
+        <p>From the times you compared two models: how often each one was picked in your organisation.</p>
+        <div class="wrap"><table><thead><tr><th scope="col">Model</th><th scope="col">Picked</th><th scope="col">Compared</th><th scope="col">Share</th></tr></thead><tbody></tbody></table></div>
+      </details>
+      <div id="training"><details class="kept" id="kept-example"><summary>Training examples</summary>
+        <p>Questions and answers you gave for tuning a model, up to 500. Whoever runs this server can read and export them.</p>
+        <ul></ul>
+      </details></div>
+    </dialog>
+    <ol id="log" aria-live="polite"><li class="empty">Ask anything to start.</li></ol>
     <div id="live" hidden>
       <div aria-hidden="true">
         <div class="now"><span class="spin"></span><span class="step"></span><span class="time"></span><span class="count"></span><span class="word"></span></div>
@@ -231,17 +251,21 @@
       <span class="visually-hidden" role="status"></span>
     </div>
     <form id="send">
-      <label for="msg" class="label">Message</label>
-      <textarea id="msg" required></textarea>
-      <button type="submit" id="go" class="primary">Send</button>
-      <button type="button" class="quiet" id="picture" hidden>Make a picture</button>
+      <label for="msg" class="visually-hidden">Message</label>
+      <textarea id="msg" required placeholder="Ask anything"></textarea>
+      <details id="plus"><summary aria-label="Add to your message" title="Add to your message">+</summary>
+        <div class="menu">
+          <label class="check" id="web-row"><input type="checkbox" id="web" value="web"><span>Search the web<small>Your search words go to a search company.</small></span></label>
+          <label class="check" id="attach"><span>Attach a file<small>PDF or text, up to 5 MB.</small></span>
+            <input type="file" id="file" class="visually-hidden" accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.xml,.yaml,.yml,.log"></label>
+          <button type="button" class="quiet" id="picture" hidden>Make a picture of my message</button>
+          <label class="check"><input type="checkbox" id="versus"><span>Compare two models<small>Two answers, names hidden. You pick the better one. Costs two answers and cannot search the web.</small></span></label>
+          <label class="check" id="voice-box" hidden><input type="checkbox" id="voice"><span>Voice chat<small>Speak, and hear the answer. Your browser's maker may receive the sound.</small></span></label>
+        </div>
+      </details>
+      <span id="on"></span>
       <button type="button" class="quiet" id="dictate" aria-pressed="false" hidden>Dictate</button>
-      <label class="check attach"><span>Two models answer with their names hidden and you pick the better one. That is two requests, without tools.</span>
-        <input type="checkbox" id="versus"> Blind compare</label>
-      <label class="check attach" id="voice-box" hidden><span>The browser turns your speech into text. Unless it can do that on this computer, the sound goes to the browser's maker, not to this gateway.</span>
-        <input type="checkbox" id="voice"> Voice chat: send what I say and read the answer aloud</label>
-      <label class="check attach" id="attach"><span>Attach a PDF or a text file (.txt .md .csv .json .html and similar), up to 5 MB: it becomes a source for this chat</span>
-        <input type="file" id="file" accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.xml,.yaml,.yml,.log"></label>
+      <button type="submit" id="go" class="primary">Send</button>
     </form>
   </div>
   <p id="status" role="status"></p>
@@ -260,23 +284,37 @@ const usd = n => { n = Number(n || 0); const a = Math.abs(n); if (a && a < 0.000
 let key = sessionStorage.getItem('kif_key') || '', chatId, messages, files, python = false;
 const guest = () => !!key && sessionStorage.getItem('kif_guest') === key; // a guest's key keeps nothing on the gateway
 
-const status = (text, err) => { $('status').textContent = text; $('status').className = err ? 'error' : ''; };
+// The line of news stands where the person is looking: in the open window, else under the message box.
+const place = $('status').parentElement, status = (text, err) => { (document.querySelector('dialog[open]') ?? place).append($('status')); $('status').textContent = text; $('status').className = err ? 'error' : ''; };
 // While an answer is on its way the chat stays open, or the answer would end up in another one.
 const busy = () => $('go').disabled && (status('An answer is still on its way. Wait for it first.', true), true);
-const toolBoxes = () => [...$('tools').querySelectorAll('input[value]')];
+const toolBoxes = () => [...document.querySelectorAll('#web, #tools input[value]')];
+const closeAll = () => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); $('plus').open = false; };
+for (const n of ['history', 'settings']) {
+  const d = $(n);
+  $('open-' + n).addEventListener('click', () => { status(''); $('plus').open = false; d.showModal(); });
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  d.addEventListener('close', () => { const s = $('status'); status(s.textContent, s.className === 'error'); });
+}
+// What the + menu has switched on, said next to it. A comparison uses no tools, so it and web search exclude each other.
+const showOn = () => { $('on').textContent = [['web', 'Web search on'], ['versus', 'Comparing two models'], ['voice', 'Voice chat on']].filter(([id]) => $(id).checked).map(([, t]) => t).join(', '); };
+for (const [id, other] of [['web', 'versus'], ['versus', 'web'], ['voice']]) $(id).addEventListener('change', () => { if (other && $(id).checked) $(other).checked = false; showOn(); });
+document.addEventListener('click', e => { if (!$('plus').contains(e.target)) $('plus').open = false; });
+$('plus').addEventListener('keydown', e => { if (e.key === 'Escape') { $('plus').open = false; $('plus').firstElementChild.focus(); } });
 const yours = setup({ key: () => key, say: status, page: {
   get box() { return $('msg'); }, get model() { return $('model').value; }, get tools() { return toolBoxes().filter(i => i.checked).map(i => i.value); },
   pick({ model, tools }) {
     if ([...$('model').options].some(o => o.value === model)) $('model').value = model; else if (model) status(`${model} is not available now; the model stays as it is.`, true);
-    syncStream(); if (Array.isArray(tools)) for (const i of toolBoxes()) i.checked = tools.includes(i.value);
+    syncStream(); if (Array.isArray(tools)) { for (const i of toolBoxes()) i.checked = tools.includes(i.value); if ($('web').checked) $('versus').checked = false; showOn(); }
   },
-  show: i => showPicture(imageUrl(i.text), i.description ?? i.name, ''),
+  close: closeAll, show: i => showPicture(imageUrl(i.text), i.description ?? i.name, ''),
   ask: (text, o) => ask(text, o), busy, fresh: () => { reset(); status(''); }, chats: () => refresh() } });
 // The two failures that are not the model's: a refused key and a gateway that is not there. Both stay until the next try.
 const code = t => Object.assign(document.createElement('code'), { textContent: t });
 function alarm(title, before, lead, steps) {
   const ol = document.createElement('ol');
   for (const s of steps) { const li = document.createElement('li'); li.append(...[].concat(s)); ol.append(li); }
+  closeAll();
   $('alert').replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }), Object.assign(document.createElement('p'), { textContent: lead }), ol);
   before.before($('alert')); $('alert').hidden = false; status('');
   $('alert').scrollIntoView({ block: 'center' });
@@ -287,7 +325,7 @@ function keyRejected(why, sent) {
   alarm('The gateway rejected this key', $('app'), `The gateway is running at ${location.origin}, but it said: ${why}.${sent ? ' No model was called. Your message is kept and will be in the box again.' : ''}`, [
     ['Make a new key. In a terminal, in the project folder the gateway runs from: ', code('node scripts/keys.js create my-team')],
     ['If the gateway was started with ', code('KIF_DB'), ' set, set the same ', code('KIF_DB'), ' in that terminal first. A key made in another database is rejected.'],
-    'Paste the new key into the Team API key box on this page and press Open chat.']);
+    'Paste the new key into the box on this page and press Open chat.']);
 }
 async function gatewayGone(how) {
   const there = await fetch('/api/config').then(() => true, () => false);
@@ -320,8 +358,8 @@ function activity() {
 }
 function reset() {
   chatId = 'chat-' + crypto.randomUUID().slice(0, 8); messages = []; files = [];
-  $('log').replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No messages yet.' }));
-  $('total').textContent = 'This chat: no requests yet.';
+  $('log').replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'Ask anything to start.' }));
+  $('total').textContent = '';
 }
 // Inline Markdown from model replies: bold, italics and code become elements; every piece of text goes in
 // through textContent, so a reply can never inject markup.
@@ -354,17 +392,24 @@ function rich(text) {
   }
   return frag;
 }
+// The line under an answer: the model and the cost, and what the person must know; the rest opens with a click.
+function metaLine(meta) {
+  const m = /^(?:Answered by|Saved answer from) (\S+) .*?cost (<?\$[\d.,]*\d)/.exec(meta);
+  if (!m) return Object.assign(document.createElement('span'), { className: 'meta', textContent: meta });
+  const d = Object.assign(document.createElement('details'), { className: 'meta' }), more = /Nothing to compare: [^(.]*|Sources:.*/.exec(meta)?.[0].trim().replace(/ \([^()]*, version [^()]*\)/g, '');
+  d.append(Object.assign(document.createElement('summary'), { textContent: `${m[1]}, ${m[2]}${more ? '. ' + more : ''}` }), meta); return d;
+}
 function add(cls, text, meta, turn) {
   $('log').querySelector('.empty')?.remove();
   const li = document.createElement('li'); li.className = cls;
   if (turn != null) li.dataset.turn = turn;
   const body = document.createElement('span'); body.className = 'text';
   body.append(cls === 'assistant' ? rich(text) : text); li.append(body);
-  if (meta) li.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: meta }));
+  if (meta) li.append(metaLine(meta));
   $('log').append(li); li.scrollIntoView({ block: 'nearest' });
   return li;
 }
-const showTotal = t => { $('total').textContent = t.requests ? `This chat: ${t.requests} request${t.requests === 1 ? '' : 's'}, ${usd(t.cost_usd)} from the ledger.` : 'This chat: no requests yet.'; };
+const showTotal = t => { $('total').textContent = t.requests ? `This chat: ${usd(t.cost_usd)}` : ''; };
 // The saved chats list: newest first, each with its cost from the ledger. Opening one restores its messages, files and total.
 let shown = []; // the chats of the list, page after page
 async function refresh(before) {
@@ -378,7 +423,7 @@ async function refresh(before) {
     const li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button'; b.className = 'quiet' + (c.id === chatId ? ' current' : ''); b.dataset.chat = c.id;
     const p = !yours.project && c.project && yours.projectName(c.project);
-    b.textContent = `${p ? p + ': ' : ''}${c.title} · ${c.requests} request${c.requests === 1 ? '' : 's'}, ${usd(c.cost_usd)}`;
+    b.textContent = `${p ? p + ': ' : ''}${c.title} (${usd(c.cost_usd)})`;
     b.addEventListener('click', () => reopen(c.id)); li.append(b); return li;
   });
   $('chats').replaceChildren(...(items.length ? items : [Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No saved chats yet.' })]));
@@ -388,7 +433,7 @@ $('import-file').addEventListener('change', async () => {
   const list = [...$('import-file').files], chats = [];
   for (const f of list) { try { status(`Reading ${f.name}…`); chats.push(...readExport(await f.text())); } catch (e) { $('import-file').value = ''; return status(`${f.name} was not imported: ${e.message}.`, true); } }
   $('import-file').value = '';
-  if (!chats.length || !confirm(`Save ${chats.length} chat${chats.length === 1 ? '' : 's'} on this gateway? Any key of your team can open them, and the page has no button to delete a chat.`)) return status('Nothing was imported.');
+  if (!chats.length || !confirm(`Save ${chats.length} chat${chats.length === 1 ? '' : 's'} on this server? Any key of your team can open them, and the page has no button to delete a chat.`)) return status('Nothing was imported.');
   const r = await importChats({ key, chats, onProgress: (n, all) => status(`Importing: ${n} of ${all} chats…`) });
   await refresh();
   status(`${r.error ? `The import stopped: ${r.error}. So far: ` : ''}${r.added} chat${r.added === 1 ? '' : 's'} added${r.known ? `, ${r.known} were here already` : ''}${r.too_long ? `, ${r.too_long} are too long to keep` : ''}.`, !!r.error);
@@ -398,7 +443,7 @@ async function reopen(id) {
   const c = await openChat({ key, chatId: id });
   if (c.error) return status('Could not open that chat: ' + c.error, true);
   reset(); chatId = c.id; messages = c.messages; files = c.files;
-  messages.forEach((m, i) => add(m.role === 'user' ? 'user' : 'assistant', m.content, m.meta, m.role === 'assistant' ? i : null));
+  closeAll(); messages.forEach((m, i) => add(m.role === 'user' ? 'user' : 'assistant', m.content, m.meta, m.role === 'assistant' ? i : null));
   showTotal(c); status(''); await yours.follow(c.project);
 }
 // Streaming is offered only for a pinned model; an Auto answer is asked for whole.
@@ -408,8 +453,8 @@ $('file').addEventListener('change', async () => {
   const f = $('file').files[0]; if (!f) return;
   status('Reading ' + f.name + '…');
   const into = yours.project; // a file attached while a project is open belongs to the project
-  const r = await attach({ key, chatId: into?.id ?? chatId, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }).catch(() => ({ error: 'Could not reach the gateway.' }));
-  $('file').value = '';
+  const r = await attach({ key, chatId: into?.id ?? chatId, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }).catch(() => ({ error: 'The server is not answering. It may be stopped.' }));
+  $('file').value = ''; $('plus').open = false;
   if (r.error) { status('Not attached: ' + r.error, true); return; }
   if (into) await yours.addFile(r.source); else if (!files.includes(r.source)) files.push(r.source);
   add('note', `Attached ${r.name} (${r.chars} characters, version ${r.version.slice(0, 8)})` + (r.replaced ? ': this replaces the earlier upload of the same name, which is no longer used.' : r.unchanged ? ': same content as before, nothing changed.' : into ? `. It is a source for every chat in ${into.name}.` : '. It is a source for the rest of this chat.')
@@ -433,7 +478,7 @@ function showPicture(src, prompt, meta) {
 }
 async function scores() {
   if (!$('scores').open) return;
-  const r = await scoreboard({ key }).catch(() => ({ error: 'Could not reach the gateway.' })); if (r.error) return status(r.error, true);
+  const r = await scoreboard({ key }).catch(() => ({ error: 'The server is not answering. It may be stopped.' })); if (r.error) return status(r.error, true);
   const row = (...cells) => { const tr = document.createElement('tr'); tr.append(...cells.map(t => Object.assign(document.createElement('td'), { textContent: t }))); return tr; };
   $('scores').querySelector('tbody').replaceChildren(...(r.data.length ? r.data.map(m => row(m.model, m.picked, m.compared, Math.round(100 * m.picked / m.compared) + '%')) : [row('No comparisons yet.', '', '', '')]));
 }
@@ -457,7 +502,7 @@ async function compare(text) {
   const take = async (g, meta) => {
     messages.push({ role: 'assistant', content: g.rep.text, meta, ...(g.rep.sources.length && { kif_sources: g.rep.sources.map(s => s.doc) }) });
     showTotal(got.map(x => x.rep?.costByTag['feature=' + chatId]).filter(Boolean).sort((a, b) => b.requests - a.requests)[0] ?? {});
-    if (!guest()) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else refresh(); }
+    if (!guest()) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the server is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else refresh(); }
     free();
   };
   if (!ok.length) { messages.pop(); asked.remove(); $('msg').value = text; free(); return status(`Neither model answered: ${got.map(g => g.error).join('; ')}.`, true); }
@@ -471,7 +516,7 @@ async function compare(text) {
   li.querySelector('.text').replaceWith(...sides);
   const end = async (n, label) => {
     choices.remove(); const g = got[n ?? 0], other = got[n == null ? 1 : 1 - n];
-    const r = n == null ? {} : await mark({ key, id: g.rep.id, good: true, over: other.rep.id }).catch(() => ({ error: 'could not reach the gateway' }));
+    const r = n == null ? {} : await mark({ key, id: g.rep.id, good: true, over: other.rep.id }).catch(() => ({ error: 'the server is not answering' }));
     sides.forEach((d, i) => d.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: about(got[i]) + (i === n ? '. Your pick.' : '') })));
     li.dataset.turn = messages.length; await take(g, `${label} Answered by ${about(g)}; the other was ${about(other)}.`);
     status(r.error ? 'Your pick was not counted: ' + r.error : n == null ? 'No pick counted. The chat goes on with answer A.' : 'Counted. The chat goes on with your pick.', !!r.error); scores();
@@ -488,7 +533,7 @@ function thumbs(li, id, example) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: label });
     b.setAttribute('aria-pressed', 'false');
     b.addEventListener('click', async () => {
-      const r = await mark({ key, id, good }).catch(() => ({ error: 'could not reach the gateway' }));
+      const r = await mark({ key, id, good }).catch(() => ({ error: 'the server is not answering' }));
       if (r.error) return status('Not marked: ' + r.error, true);
       for (const x of p.children) x.setAttribute('aria-pressed', String(x === b));
     });
@@ -497,8 +542,8 @@ function thumbs(li, id, example) {
   if (example) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Keep for training' });
     b.addEventListener('click', async () => {
-      if (!confirm('Keep this question and this answer for tuning a model for your organisation? Whoever runs this gateway can then read and export them. Until they do, you can delete them under Your setup, Training examples.')) return;
-      const r = await putKept({ key, kind: 'example', name: 'ex-' + crypto.randomUUID().replaceAll('-', ''), description: example.messages[0].content.slice(0, 120), text: JSON.stringify(example) }).catch(() => ({ error: 'could not reach the gateway' }));
+      if (!confirm('Keep this question and this answer for tuning a model for your organisation? Whoever runs this server can then read and export them. Until they do, you can delete them under Settings, Training examples.')) return;
+      const r = await putKept({ key, kind: 'example', name: 'ex-' + crypto.randomUUID().replaceAll('-', ''), description: example.messages[0].content.slice(0, 120), text: JSON.stringify(example) }).catch(() => ({ error: 'the server is not answering' }));
       if (r.error) return status('Not kept: ' + r.error, true);
       b.disabled = true; b.textContent = 'Kept for training'; status('Kept for training.'); yours.examples();
     });
@@ -516,33 +561,34 @@ async function servers(use) {
     const d = document.createElement('details'), picks = s.tools.map(t => box(`${t.name}${t.reads_only ? '' : ' (can change things)'}`, { checked: t.on, name: t.name }));
     const n = () => picks.filter(p => p.firstChild.checked).map(p => p.firstChild.name), count = () => { d.firstChild.textContent = `${n().length} of ${s.tools.length} tools on`; };
     d.append(document.createElement('summary'), ...picks); count();
-    for (const p of picks) p.firstChild.addEventListener('change', async () => { count(); say(await saveServer({ key, name: s.name, tools: n() }).catch(() => ({ error: 'Could not reach the gateway.' }))); });
+    for (const p of picks) p.firstChild.addEventListener('change', async () => { count(); say(await saveServer({ key, name: s.name, tools: n() }).catch(() => ({ error: 'The server is not answering. It may be stopped.' }))); });
     const x = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Remove ' + s.name });
-    x.addEventListener('click', async () => { say(await dropServer({ key, name: s.name }).catch(() => ({ error: 'Could not reach the gateway.' }))); servers(); });
+    x.addEventListener('click', async () => { say(await dropServer({ key, name: s.name }).catch(() => ({ error: 'The server is not answering. It may be stopped.' }))); servers(); });
     f.append(d, x); return f;
   }));
 }
 $('connect').addEventListener('submit', async e => {
   e.preventDefault(); $('srv-status').textContent = 'Connecting…';
   const name = $('srv-name').value.trim(), token = $('srv-token').value.trim();
-  const r = await saveServer({ key, name, url: $('srv-url').value.trim(), ...(token && { token }) }).catch(() => ({ error: 'Could not reach the gateway.' }));
+  const r = await saveServer({ key, name, url: $('srv-url').value.trim(), ...(token && { token }) }).catch(() => ({ error: 'The server is not answering. It may be stopped.' }));
   $('srv-token').value = '';
   $('srv-status').textContent = r.error ? 'Not connected: ' + r.error : `Connected: ${r.tools.length} tools, ${r.tools.filter(t => t.on).length} on.`;
   if (!r.error) { $('connect').reset(); servers('mcp:' + name); }
 });
 function open() {
   $('login').hidden = !!key; $('app').hidden = !key;
-  for (const id of ['tools', 'setup', 'history', 'attach']) $(id).hidden = guest();
+  if (!key) closeAll();
+  for (const id of ['tools', 'setup', 'training', 'open-history', 'attach', 'web-row']) $(id).hidden = guest();
   if (guest()) status('You are a guest: nothing you write is saved, the key ends after 24 hours or a few cents, and it goes when you close this tab.');
   if (key) { $('msg').focus(); if (!guest()) { refresh(); servers(); yours.load(); } }
 }
 
 $('login').addEventListener('submit', e => { e.preventDefault(); key = $('key').value.trim(); calm(); sessionStorage.setItem('kif_key', key); open(); });
 $('guest').addEventListener('click', async () => {
-  const r = await newGuest().catch(() => ({ error: 'Could not reach the gateway.' })); if (r.error) return status(r.error, true);
+  const r = await newGuest().catch(() => ({ error: 'The server is not answering. It may be stopped.' })); if (r.error) return status(r.error, true);
   key = r.key; calm(); sessionStorage.setItem('kif_key', key); sessionStorage.setItem('kif_guest', key); open();
 });
-$('new').addEventListener('click', () => { if (busy()) return; reset(); status(''); refresh(); $('msg').focus(); });
+$('new').addEventListener('click', () => { calm(); if (busy()) return; reset(); status(''); refresh(); $('msg').focus(); });
 $('msg').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('send').requestSubmit(); } });
 
 // One message and its answer. True when an answer came back.
@@ -578,7 +624,7 @@ async function ask(text, { learn = true } = {}) {
         + (rep.tools ? ` Tools used: ${rep.tools}.` : '')
         + (used.length ? ` Sources: ${used.join('; ')}.` : '');
       messages.push({ role: 'assistant', content: rep.text, meta, ...(rep.sources.length && { kif_sources: rep.sources.map(s => s.doc) }) });
-      if (live) { live.querySelector('.text').replaceChildren(rich(rep.text)); live.querySelector('.meta').textContent = meta; live.dataset.turn = messages.length - 1; }
+      if (live) { live.querySelector('.text').replaceChildren(rich(rep.text)); live.querySelector('.meta').replaceWith(metaLine(meta)); live.dataset.turn = messages.length - 1; }
       else live = add('assistant', rep.text, meta, messages.length - 1);
       answered = !rep.error;
       // only the first answer of a chat: later ones rest on messages the example would not show
@@ -587,7 +633,7 @@ async function ask(text, { learn = true } = {}) {
     }
     const t = byTag['feature=' + chatId];
     if (t) showTotal(t);
-    if (guest()) status(''); else if (r.ok) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the gateway is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } if (learn) yours.remember(text, chatId, t => add('note', t)); }
+    if (guest()) status(''); else if (r.ok) { const s = await saveChat({ key, chatId, messages, files, project: yours.project?.id }).catch(() => ({ error: 'the server is not reachable' })); if (s.error) status('Not saved: ' + s.error, true); else { status(''); refresh(); } if (learn) yours.remember(text, chatId, t => add('note', t)); }
     else status('');
   } catch {
     const doing = act.doing(), after = act.secs(); act.end();
@@ -613,16 +659,16 @@ $('voice').addEventListener('change', async () => {
     if (!$('voice').checked) break;
     if (mic.canSpeak) { status('Reading the answer aloud.'); await mic.speak(messages.at(-1).content); }
   }
-  if ($('voice').checked) { $('voice').checked = false; if (!$('status').classList.contains('error')) status('Voice chat ended.'); }
+  if ($('voice').checked) { $('voice').checked = false; showOn(); if (!$('status').classList.contains('error')) status('Voice chat ended.'); }
 });
-$('send').addEventListener('submit', e => { e.preventDefault(); const text = $('msg').value.trim(); if (text) $('versus').checked ? compare(text) : ask(text); });
+$('send').addEventListener('submit', e => { e.preventDefault(); $('plus').open = false; const text = $('msg').value.trim(); if (text) $('versus').checked ? compare(text) : ask(text); });
 $('picture').addEventListener('click', async () => {
-  const prompt = $('msg').value.trim(); if (busy()) return;
+  $('plus').open = false; const prompt = $('msg').value.trim(); if (busy()) return;
   if (!prompt) { $('msg').focus(); return status('Write in the message box what the picture should show.', true); }
   $('go').disabled = true; status('Making the picture…');
-  const r = await picture({ key, prompt, chatId }).catch(() => ({ error: 'Could not reach the gateway.' })); $('go').disabled = false;
+  const r = await picture({ key, prompt, chatId }).catch(() => ({ error: 'The server is not answering. It may be stopped.' })); $('go').disabled = false;
   if (r.error) return status('No picture: ' + r.error, true);
-  showPicture(imageUrl(r.data[0].b64_json), prompt, `Made by ${r.model}, list price ${usd(r.cost_usd)}. ` + (r.kept ? 'Kept under Your setup, Pictures. The model does not see it.' : `Not kept: ${r.not_kept}.`));
+  showPicture(imageUrl(r.data[0].b64_json), prompt, `Made by ${r.model}, list price ${usd(r.cost_usd)}. ` + (r.kept ? 'Kept under Settings, Pictures. The model does not see it.' : `Not kept: ${r.not_kept}.`));
   $('msg').value = ''; status(''); if (r.kept) yours.pictures();
 });
 $('scores').addEventListener('toggle', scores);

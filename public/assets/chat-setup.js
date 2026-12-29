@@ -1,4 +1,4 @@
-// The "Your setup" part of the chat page: what a person keeps for their chats, and what of it this chat uses. Everything
+// The Settings part of the chat page: what a person keeps for their chats, and what of it this chat uses. Everything
 // is kept on the gateway for that person alone (src/kept.js). Text from it goes in through textContent, never as markup.
 import { listKept, getKept, putKept, dropKept, dropFile, told, learn, steps, fill as filled } from './chat-send.js';
 
@@ -10,9 +10,9 @@ const setting = { get: k => localStorage.getItem('kif_' + k) === '1', set: (k, o
 const parts = text => { try { const o = JSON.parse(text); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
 
 // key(): the gateway key in use. say(text, error): the page's status line. page: what this part may do on the page
-// { box, model, tools, pick({ model, tools }), ask(text), busy(), fresh(), chats() }.
+// { box, model, tools, pick({ model, tools }), ask(text), busy(), close(), fresh(), chats() }.
 export function setup({ key, say, page }) {
-  const call = async (f, o) => { const r = await f({ key: key(), ...o }).catch(() => ({ error: 'Could not reach the gateway.' })); if (r.error) say(r.error, true); return r; };
+  const call = async (f, o) => { const r = await f({ key: key(), ...o }).catch(() => ({ error: 'The server is not answering. It may be stopped.' })); if (r.error) say(r.error, true); return r; };
   const have = { instructions: '', memories: [], projects: [] }, chosen = new Map(); // chosen: the skills ticked for this chat, by name
   let assistant = null, project = null; // in use: { name, ... }
 
@@ -63,11 +63,11 @@ export function setup({ key, say, page }) {
       box.addEventListener('change', () => choose(i.name, box.checked));
       return [el('label', { className: 'check' }, box, ` ${i.name}${i.description ? ': ' + i.description : ''}`)];
     }, after: (name, text) => { if (text == null) chosen.delete(name); else if (chosen.has(name)) choose(name, true); } }),
-    prompt: shelf('prompt', { row: i => [label(i), button('Insert', () => { const b = page.box; b.setRangeText(i.text, b.selectionStart, b.selectionEnd, 'end'); b.focus(); })] }),
-    image: shelf('image', { row: i => [el('span', { textContent: i.description ?? i.name }), button('Show', async () => { const g = await call(getKept, { kind: 'image', name: i.name }); if (!g.error) page.show(g); })] }),
+    prompt: shelf('prompt', { row: i => [label(i), button('Insert', () => { page.close(); const b = page.box; b.setRangeText(i.text, b.selectionStart, b.selectionEnd, 'end'); b.focus(); })] }),
+    image: shelf('image', { row: i => [el('span', { textContent: i.description ?? i.name }), button('Show', async () => { const g = await call(getKept, { kind: 'image', name: i.name }); if (!g.error) { page.close(); page.show(g); } })] }),
     example: shelf('example', { row: i => [el('span', { textContent: i.description ?? i.name })] }),
     assistant: shelf('assistant', {
-      row: i => [label(i), button('Use', () => { const a = parts(i.text); assistant = { name: i.name, instructions: String(a.instructions ?? '') }; page.pick(a); using(); say(''); })],
+      row: i => [label(i), button('Use', () => { const a = parts(i.text); assistant = { name: i.name, instructions: String(a.instructions ?? '') }; page.pick(a); using(); page.close(); say(''); })],
       read: form => JSON.stringify({ instructions: form.elements.text.value, model: page.model, tools: page.tools }),
       fill: (form, i) => { const a = parts(i.text); form.elements.text.value = a.instructions ?? ''; page.pick(a); },
       after: (name, text) => { if (assistant?.name === name) { assistant = text == null ? null : { name, instructions: parts(text).instructions }; using(); } },
@@ -81,7 +81,7 @@ export function setup({ key, say, page }) {
       onList: d => { have.projects = d; const p = project && d.find(i => i.name === project.name); if (p) openProject(p); page.chats(); },
       row: (i, show) => {
         const open = project?.name === i.name, p = parts(i.text), files = open ? project.files : [];
-        return [label(i), ...(open ? [] : [button(`Open${p.files?.length ? ` (${p.files.length} file${p.files.length === 1 ? '' : 's'})` : ''}`, () => { if (page.busy()) return; openProject(i); page.fresh(); show(); })]),
+        return [label(i), ...(open ? [] : [button(`Open${p.files?.length ? ` (${p.files.length} file${p.files.length === 1 ? '' : 's'})` : ''}`, () => { if (page.busy()) return; openProject(i); page.fresh(); page.close(); show(); })]),
           ...files.map(f => el('span', { className: 'file' }, f.split('/').pop() + ' ', button('Remove file', async () => { const d = await call(dropFile, { source: f }); if (d.error && d.status !== 404) return; project.files = project.files.filter(x => x !== f); await keepProject(project); await show(); })))];
       },
       read: (form, old) => { const p = old ? parts(old.text) : {}; return JSON.stringify({ id: p.id ?? 'project-' + crypto.randomUUID().slice(0, 8), instructions: form.elements.text.value, files: p.files ?? [] }); },
@@ -94,7 +94,7 @@ export function setup({ key, say, page }) {
 
   // Each step is a message in this chat, sent when the one before it has its answer. A step that fails ends the run.
   async function run(i) {
-    if (page.busy()) return;
+    page.close(); if (page.busy()) return;
     const list = parts(i.text).steps ?? [], input = page.box.value.trim();
     if (!list.length) return say(`"${i.name}" has no steps.`, true);
     if (!input && list.some(s => s.includes('[input]'))) { page.box.focus(); return say('Write in the message box first: this workflow uses it where a step says [input].', true); }
@@ -132,7 +132,7 @@ export function setup({ key, say, page }) {
       if (!$('learn').checked) return;
       const r = await learn({ key: key(), text, chatId, known: have.memories.slice(0, 50).map(m => m.text) }).catch(() => ({ error: 'the gateway is not reachable' }));
       if (r.error) return say('Nothing was remembered from this message: ' + r.error, true);
-      for (const f of r.facts) { const m = await call(putKept, { kind: 'memory', text: f }); if (!m.error) note(`Remembered: ${f} You can delete it under Your setup, Memories.`); }
+      for (const f of r.facts) { const m = await call(putKept, { kind: 'memory', text: f }); if (!m.error) note(`Remembered: ${f} You can delete it under Settings, What it remembers about you.`); }
       if (r.facts.length) await shelves.memory();
     },
   };

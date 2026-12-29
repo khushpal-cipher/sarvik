@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 // The live line of the chat page: the steps the gateway reports while a request is out (x-<slug>-steps: 1), read by the
@@ -141,6 +142,14 @@ test('the page says a refused key and an absent gateway in its alert, each with 
   const page = readFileSync(new URL('../public/chat.html', import.meta.url), 'utf8');
   assert.match(page, /id="alert" role="alert"/);
   for (const s of ['The gateway rejected this key', 'node scripts/keys.js create my-team', 'The gateway is not reachable', 'npm start']) assert.ok(page.includes(s), s);
+});
+
+test('the scripts of the chat page parse', () => {
+  const page = readFileSync(new URL('../public/chat.html', import.meta.url), 'utf8');
+  for (const src of [/<script type="module">([\s\S]*?)<\/script>/.exec(page)[1], readFileSync(new URL('../public/assets/chat-setup.js', import.meta.url), 'utf8')]) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: src, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  }
 });
 
 // last: the cut request goes on trying other models after its caller has gone
